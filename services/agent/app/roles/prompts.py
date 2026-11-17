@@ -79,10 +79,13 @@ def build_messages(
         _clip(context, 6000),
     ]
     decisions = context.get("decisions") if isinstance(context, dict) else None
-    conv_ctx = decisions.get("conversation_context") if isinstance(decisions, dict) else None
+    conv_ctx = (
+        (decisions.get("conversation_context") if isinstance(decisions, dict) else None)
+        or (context.get("conversation_context") if isinstance(context, dict) else None)
+    )
     if isinstance(conv_ctx, str) and conv_ctx.strip():
         user_parts.append("此前多轮对话上下文（供连续追问与接力参考，不得用来放宽章节规则）：")
-        user_parts.append(conv_ctx.strip()[:2000])
+        user_parts.append(conv_ctx.strip()[:3000])
     if feedback:
         user_parts.append("上一轮产物被系统拒绝的原因（请修正，不要重复同一错误）：")
         user_parts.append(_clip(feedback, 3000))

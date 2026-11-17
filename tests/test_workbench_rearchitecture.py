@@ -495,3 +495,163 @@ def test_diagnose_and_design_skip_assignment_decisions_for_git_check(desk):
     )
     assert res["status"] == "completed"
     assert res["role_id"] == "environment"
+
+
+def test_proposal_and_snapshot_diff_include_before_and_after(desk):
+    work, project, _ = desk
+    curr = _call(work, "curriculum.bootstrap")
+    pid = project["project_id"]
+
+    orig_html = work.read({"project_id": pid, "path": "index.html"})["text"]
+    snap = work.snapshot(pid, "对比基线快照")
+
+    # 修改文件并对比快照：返回 before（当前文件）、after（快照文件）与 unified diff
+    work.save(
+        {
+            "project_id": pid,
+            "path": "index.html",
+            "text": "<!doctype html><html><body><h1>已修改标题</h1></body></html>\n",
+            "base_hash": work.read({"project_id": pid, "path": "index.html"})["hash"],
+            "expected_revision": work.files(pid)["revision"],
+            "operation_id": "op-sbs-snap-diff",
+        }
+    )
+    snap_diff = work.diff({"project_id": pid, "snapshot_id": snap["snapshot_id"]})
+    html_item = next(f for f in snap_diff["files"] if f["path"] == "index.html")
+    assert html_item["kind"] == "update"
+    assert html_item["binary"] is False
+    assert "已修改标题" in html_item["before"]
+    assert html_item["after"] == orig_html
+    assert "@@" in html_item["diff"]
+
+    # AI 修改提案：同时验证 update 与 create 文件的 before / after
+    proposal_payload = {
+        "summary": "更新首页标题并新建说明页",
+        "changes": [
+            {
+                "path": "index.html",
+                "content": "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><title>新标题</title></head><body><h1>新标题</h1></body></html>\n",
+                "rationale": "更新主标题",
+            },
+            {
+                "path": "about.html",
+                "content": "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><title>关于</title></head><body><p>简介</p></body></html>\n",
+                "rationale": "新增关于页",
+            },
+        ],
+        "handoff": None,
+    }
+    service = TaskService(work, model=FakeModel([proposal_payload]), policy=None)
+    work.task_service = service
+    started = service.start(
+        pid,
+        curr["installation_id"],
+        "P02",
+        "collaborate",
+        "generate",
+        decisions={"preferred_role": "semantic", "scene": "ai_section", "chapter_id": "ch02"},
+    )
+    assert started["status"] == "waiting_apply"
+    prop = service.proposal(started["run_id"])
+    by_path = {d["path"]: d for d in prop["diff"]}
+
+    assert by_path["index.html"]["kind"] == "update"
+    assert "已修改标题" in by_path["index.html"]["before"]
+    assert "新标题" in by_path["index.html"]["after"]
+    assert "@@" in by_path["index.html"]["diff"]
+
+    assert by_path["about.html"]["kind"] == "create"
+    assert by_path["about.html"]["before"] == ""
+    assert "关于" in by_path["about.html"]["after"]
+
+
+def test_chat_always_carries_context_automatically_and_ui_removes_optional_toggle(desk):
+    work, project, _ = desk
+    curr = _call(work, "curriculum.bootstrap")
+    pid = project["project_id"]
+
+    turn1 = {
+        "summary": "已确认项目尚未初始化 Git 仓库，建议先执行 git init。",
+        "findings": [],
+        "suggestions": ["git init"],
+    }
+    turn2 = {
+        "summary": "结合上一轮建议，接下来可创建 .gitignore 并执行首次提交。",
+        "findings": [],
+        "suggestions": ["git add . && git commit -m 'init'"],
+    }
+    turn3 = {
+        "summary": "新对话独立诊断完成。",
+        "findings": [],
+        "suggestions": [],
+    }
+    model = FakeModel([turn1, turn2, turn3])
+    service = TaskService(work, model=model, policy=None)
+    work.task_service = service
+
+    # 第 1 轮对话
+    r1 = service.start(
+        pid,
+        curr["installation_id"],
+        "P01",
+        "collaborate",
+        "diagnose",
+        decisions={
+            "preferred_role": "environment",
+            "scene": "project",
+            "chapter_id": "ch01",
+            "student_request": "帮我看看当前 Git 状态",
+        },
+    )
+    assert r1["status"] == "completed"
+
+    # 第 2 轮对话：即使前端未手动传 conversation_context，后端也必须自动携带上一轮对话上下文
+    r2 = service.start(
+        pid,
+        curr["installation_id"],
+        "P01",
+        "collaborate",
+        "diagnose",
+        decisions={
+            "preferred_role": "environment",
+            "scene": "project",
+            "chapter_id": "ch01",
+            "student_request": "那下一步我该执行什么命令？",
+        },
+    )
+    assert r2["status"] == "completed"
+    second_user_msg = model.calls[1]["messages"][1]["content"]
+    assert "此前多轮对话上下文" in second_user_msg
+    assert "帮我看看当前 Git 状态" in second_user_msg
+    assert "git init" in second_user_msg
+
+    # 点击「新对话」（fresh_conversation="1"）时清空历史上下文开启新会话
+    r3 = service.start(
+        pid,
+        curr["installation_id"],
+        "P01",
+        "collaborate",
+        "diagnose",
+        decisions={
+            "preferred_role": "environment",
+            "scene": "project",
+            "chapter_id": "ch01",
+            "fresh_conversation": "1",
+            "student_request": "重新开始检查页面结构",
+        },
+    )
+    assert r3["status"] == "completed"
+    third_user_msg = model.calls[2]["messages"][1]["content"]
+    assert "帮我看看当前 Git 状态" not in third_user_msg
+
+    # 静态校验前端源码：已移除「衔接上次…结果」可选开关，且具备左右栏红蓝 Diff 视图
+    agent_tsx = (ROOT / "apps/desktop/src/agent.tsx").read_text(encoding="utf-8")
+    main_tsx = (ROOT / "apps/desktop/src/main.tsx").read_text(encoding="utf-8")
+    style_css = (ROOT / "apps/desktop/src/style.css").read_text(encoding="utf-8")
+    assert "衔接上次" not in agent_tsx
+    assert "continueContext" not in agent_tsx
+    assert "sbs-diff-shell" in main_tsx
+    assert "原代码" in main_tsx
+    assert "--diff-del-bg" in style_css
+    assert "--diff-add-bg" in style_css
+

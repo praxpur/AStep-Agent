@@ -56,7 +56,13 @@ type TaskStatus = {
   finished_at?: number | null;
 };
 
-export type ProposalDiffItem = { path: string; kind: string; diff: string };
+export type ProposalDiffItem = {
+  path: string;
+  kind: string;
+  before?: string;
+  after?: string;
+  diff: string;
+};
 
 type TaskProposal = {
   proposal_id: string;
@@ -267,7 +273,6 @@ export default function AgentPanel({
   const [gitInitialCommit, setGitInitialCommit] = useState(true);
   const [note, setNote] = useState('');
   const [followUpNote, setFollowUpNote] = useState('');
-  const [continueContext, setContinueContext] = useState(true);
 
   const [taskBusy, setTaskBusy] = useState(false);
   const [runs, setRuns] = useState<TaskRunSummary[]>([]);
@@ -278,7 +283,10 @@ export default function AgentPanel({
   const [decisionValue, setDecisionValue] = useState('');
 
   const skipNextRoleAutoRef = React.useRef(false);
+  const freshConversationRef = React.useRef(false);
   const responseScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const promptInputRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const followUpInputRef = React.useRef<HTMLTextAreaElement | null>(null);
 
   const activeAssignment: AssignmentMeta | null = useMemo(() => {
     if (!curriculum?.assignments.length) return null;
@@ -396,6 +404,7 @@ export default function AgentPanel({
     setRunDetail(null);
     setTurns([]);
     setFollowUpNote('');
+    freshConversationRef.current = false;
     if (project?.project_id) {
       void loadRuns(project.project_id);
     } else {
@@ -409,9 +418,36 @@ export default function AgentPanel({
     if (el) el.scrollTop = el.scrollHeight;
   }, [agentTab, turns.length, activeStatus?.run_id, activeStatus?.status]);
 
+  function syncTextareaHeight(
+    el: HTMLTextAreaElement | null,
+    value: string,
+    minHeight: number,
+    maxRatio: number,
+    maxCap: number
+  ) {
+    if (!el) return;
+    if (!value) {
+      el.style.height = '';
+      return;
+    }
+    el.style.height = 'auto';
+    const cap = Math.min(maxCap, Math.round(window.innerHeight * maxRatio));
+    el.style.height = `${Math.min(cap, Math.max(minHeight, el.scrollHeight + 2))}px`;
+  }
+
+  React.useLayoutEffect(() => {
+    if (agentTab !== 'collaborate') return;
+    syncTextareaHeight(promptInputRef.current, note, 112, 0.42, 240);
+  }, [note, agentTab]);
+
+  React.useLayoutEffect(() => {
+    if (agentTab !== 'response') return;
+    syncTextareaHeight(followUpInputRef.current, followUpNote, 88, 0.36, 200);
+  }, [followUpNote, agentTab]);
+
   function buildConversationContext(): { previousRunId: string; summaryText: string } | null {
-    if (!continueContext) return null;
-    const recent = turns.slice(-3);
+    if (freshConversationRef.current) return null;
+    const recent = turns.slice(-6);
     if (recent.length > 0) {
       const lines = recent.map((t, idx) => {
         const q = t.prompt ? `问：${t.prompt.slice(0, 180)}` : '问：（沿用当前项目）';
@@ -421,7 +457,7 @@ export default function AgentPanel({
       });
       return {
         previousRunId: recent[recent.length - 1].run_id,
-        summaryText: lines.join('\n').slice(0, 1800),
+        summaryText: lines.join('\n').slice(0, 2600),
       };
     }
     if (activeStatus) {
@@ -430,7 +466,7 @@ export default function AgentPanel({
       const text = `[${fallbackTurn.role_title}] ${q}答：${(fallbackTurn.summary || fallbackTurn.status).slice(0, 400)}`;
       return {
         previousRunId: activeStatus.run_id,
-        summaryText: text.slice(0, 1800),
+        summaryText: text.slice(0, 2600),
       };
     }
     return null;
@@ -476,10 +512,14 @@ export default function AgentPanel({
       if (promptBody) {
         decisions.student_request = promptBody.slice(0, 1800);
       }
-      const carry = buildConversationContext();
-      if (carry) {
-        decisions.previous_run_id = carry.previousRunId;
-        decisions.conversation_context = carry.summaryText;
+      if (freshConversationRef.current) {
+        decisions.fresh_conversation = '1';
+      } else {
+        const carry = buildConversationContext();
+        if (carry) {
+          decisions.previous_run_id = carry.previousRunId;
+          decisions.conversation_context = carry.summaryText;
+        }
       }
       const started = await invoke<{ run_id: string; status: string }>('task_start', {
         config: {
@@ -491,6 +531,7 @@ export default function AgentPanel({
           decisions,
         },
       });
+      freshConversationRef.current = false;
       const current = await inspectRun(started.run_id, promptBody);
       await loadRuns(project.project_id);
       if (override?.fromFollowUp) {
@@ -498,7 +539,6 @@ export default function AgentPanel({
       } else {
         setNote('');
       }
-      setContinueContext(true);
       setAgentTab('response');
       if (current.status === 'waiting_student') {
         onNotice(`${current.role_title || '智能体'} 需要你先回答项目选择问题，然后继续生成。`);
@@ -620,9 +660,6 @@ export default function AgentPanel({
   const activeTurn = turns.find((t) => t.run_id === activeStatus?.run_id) || null;
   const previousTurns = activeStatus ? turns.filter((t) => t.run_id !== activeStatus.run_id) : turns;
   const hasContextSource = turns.length > 0 || !!activeStatus;
-  const lastContextRoleTitle =
-    (turns.length > 0 ? turns[turns.length - 1].role_title : activeStatus?.role_title || activeStatus?.role_id) ||
-    '上次智能体';
 
   const activeRoleOutputAllowed = (opt: 'generate' | 'diagnose' | 'design') =>
     !activeRole || activeRole.outputs.includes(INTENT_META[opt].outputType);
@@ -714,7 +751,8 @@ export default function AgentPanel({
       <div className="agent-tab-body">
         {agentTab === 'collaborate' && (
           <div className="collab-pane">
-            <div className="role-strip" role="group" aria-label="选择协同角色">
+            <div className="collab-scroll">
+              <div className="role-strip" role="group" aria-label="选择协同角色">
               {chapterRoleIds.map((rid) => {
                 const r = roleMap.get(rid)!;
                 const isLead = chapter?.lead_role === rid;
@@ -992,19 +1030,12 @@ export default function AgentPanel({
                 })}
               </div>
             </div>
+            </div>
 
             <div className="prompt-composer">
               {hasContextSource && (
                 <div className="context-carry-row">
-                  <label className="carry-toggle">
-                    <input
-                      type="checkbox"
-                      checked={continueContext}
-                      disabled={disabled}
-                      onChange={(e) => setContinueContext(e.target.checked)}
-                    />
-                    <span>衔接上次「{lastContextRoleTitle}」对话结果</span>
-                  </label>
+                  <span className="muted">当前对话共 {turns.length || 1} 轮（自动携带上下文）</span>
                   <button
                     type="button"
                     className="mini-btn"
@@ -1015,8 +1046,9 @@ export default function AgentPanel({
                 </div>
               )}
               <textarea
+                ref={promptInputRef}
                 aria-label="向当前智能体角色提问或下达任务"
-                rows={2}
+                rows={5}
                 disabled={disabled}
                 placeholder={`以「背景 / 任务 / 约束」向 ${activeRole?.title || '智能体'} 下达请求…`}
                 value={note}
@@ -1102,7 +1134,7 @@ export default function AgentPanel({
                         setProposal(null);
                         setRunDetail(null);
                         setFollowUpNote('');
-                        setContinueContext(false);
+                        freshConversationRef.current = true;
                         setAgentTab('collaborate');
                       }}
                     >
@@ -1230,7 +1262,7 @@ export default function AgentPanel({
                           className="mini-wide"
                           onClick={() => onViewProposalDiff(proposal.diff)}
                         >
-                          在中央代码区对比 Diff
+                          左右栏对比 Diff
                         </button>
                         <button
                           type="button"
@@ -1352,24 +1384,11 @@ export default function AgentPanel({
                       </button>
                     </div>
                   </div>
-                  <div className="context-carry-row">
-                    <label className="carry-toggle">
-                      <input
-                        type="checkbox"
-                        checked={continueContext}
-                        disabled={disabled}
-                        onChange={(e) => setContinueContext(e.target.checked)}
-                      />
-                      <span>衔接上次「{lastContextRoleTitle}」结果</span>
-                    </label>
-                    <span className="muted">
-                      {MODE_LABEL[mode] || mode} · {INTENT_META[intent].label}
-                    </span>
-                  </div>
                   <div className="followup-input-row">
                     <textarea
+                      ref={followUpInputRef}
                       aria-label="继续追问或切换智能体角色"
-                      rows={2}
+                      rows={4}
                       disabled={disabled}
                       placeholder={`继续向「${activeRole?.short_title || '智能体'}」追问，或切换上方角色接着聊…`}
                       value={followUpNote}

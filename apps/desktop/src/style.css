@@ -49,6 +49,18 @@
   --role-tut-fg: #a16207; --role-tut-bg: #fef7e2; --role-tut-bd: #eed58c;
   --role-rev-fg: #9f1239; --role-rev-bg: #fdeaef; --role-rev-bd: #f0adbf;
   --role-ast-fg: #047857; --role-ast-bg: #e7f7f0; --role-ast-bd: #9ddbc0;
+  --diff-del-bg: rgba(239, 68, 68, 0.13);
+  --diff-del-strong: rgba(220, 38, 38, 0.27);
+  --diff-del-bd: #dc2626;
+  --diff-del-fg: #b91c1c;
+  --diff-del-pill-bg: #fef2f2;
+  --diff-del-pill-bd: #fecaca;
+  --diff-add-bg: rgba(37, 99, 235, 0.12);
+  --diff-add-strong: rgba(37, 99, 235, 0.27);
+  --diff-add-bd: #2563eb;
+  --diff-add-fg: #1d4ed8;
+  --diff-add-pill-bg: #eff6ff;
+  --diff-add-pill-bd: #bfdbfe;
 }
 
 [data-theme='dark'] {
@@ -101,6 +113,18 @@
   --role-tut-fg: #fde047; --role-tut-bg: rgba(253, 224, 71, 0.13); --role-tut-bd: rgba(253, 224, 71, 0.34);
   --role-rev-fg: #fda4af; --role-rev-bg: rgba(253, 164, 175, 0.13); --role-rev-bd: rgba(253, 164, 175, 0.34);
   --role-ast-fg: #86efac; --role-ast-bg: rgba(134, 239, 172, 0.13); --role-ast-bd: rgba(134, 239, 172, 0.34);
+  --diff-del-bg: rgba(248, 113, 113, 0.16);
+  --diff-del-strong: rgba(239, 68, 68, 0.35);
+  --diff-del-bd: #f87171;
+  --diff-del-fg: #fca5a5;
+  --diff-del-pill-bg: rgba(248, 113, 113, 0.16);
+  --diff-del-pill-bd: rgba(248, 113, 113, 0.42);
+  --diff-add-bg: rgba(59, 130, 246, 0.18);
+  --diff-add-strong: rgba(96, 165, 250, 0.36);
+  --diff-add-bd: #60a5fa;
+  --diff-add-fg: #93c5fd;
+  --diff-add-pill-bg: rgba(59, 130, 246, 0.18);
+  --diff-add-pill-bd: rgba(96, 165, 250, 0.44);
 }
 
 * {
@@ -453,7 +477,7 @@ button:disabled {
   min-height: 0;
   overflow: hidden;
   display: grid;
-  grid-template-columns: var(--left-pane-width, 248px) 8px minmax(0, 1fr) 8px var(--right-pane-width, 396px);
+  grid-template-columns: var(--left-pane-width, 236px) 8px minmax(0, 1fr) 8px var(--right-pane-width, 416px);
   gap: 0;
   padding: 8px;
 }
@@ -1223,10 +1247,19 @@ button:disabled {
 .collab-pane {
   flex: 1 1 0;
   min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.collab-scroll {
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   padding-right: 2px;
 }
 
@@ -1481,11 +1514,14 @@ button:disabled {
 }
 
 .prompt-composer {
-  margin-top: auto;
+  margin-top: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
   flex: 0 0 auto;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
 }
 
 .strategy-box {
@@ -1541,14 +1577,24 @@ button:disabled {
 .prompt-composer textarea,
 .followup-input-row textarea {
   width: 100%;
-  resize: none;
-  padding: 6px 8px;
+  resize: vertical;
+  padding: 8px 10px;
   border: 1px solid var(--border-default);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--bg-input);
   color: var(--text-primary);
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.prompt-composer textarea {
+  min-height: 112px;
+  max-height: min(240px, 42vh);
+}
+
+.followup-input-row textarea {
+  min-height: 88px;
+  max-height: min(200px, 36vh);
 }
 
 .composer-actions {
@@ -2248,6 +2294,169 @@ button:disabled {
 .diff-editor {
   height: 440px;
   border: 1px solid var(--border-subtle);
+}
+
+.modal.diff-modal {
+  width: min(1240px, 96vw);
+  max-height: 92vh;
+}
+
+.sbs-diff-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  height: min(540px, 66vh);
+  min-height: 320px;
+}
+
+.sbs-diff-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-surface);
+}
+
+.sbs-diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--bg-surface-alt);
+  border-bottom: 1px solid var(--border-subtle);
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+
+.sbs-diff-head-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.sbs-diff-head-left strong {
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.sbs-diff-path {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-surface-soft);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.diff-stat-pill.diff-del {
+  background: var(--diff-del-pill-bg);
+  border-color: var(--diff-del-pill-bd);
+  color: var(--diff-del-fg);
+}
+
+.diff-stat-pill.diff-add {
+  background: var(--diff-add-pill-bg);
+  border-color: var(--diff-add-pill-bd);
+  color: var(--diff-add-fg);
+}
+
+.sbs-diff-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.sbs-monaco-pane {
+  flex: 1 1 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+/* 右栏 Diff：红色显示删除/原内容，蓝色显示新增/修改后内容 */
+.sbs-diff-monaco .monaco-editor .line-delete,
+.sbs-diff-monaco .monaco-diff-editor .line-delete {
+  background-color: var(--diff-del-bg) !important;
+  border-color: transparent !important;
+}
+
+.sbs-diff-monaco .monaco-editor .char-delete,
+.sbs-diff-monaco .monaco-diff-editor .char-delete,
+.sbs-diff-monaco .monaco-editor .inline-deleted-text {
+  background-color: var(--diff-del-strong) !important;
+  border-color: transparent !important;
+  text-decoration: none !important;
+}
+
+.sbs-diff-monaco .monaco-editor .inline-deleted-margin-view-zone,
+.sbs-diff-monaco .monaco-editor .gutter-delete,
+.sbs-diff-monaco .monaco-diff-editor .gutter-delete {
+  background-color: var(--diff-del-bg) !important;
+  box-shadow: inset 3px 0 0 var(--diff-del-bd);
+}
+
+.sbs-diff-monaco .monaco-editor .delete-sign,
+.sbs-diff-monaco .monaco-diff-editor .delete-sign {
+  color: var(--diff-del-fg) !important;
+  opacity: 1 !important;
+  font-weight: 700;
+}
+
+.sbs-diff-monaco .monaco-editor .line-insert,
+.sbs-diff-monaco .monaco-diff-editor .line-insert {
+  background-color: var(--diff-add-bg) !important;
+  border-color: transparent !important;
+}
+
+.sbs-diff-monaco .monaco-editor .char-insert,
+.sbs-diff-monaco .monaco-diff-editor .char-insert {
+  background-color: var(--diff-add-strong) !important;
+  border-color: transparent !important;
+}
+
+.sbs-diff-monaco .monaco-editor .inline-added-margin-view-zone,
+.sbs-diff-monaco .monaco-editor .gutter-insert,
+.sbs-diff-monaco .monaco-diff-editor .gutter-insert {
+  background-color: var(--diff-add-bg) !important;
+  box-shadow: inset 3px 0 0 var(--diff-add-bd);
+}
+
+.sbs-diff-monaco .monaco-editor .insert-sign,
+.sbs-diff-monaco .monaco-diff-editor .insert-sign {
+  color: var(--diff-add-fg) !important;
+  opacity: 1 !important;
+  font-weight: 700;
+}
+
+@media (max-width: 820px) {
+  .sbs-diff-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    height: min(600px, 72vh);
+  }
 }
 
 .modal-pager {

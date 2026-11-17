@@ -67,6 +67,16 @@ function ensureMonacoThemes() {
       'editor.selectionBackground': '#335cff26',
       'editorLineNumber.foreground': '#8b95b5',
       'editorLineNumber.activeForeground': '#335cff',
+      'diffEditor.removedLineBackground': '#ef444420',
+      'diffEditor.removedTextBackground': '#dc26263d',
+      'diffEditor.removedTextBorder': '#ef444466',
+      'diffEditorGutter.removedLineBackground': '#ef444433',
+      'diffEditorOverview.removedForeground': '#dc2626cc',
+      'diffEditor.insertedLineBackground': '#2563eb1e',
+      'diffEditor.insertedTextBackground': '#2563eb42',
+      'diffEditor.insertedTextBorder': '#2563eb66',
+      'diffEditorGutter.insertedLineBackground': '#2563eb30',
+      'diffEditorOverview.insertedForeground': '#2563ebcc',
     },
   });
   monaco.editor.defineTheme('fla-dark', {
@@ -81,6 +91,16 @@ function ensureMonacoThemes() {
       'editor.selectionBackground': '#b5a3ff33',
       'editorLineNumber.foreground': '#726991',
       'editorLineNumber.activeForeground': '#b5a3ff',
+      'diffEditor.removedLineBackground': '#f8717126',
+      'diffEditor.removedTextBackground': '#ef444454',
+      'diffEditor.removedTextBorder': '#f8717170',
+      'diffEditorGutter.removedLineBackground': '#f871713b',
+      'diffEditorOverview.removedForeground': '#f87171cc',
+      'diffEditor.insertedLineBackground': '#3b82f62b',
+      'diffEditor.insertedTextBackground': '#60a5fa57',
+      'diffEditor.insertedTextBorder': '#60a5fa75',
+      'diffEditorGutter.insertedLineBackground': '#3b82f645',
+      'diffEditorOverview.insertedForeground': '#60a5facc',
     },
   });
 }
@@ -162,57 +182,228 @@ function language(path: string) {
   );
 }
 
-function DiffViewer({ before, after }: { before: string; after: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!ref.current) return;
-    const view = monaco.editor.createDiffEditor(ref.current, {
-      automaticLayout: true,
-      readOnly: true,
-      minimap: { enabled: false },
-      renderSideBySide: true,
-    });
-    const original = monaco.editor.createModel(before, 'plaintext');
-    const modified = monaco.editor.createModel(after, 'plaintext');
-    view.setModel({ original, modified });
-    return () => {
-      view.dispose();
-      original.dispose();
-      modified.dispose();
-    };
-  }, [before, after]);
-  return <div ref={ref} className="diff-editor" />;
+function resolveDiffPair(input: { before?: string; after?: string; diff?: string }): { before: string; after: string } {
+  if (input.before !== undefined || input.after !== undefined) {
+    return { before: input.before ?? '', after: input.after ?? '' };
+  }
+  const raw = input.diff || '';
+  if (!raw.trim()) return { before: '', after: '' };
+  const beforeLines: string[] = [];
+  const afterLines: string[] = [];
+  let inHunk = false;
+  for (const line of raw.split(/\r?\n/)) {
+    if (line.startsWith('@@')) {
+      inHunk = true;
+      continue;
+    }
+    if (!inHunk) continue;
+    if (line.startsWith('\\')) continue;
+    if (line.startsWith('-')) {
+      beforeLines.push(line.slice(1));
+    } else if (line.startsWith('+')) {
+      afterLines.push(line.slice(1));
+    } else if (line.startsWith(' ')) {
+      beforeLines.push(line.slice(1));
+      afterLines.push(line.slice(1));
+    }
+  }
+  return { before: beforeLines.join('\n'), after: afterLines.join('\n') };
 }
 
-function CodeReadonlyViewer({ text, lang = 'plaintext' }: { text: string; lang?: string }) {
-  const ref = useRef<HTMLDivElement>(null);
+function DiffViewer({
+  before,
+  after,
+  diffFallback,
+  path = '',
+  kind,
+  binary = false,
+  leftTitle = '原代码',
+  rightTitle = 'Diff 差异',
+}: {
+  before?: string;
+  after?: string;
+  diffFallback?: string;
+  path?: string;
+  kind?: string;
+  binary?: boolean;
+  leftTitle?: string;
+  rightTitle?: string;
+}) {
+  const leftRef = useRef<HTMLDivElement>(null);
+  const rightRef = useRef<HTMLDivElement>(null);
+  const resolved = useMemo(
+    () => resolveDiffPair({ before, after, diff: diffFallback }),
+    [before, after, diffFallback]
+  );
+  const lang = useMemo(() => language(path), [path]);
+  const [stats, setStats] = useState<{ removed: number; added: number }>({ removed: 0, added: 0 });
+
+  const beforeLineCount = useMemo(
+    () => (resolved.before ? resolved.before.replace(/\n$/, '').split('\n').length : 0),
+    [resolved.before]
+  );
+
   useEffect(() => {
-    if (!ref.current) return;
-    const view = monaco.editor.create(ref.current, {
-      value: text,
-      language: lang,
-      automaticLayout: true,
-      readOnly: true,
-      minimap: { enabled: false },
-      fontSize: 13,
-      wordWrap: 'on',
-    });
+    if (binary) {
+      setStats({ removed: 0, added: 0 });
+      return;
+    }
+    ensureMonacoThemes();
+    let leftView: monaco.editor.IStandaloneCodeEditor | null = null;
+    let leftModel: monaco.editor.ITextModel | null = null;
+    let diffView: monaco.editor.IStandaloneDiffEditor | null = null;
+    let originalModel: monaco.editor.ITextModel | null = null;
+    let modifiedModel: monaco.editor.ITextModel | null = null;
+    const disposables: monaco.IDisposable[] = [];
+    let syncingScroll = false;
+
+    if (leftRef.current && !(kind === 'create' && !resolved.before)) {
+      leftModel = monaco.editor.createModel(resolved.before, lang);
+      leftView = monaco.editor.create(leftRef.current, {
+        model: leftModel,
+        automaticLayout: true,
+        readOnly: true,
+        minimap: { enabled: false },
+        fontSize: 13,
+        wordWrap: 'on',
+        scrollBeyondLastLine: false,
+      });
+    }
+
+    if (rightRef.current) {
+      diffView = monaco.editor.createDiffEditor(rightRef.current, {
+        automaticLayout: true,
+        readOnly: true,
+        originalEditable: false,
+        renderSideBySide: false,
+        useInlineViewWhenSpaceIsLimited: true,
+        renderIndicators: true,
+        renderMarginRevertIcon: false,
+        minimap: { enabled: false },
+        fontSize: 13,
+        diffWordWrap: 'on',
+        scrollBeyondLastLine: false,
+        hideUnchangedRegions: { enabled: false },
+      });
+      originalModel = monaco.editor.createModel(resolved.before, lang);
+      modifiedModel = monaco.editor.createModel(resolved.after, lang);
+      diffView.setModel({ original: originalModel, modified: modifiedModel });
+
+      const syncStats = () => {
+        const changes = diffView?.getLineChanges() || [];
+        let removed = 0;
+        let added = 0;
+        for (const ch of changes) {
+          if (ch.originalEndLineNumber > 0) {
+            removed += ch.originalEndLineNumber - ch.originalStartLineNumber + 1;
+          }
+          if (ch.modifiedEndLineNumber > 0) {
+            added += ch.modifiedEndLineNumber - ch.modifiedStartLineNumber + 1;
+          }
+        }
+        setStats({ removed, added });
+      };
+      syncStats();
+      disposables.push(diffView.onDidUpdateDiff(syncStats));
+
+      const modEditor = diffView.getModifiedEditor();
+      if (leftView) {
+        const lv = leftView;
+        disposables.push(
+          lv.onDidScrollChange((e) => {
+            if (!e.scrollTopChanged || syncingScroll) return;
+            syncingScroll = true;
+            try {
+              modEditor.setScrollTop(e.scrollTop);
+            } finally {
+              syncingScroll = false;
+            }
+          })
+        );
+        disposables.push(
+          modEditor.onDidScrollChange((e) => {
+            if (!e.scrollTopChanged || syncingScroll) return;
+            syncingScroll = true;
+            try {
+              lv.setScrollTop(e.scrollTop);
+            } finally {
+              syncingScroll = false;
+            }
+          })
+        );
+      }
+    }
+
     return () => {
-      view.getModel()?.dispose();
-      view.dispose();
+      for (const d of disposables) d.dispose();
+      diffView?.dispose();
+      originalModel?.dispose();
+      modifiedModel?.dispose();
+      leftView?.dispose();
+      leftModel?.dispose();
     };
-  }, [text, lang]);
-  return <div ref={ref} className="diff-editor" />;
+  }, [resolved.before, resolved.after, lang, kind, binary]);
+
+  return (
+    <div className="sbs-diff-shell" role="region" aria-label="原代码与Diff差异左右对比">
+      <div className="sbs-diff-col">
+        <div className="sbs-diff-head">
+          <div className="sbs-diff-head-left">
+            <strong>{leftTitle}</strong>
+            <span className="muted">
+              {kind === 'create' && !resolved.before ? '新建文件' : `共 ${beforeLineCount} 行`}
+            </span>
+          </div>
+          {path && <code className="sbs-diff-path">{path}</code>}
+        </div>
+        <div className="sbs-diff-body">
+          {binary ? (
+            <div className="compact-empty">二进制媒体资源，不支持文本原代码展示。</div>
+          ) : kind === 'create' && !resolved.before ? (
+            <div className="compact-empty">（新建文件，原项目中尚无此文件代码）</div>
+          ) : (
+            <div ref={leftRef} className="sbs-monaco-pane" />
+          )}
+        </div>
+      </div>
+
+      <div className="sbs-diff-col sbs-diff-right">
+        <div className="sbs-diff-head">
+          <div className="sbs-diff-head-left">
+            <strong>{rightTitle}</strong>
+            {!binary && (
+              <>
+                <span className="diff-stat-pill diff-del" title="红色高亮显示删除或修改前的原行">
+                  -{stats.removed} 删除（红）
+                </span>
+                <span className="diff-stat-pill diff-add" title="蓝色高亮显示新增或修改后的新行">
+                  +{stats.added} 新增（蓝）
+                </span>
+              </>
+            )}
+          </div>
+          {!binary && resolved.before === resolved.after && <span className="badge">内容无差异</span>}
+        </div>
+        <div className="sbs-diff-body">
+          {binary ? (
+            <div className="compact-empty">二进制媒体资源，已按哈希比对变更。</div>
+          ) : (
+            <div ref={rightRef} className="sbs-monaco-pane sbs-diff-monaco" />
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 const LEFT_WIDTH_KEY = 'workbench:left_width';
 const RIGHT_WIDTH_KEY = 'workbench:right_width';
 const CODE_RATIO_KEY = 'workbench:code_ratio';
 
-const DEFAULT_LEFT_WIDTH = 248;
+const DEFAULT_LEFT_WIDTH = 236;
 const MIN_LEFT_WIDTH = 180;
 const MAX_LEFT_WIDTH = 520;
-const DEFAULT_RIGHT_WIDTH = 396;
+const DEFAULT_RIGHT_WIDTH = 416;
 const MIN_RIGHT_WIDTH = 280;
 const MAX_RIGHT_WIDTH = 640;
 const MIN_CENTER_WIDTH = 280;
@@ -339,7 +530,7 @@ function Workbench() {
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [events, setEvents] = useState<HistoryEvent[]>([]);
   const [conflict, setConflict] = useState(false);
-  const [externalDiff, setExternalDiff] = useState<{ before: string; after: string } | null>(null);
+  const [externalDiff, setExternalDiff] = useState<{ before: string; after: string; path?: string } | null>(null);
   const [restore, setRestore] = useState<RestoreDiff | null>(null);
   const [restoreIdx, setRestoreIdx] = useState(0);
   const [proposalDiff, setProposalDiff] = useState<{ items: ProposalDiffItem[]; idx: number } | null>(null);
@@ -1528,7 +1719,7 @@ function Workbench() {
                     void operation(async () => {
                       const f = fileRef.current!;
                       const disk = await rpc<FileData>('file.read', { project_id: f.project_id, path: f.path });
-                      setExternalDiff({ before: disk.text, after: editor.current!.getValue() });
+                      setExternalDiff({ before: disk.text, after: editor.current!.getValue(), path: f.path });
                     })
                   }
                 >
@@ -2581,14 +2772,20 @@ function Workbench() {
             if (e.key === 'Escape') closeModal();
           }}
         >
-          <section ref={modalRef} className="modal large" role="dialog" aria-modal="true" aria-labelledby="diff-dialog-title">
+          <section ref={modalRef} className="modal diff-modal" role="dialog" aria-modal="true" aria-labelledby="diff-dialog-title">
             <div className="panel-title">
-              <h2 id="diff-dialog-title">左：磁盘内容 · 右：当前草稿</h2>
+              <h2 id="diff-dialog-title">文件冲突对比（左栏：磁盘原代码 · 右栏：草稿 Diff）</h2>
               <button type="button" onClick={closeModal}>
                 保留草稿并关闭
               </button>
             </div>
-            <DiffViewer before={externalDiff.before} after={externalDiff.after} />
+            <DiffViewer
+              before={externalDiff.before}
+              after={externalDiff.after}
+              path={externalDiff.path}
+              leftTitle="原代码（磁盘文件）"
+              rightTitle="Diff 差异（当前草稿）"
+            />
           </section>
         </div>
       )}
@@ -2600,7 +2797,7 @@ function Workbench() {
             if (e.key === 'Escape') closeModal();
           }}
         >
-          <section ref={modalRef} className="modal large" role="dialog" aria-modal="true" aria-labelledby="prop-diff-title">
+          <section ref={modalRef} className="modal diff-modal" role="dialog" aria-modal="true" aria-labelledby="prop-diff-title">
             <div className="panel-title">
               <h2 id="prop-diff-title">
                 AI 修改提案差异（{proposalDiff.items[proposalDiff.idx]?.path || '无变更'}）
@@ -2621,9 +2818,14 @@ function Workbench() {
                 </button>
               ))}
             </div>
-            <CodeReadonlyViewer
-              text={proposalDiff.items[proposalDiff.idx]?.diff || '（内容无文本差异）'}
-              lang="plaintext"
+            <DiffViewer
+              before={proposalDiff.items[proposalDiff.idx]?.before}
+              after={proposalDiff.items[proposalDiff.idx]?.after}
+              diffFallback={proposalDiff.items[proposalDiff.idx]?.diff}
+              path={proposalDiff.items[proposalDiff.idx]?.path}
+              kind={proposalDiff.items[proposalDiff.idx]?.kind}
+              leftTitle="原代码"
+              rightTitle="Diff 差异"
             />
           </section>
         </div>
@@ -2636,7 +2838,7 @@ function Workbench() {
             if (e.key === 'Escape') closeModal();
           }}
         >
-          <section ref={modalRef} className="modal large" role="dialog" aria-modal="true" aria-labelledby="restore-dialog-title">
+          <section ref={modalRef} className="modal diff-modal" role="dialog" aria-modal="true" aria-labelledby="restore-dialog-title">
             <div className="panel-title">
               <h2 id="restore-dialog-title">恢复快照：{restore.label}</h2>
               <button type="button" disabled={busy} onClick={closeModal}>
@@ -2660,7 +2862,16 @@ function Workbench() {
                     </button>
                   ))}
                 </div>
-                <CodeReadonlyViewer text={restore.files[restoreIdx]?.diff || ''} lang="plaintext" />
+                <DiffViewer
+                  before={restore.files[restoreIdx]?.before}
+                  after={restore.files[restoreIdx]?.after}
+                  diffFallback={restore.files[restoreIdx]?.diff}
+                  path={restore.files[restoreIdx]?.path}
+                  kind={restore.files[restoreIdx]?.kind}
+                  binary={restore.files[restoreIdx]?.binary}
+                  leftTitle="原代码（当前文件）"
+                  rightTitle="Diff 差异（恢复后快照）"
+                />
               </>
             ) : (
               <div className="compact-empty">与当前项目内容完全一致。</div>

@@ -54,7 +54,7 @@ export type RestoreDiff = {
   revision: string;
   confirm_token: string;
   label: string;
-  files: { path: string; kind: string; diff: string }[];
+  files: { path: string; kind: string; before?: string; after?: string; binary?: boolean; diff: string }[];
 };
 
 export type Draft = {

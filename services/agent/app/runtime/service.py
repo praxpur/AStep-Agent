@@ -412,6 +412,14 @@ class TaskService:
             context["memory_hints"] = memory.hints_for_context(k_ids)
         else:
             context["memory_hints"] = []
+        decisions = state.get("decisions") if isinstance(state.get("decisions"), dict) else {}
+        explicit_ctx = decisions.get("conversation_context")
+        if isinstance(explicit_ctx, str) and explicit_ctx.strip():
+            context["conversation_context"] = explicit_ctx.strip()[:3000]
+        elif decisions.get("fresh_conversation") != "1":
+            auto_ctx = self._recent_conversation_context(state["project_id"], state["run_id"])
+            if auto_ctx:
+                context["conversation_context"] = auto_ctx
         state["context"] = context
         self._persist(state)
         self._event(state, "context.loaded", {"files": len(manifest), "revision": revision})
@@ -1431,8 +1439,55 @@ class TaskService:
                     tofile=f"提案/{path}",
                 )
             )
-            result.append({"path": path, "kind": kind, "diff": diff[:128000]})
+            result.append(
+                {
+                    "path": path,
+                    "kind": kind,
+                    "before": old[:128000],
+                    "after": new[:128000],
+                    "diff": diff[:128000],
+                }
+            )
         return result
+
+    def _recent_conversation_context(self, project_id: str, exclude_run_id: str) -> str:
+        try:
+            rows = self.work.db.execute(
+                "SELECT * FROM runs WHERE project_id=? AND run_id!=? ORDER BY created_at DESC LIMIT 6",
+                (project_id, exclude_run_id),
+            ).fetchall()
+        except Exception:
+            return ""
+        if not rows:
+            return ""
+        lines: list[str] = []
+        for idx, row in enumerate(reversed(rows), start=1):
+            pub = self._row_public(row)
+            try:
+                stored = json.loads(row["result"]) if row["result"] else {}
+            except (TypeError, ValueError):
+                stored = {}
+            inner = stored.get("state") if isinstance(stored.get("state"), dict) else {}
+            decs = inner.get("decisions") if isinstance(inner.get("decisions"), dict) else {}
+            req = str(decs.get("student_request") or "").strip()
+            output = stored.get("output") if isinstance(stored.get("output"), dict) else {}
+            diag = output.get("diagnostic") if isinstance(output.get("diagnostic"), dict) else {}
+            validated = inner.get("validated") if isinstance(inner.get("validated"), dict) else {}
+            err = inner.get("error") if isinstance(inner.get("error"), dict) else {}
+            ans = (
+                str(diag.get("summary") or "").strip()
+                or str(validated.get("summary") or "").strip()
+                or str(err.get("message") or "").strip()
+            )
+            if not ans:
+                paths = output.get("paths")
+                if isinstance(paths, list) and paths:
+                    ans = f"已修改文件：{', '.join(str(p) for p in paths[:6])}"
+                else:
+                    ans = str(pub.get("status") or "")
+            q_part = f"问：{req[:180]}" if req else "问：（项目任务）"
+            lines.append(f"第{idx}轮[{pub['role_title']}] {q_part} => 答：{ans[:240]}")
+        return "\n".join(lines)[:2800]
 
     def _assignment_context(self, installation_id: str, assignment_id: str) -> dict[str, Any]:
         if not installation_id or not assignment_id:

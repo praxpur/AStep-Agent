@@ -192,8 +192,9 @@ class Workspace:
    item={"path":name,"kind":"create" if name not in current else "delete" if name not in target else "update"}
    if Path(name).suffix.lower() in TEXT_EXT:
     old=inside(root,name).read_bytes().decode("utf-8",errors="replace") if name in current else "";new=self.blob(target[name]).decode("utf-8",errors="replace") if name in target else ""
+    item["before"]=old[:128000];item["after"]=new[:128000];item["binary"]=False
     item["diff"]="".join(difflib.unified_diff(old.splitlines(True),new.splitlines(True),fromfile="当前/"+name,tofile="快照/"+name))[:128000]
-   else:item["diff"]="二进制媒体资源"
+   else:item["binary"]=True;item["diff"]="二进制媒体资源"
    files.append(item)
   token=secrets.token_urlsafe(32);self.tickets[token]={"project_id":id,"snapshot_id":sid,"revision":rev,"target_hash":revision(target),"expires":time.monotonic()+300}
   if len(self.tickets)>100:self.tickets={token:self.tickets[token]}
