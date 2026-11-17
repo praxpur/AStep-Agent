@@ -9,6 +9,7 @@
 - [实施状态](docs/IMPLEMENTATION_STATUS.md)
 - [技术决策](docs/DECISIONS.md)
 - [接口与恢复契约](docs/P1_CONTRACTS.md)
+- [研发归属与分工记录](docs/ATTRIBUTION.md)
 - [第三方许可](docs/THIRD_PARTY_LICENSES.md)
 
 ## 开发/构建
