@@ -388,6 +388,14 @@ class TaskService:
             context["file_excerpts"] = self._read_excerpts(root, manifest)
         else:
             context["file_excerpts"] = {}
+        memory = getattr(self.work, "memory", None)
+        if memory is not None:
+            k_ids = self._policy_knowledge_ids(
+                state.get("installation_id", ""), state.get("assignment_id", "")
+            )
+            context["memory_hints"] = memory.hints_for_context(k_ids)
+        else:
+            context["memory_hints"] = []
         state["context"] = context
         self._persist(state)
         self._event(state, "context.loaded", {"files": len(manifest), "revision": revision})
@@ -867,6 +875,29 @@ class TaskService:
         if state.get("diagnostic") is not None:
             output["diagnostic"] = state["diagnostic"]
         state["output"] = output
+        memory = getattr(self.work, "memory", None)
+        if memory is not None:
+            k_ids = self._policy_knowledge_ids(
+                state.get("installation_id", ""), state.get("assignment_id", "")
+            )
+            target_k = k_ids[0] if k_ids else (state.get("assignment_id") or "general")
+            is_gen = state.get("intent") == "generate"
+            try:
+                memory.record_evidence(
+                    project_id=state["project_id"],
+                    run_id=state["run_id"],
+                    knowledge_id=target_k,
+                    actor="agent" if is_gen else "student",
+                    assistance_level="full_generation" if is_gen else "hint",
+                    observation=(
+                        "AI 生成提案已核验并写入项目"
+                        if is_gen and state.get("applied")
+                        else f"完成 {state.get('intent')} 诊断/设计输出"
+                    ),
+                    outcome="success" if is_gen and state.get("applied") else "observed",
+                )
+            except Exception:
+                pass
         state["status"] = "running"
         self._persist(state)
         self._event(state, "evidence.recorded", evidence)
@@ -1002,6 +1033,25 @@ class TaskService:
         latest["output"] = output
         self._persist(latest, row["step"] or latest.get("step") or "failed")
         self._event(latest, "run.failed", {"reason": reason, "message": message})
+        memory = getattr(self.work, "memory", None)
+        if memory is not None:
+            k_ids = self._policy_knowledge_ids(
+                latest.get("installation_id", ""), latest.get("assignment_id", "")
+            )
+            target_k = k_ids[0] if k_ids else (latest.get("assignment_id") or "general")
+            actor = "environment" if reason in {"provider_unavailable", "revision_conflict"} else "agent"
+            try:
+                memory.record_evidence(
+                    project_id=latest["project_id"],
+                    run_id=latest["run_id"],
+                    knowledge_id=target_k,
+                    actor=actor,
+                    assistance_level="full_generation",
+                    observation=f"{reason}: {message}",
+                    outcome="error",
+                )
+            except Exception:
+                pass
         try:
             self.work.emit(
                 latest["project_id"],

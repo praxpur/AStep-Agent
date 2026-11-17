@@ -70,7 +70,19 @@
         "project.derive",
         "preview.responsive",
         "preview.storage_verify",
-        "logic.run_cases"
+        "logic.run_cases",
+        "memory.list",
+        "memory.toggle",
+        "memory.record",
+        "memory.confirm",
+        "memory.reject",
+        "memory.edit",
+        "memory.state.set",
+        "memory.delete",
+        "memory.reset",
+        "release.check",
+        "release.adapters",
+        "release.export"
       ]
     },
     "params": {

@@ -21,7 +21,9 @@ RoleName = Literal[
     "dom",
     "interaction",
     "responsive",
+    "release",
     "asset",
+    "review",
     "tutor",
 ]
 

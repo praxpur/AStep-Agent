@@ -1,7 +1,7 @@
 import json,sqlite3,time
 from pathlib import Path
 from .protocol import Fault
-SCHEMA_VERSION=6
+SCHEMA_VERSION=7
 MIGRATIONS={1:"""
 CREATE TABLE projects(id TEXT PRIMARY KEY,root TEXT NOT NULL UNIQUE,name TEXT NOT NULL,created_at REAL NOT NULL,revision TEXT NOT NULL DEFAULT '',browser_state TEXT NOT NULL DEFAULT '{}',blocked INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -35,6 +35,15 @@ CREATE TABLE run_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,run_id TEXT NOT NU
 CREATE INDEX run_event_order ON run_events(run_id,seq);
 CREATE TABLE proposals(proposal_id TEXT PRIMARY KEY,run_id TEXT NOT NULL,base_revision TEXT NOT NULL,changes TEXT NOT NULL,verdict TEXT NOT NULL,policy_hash TEXT NOT NULL,created_at REAL NOT NULL,applied_at REAL,operation_id TEXT,applied_revision TEXT,result TEXT,discarded_at REAL);
 CREATE INDEX proposal_run ON proposals(run_id);
+""",7:"""
+CREATE TABLE profiles(profile_id TEXT PRIMARY KEY,display_name TEXT NOT NULL DEFAULT '本地学习者',preferences TEXT NOT NULL DEFAULT '{}',memory_enabled INTEGER NOT NULL DEFAULT 1,updated_at REAL NOT NULL);
+INSERT OR IGNORE INTO profiles(profile_id,display_name,preferences,memory_enabled,updated_at) VALUES('default','本地学习者','{}',1,0);
+CREATE TABLE learning_evidence(id TEXT PRIMARY KEY,profile_id TEXT NOT NULL DEFAULT 'default',project_id TEXT NOT NULL,run_id TEXT,knowledge_id TEXT NOT NULL,actor TEXT NOT NULL,assistance_level TEXT NOT NULL,observation TEXT NOT NULL,source_ref TEXT NOT NULL DEFAULT '',created_at REAL NOT NULL);
+CREATE INDEX evidence_profile_knowledge ON learning_evidence(profile_id,knowledge_id,created_at);
+CREATE INDEX evidence_run ON learning_evidence(run_id);
+CREATE TABLE memory_candidates(id TEXT PRIMARY KEY,profile_id TEXT NOT NULL DEFAULT 'default',evidence_ids TEXT NOT NULL,claim TEXT NOT NULL,knowledge_id TEXT NOT NULL DEFAULT '',confidence TEXT NOT NULL DEFAULT 'candidate',status TEXT NOT NULL DEFAULT 'pending',updated_at REAL NOT NULL);
+CREATE INDEX candidate_profile ON memory_candidates(profile_id,status);
+CREATE TABLE learning_state(profile_id TEXT NOT NULL DEFAULT 'default',knowledge_id TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'unobserved',evidence_ids TEXT NOT NULL DEFAULT '[]',updated_at REAL NOT NULL,PRIMARY KEY(profile_id,knowledge_id));
 """}
 class Database:
  def __init__(self,path):

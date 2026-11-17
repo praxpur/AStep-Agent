@@ -12,6 +12,7 @@ from .validators import validate
 from .git_assist import detect_git, git_status_summary
 from .p5_browser_tools import capture_responsive, run_logic_cases, verify_storage_isolation, worker_main as p5_worker_main
 from .p5_policies import derive_project_copy
+from .p6_release import export_release_bundle, external_adapters_status, release_preflight_check
 from .providers import probe
 from .runtime.model import CompatibleChatClient
 from .runtime.service import TaskService
@@ -19,11 +20,12 @@ from .workspace import Workspace,only as workspace_only
 import secrets
 from .storage import SCHEMA_VERSION
 WORKSPACE_METHODS={"knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","project.create","project.open","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.config.save","provider.probe","preview.capture"}
-# P3–P5 任务编排与章节工具：模型密钥仍只由主进程临时注入，UI 不能自带凭据。
+# P3–P6 任务编排与章节工具：模型密钥仍只由主进程临时注入，UI 不能自带凭据。
 TASK_PARAMS={"task.start":{"project_id","installation_id","assignment_id","mode","intent","decisions","_api_key","_host_nonce"},"task.status":{"run_id"},"task.cancel":{"run_id"},"task.decide":{"run_id","decision_id","value"},"task.proposal":{"run_id"},"task.apply":{"run_id","proposal_id","confirm_token"},"task.runs":{"project_id"},"task.run":{"run_id"}}
 P4_P5_METHODS={"git.detect","git.status","project.derive","preview.responsive","preview.storage_verify","logic.run_cases"}
+P6_METHODS={"memory.list","memory.toggle","memory.record","memory.confirm","memory.reject","memory.edit","memory.state.set","memory.delete","memory.reset","release.check","release.adapters","release.export"}
 TASK_METHODS=set(TASK_PARAMS)
-METHODS=WORKSPACE_METHODS|TASK_METHODS|P4_P5_METHODS|{"system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","system.shutdown"}
+METHODS=WORKSPACE_METHODS|TASK_METHODS|P4_P5_METHODS|P6_METHODS|{"system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","system.shutdown"}
 def task_dispatch(method,p,work):
     params_only(p,TASK_PARAMS[method])
     service=work.task_service
@@ -117,6 +119,58 @@ async def dispatch(req,tasks,work):
         if not rel.lower().endswith(".js"):raise Fault("INVALID_PARAMS","logic.run_cases 仅支持 .js 文件")
         file_data=work.read({"project_id":pid,"path":rel})
         return await asyncio.to_thread(run_logic_cases,file_data["text"],cases)
+    if m=="memory.list":
+        params_only(p,["profile_id"])
+        return work.memory.list_all(text_param(p,"profile_id",default="default",limit=64) or "default")
+    if m=="memory.toggle":
+        params_only(p,["enabled","profile_id"])
+        if "enabled" not in p or type(p["enabled"]) is not bool:raise Fault("INVALID_PARAMS","enabled 必须是布尔值")
+        return work.memory.set_enabled(p["enabled"],text_param(p,"profile_id",default="default",limit=64) or "default")
+    if m=="memory.record":
+        params_only(p,["project_id","knowledge_id","actor","assistance_level","observation","outcome","run_id","source_ref","profile_id"])
+        return work.memory.record_evidence(
+            project_id=text_param(p,"project_id",limit=128),
+            knowledge_id=text_param(p,"knowledge_id",limit=128),
+            actor=text_param(p,"actor",limit=32),
+            assistance_level=text_param(p,"assistance_level",limit=32),
+            observation=text_param(p,"observation",limit=1000),
+            outcome=text_param(p,"outcome",default="observed",limit=32) or "observed",
+            run_id=p.get("run_id") if p.get("run_id") is None else text_param(p,"run_id",limit=128),
+            source_ref=text_param(p,"source_ref",default="",limit=500),
+            profile_id=text_param(p,"profile_id",default="default",limit=64) or "default",
+        )
+    if m=="memory.confirm":
+        params_only(p,["candidate_id","profile_id"])
+        return work.memory.confirm_candidate(text_param(p,"candidate_id",limit=128),text_param(p,"profile_id",default="default",limit=64) or "default")
+    if m=="memory.reject":
+        params_only(p,["candidate_id","profile_id"])
+        return work.memory.reject_candidate(text_param(p,"candidate_id",limit=128),text_param(p,"profile_id",default="default",limit=64) or "default")
+    if m=="memory.edit":
+        params_only(p,["candidate_id","claim","profile_id"])
+        return work.memory.edit_candidate(text_param(p,"candidate_id",limit=128),text_param(p,"claim",limit=500),text_param(p,"profile_id",default="default",limit=64) or "default")
+    if m=="memory.state.set":
+        params_only(p,["knowledge_id","status","profile_id"])
+        return work.memory.set_learning_state(text_param(p,"knowledge_id",limit=128),text_param(p,"status",limit=32),text_param(p,"profile_id",default="default",limit=64) or "default")
+    if m=="memory.delete":
+        params_only(p,["kind","id","profile_id"])
+        return work.memory.delete_item(text_param(p,"kind",limit=32),text_param(p,"id",limit=128),text_param(p,"profile_id",default="default",limit=64) or "default")
+    if m=="memory.reset":
+        params_only(p,["profile_id"])
+        return work.memory.reset_all(text_param(p,"profile_id",default="default",limit=64) or "default")
+    if m=="release.check":
+        params_only(p,["project_id"])
+        pid=text_param(p,"project_id",limit=128)
+        if not pid:raise Fault("INVALID_PARAMS","project_id 不能为空")
+        return release_preflight_check(work,pid)
+    if m=="release.adapters":
+        params_only(p,[])
+        return external_adapters_status()
+    if m=="release.export":
+        params_only(p,["project_id","expected_revision","_authorized_path","_host_nonce"])
+        pid=text_param(p,"project_id",limit=128)
+        rev=text_param(p,"expected_revision",limit=128)
+        if not pid or not rev:raise Fault("INVALID_PARAMS","project_id 和 expected_revision 不能为空")
+        return export_release_bundle(work,pid,expected_revision=rev,authorized_path=p.get("_authorized_path",""),host_nonce=str(p.get("_host_nonce","")))
     if m=="provider.probe":
         workspace_only(p,{"_api_key","_host_nonce"})
         if not work.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")),work.host_nonce):raise Fault("AUTHORIZATION_REQUIRED","模型密钥仅由系统凭据临时注入")

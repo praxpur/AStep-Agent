@@ -7,7 +7,7 @@ use tauri::{Emitter,Manager,State};
 use tokio::sync::oneshot;
 const MAX_LINE:usize=2*1024*1024;
 const CREDENTIAL_TARGET:&str="dev.frontend-learning-agent.desktop/provider/primary";
-const METHODS:&[&str]=&["task.start","task.status","task.cancel","task.decide","task.proposal","task.apply","task.runs","task.run","git.detect","git.status","project.derive","preview.responsive","preview.storage_verify","logic.run_cases","knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","project.create","project.open","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.probe","preview.capture"];
+const METHODS:&[&str]=&["task.start","task.status","task.cancel","task.decide","task.proposal","task.apply","task.runs","task.run","git.detect","git.status","project.derive","preview.responsive","preview.storage_verify","logic.run_cases","memory.list","memory.toggle","memory.record","memory.confirm","memory.reject","memory.edit","memory.state.set","memory.delete","memory.reset","release.check","release.adapters","release.export","knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","project.create","project.open","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.probe","preview.capture"];
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request{v:u8,id:String,method:String,params:Value}
@@ -56,7 +56,7 @@ struct Host{agent:Mutex<Option<Arc<Agent>>>,grants:Mutex<HashMap<String,Grant>>,
 impl Host{fn get(&self)->Result<Arc<Agent>,String>{self.agent.lock().map_err(|_|"Host unavailable")?.clone().ok_or("SIDECAR_UNAVAILABLE".into())}fn stop(&self){if let Ok(agent)=self.get(){agent.stop();}}}
 #[tauri::command]
 async fn select_path(kind:String,host:State<'_,Host>)->Result<Option<Value>,String>{
- let method=match kind.as_str(){"course_package"=>"course.import","project_parent"=>"project.create","project_derive"=>"project.derive","project_open"=>"project.open","asset"=>"asset.import","export"=>"export.site",_=>return Err("PATH_KIND_DENIED".into())};
+ let method=match kind.as_str(){"course_package"=>"course.import","project_parent"=>"project.create","project_derive"=>"project.derive","project_open"=>"project.open","asset"=>"asset.import","export"=>"export.site","release_export"=>"release.export",_=>return Err("PATH_KIND_DENIED".into())};
  let file=if kind=="asset"{rfd::AsyncFileDialog::new().set_title("选择导入素材").pick_file().await}else{rfd::AsyncFileDialog::new().set_title("选择本机目录").pick_folder().await};
  if let Some(file)=file{let path=file.path().to_path_buf();let token=uuid::Uuid::new_v4().to_string();let display=path.to_string_lossy().to_string();let mut grants=host.grants.lock().map_err(|_|"Grant unavailable")?;grants.retain(|_,g|g.created.elapsed()<Duration::from_secs(300));if grants.len()>=32{return Err("GRANT_LIMIT".into())}grants.insert(token.clone(),Grant{path,method,created:Instant::now()});Ok(Some(json!({"token":token,"display_path":display})))}else{Ok(None)}
 }
@@ -64,7 +64,7 @@ async fn select_path(kind:String,host:State<'_,Host>)->Result<Option<Value>,Stri
 async fn agent_request(request:Request,host:State<'_,Host>)->Result<Value,String>{
  if request.v!=1||request.id.is_empty()||request.id.len()>128||!request.id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')||!METHODS.contains(&request.method.as_str())||!request.params.is_object(){return Err("METHOD_DENIED".into())}
  let agent=host.get()?;let mut params=request.params;let fields=params.as_object_mut().unwrap();if fields.keys().any(|key|key.starts_with('_')){return Err("RESERVED_PARAMS".into())}
- if ["project.create","project.derive","project.open","asset.import","export.site","course.import"].contains(&request.method.as_str()){
+ if ["project.create","project.derive","project.open","asset.import","export.site","release.export","course.import"].contains(&request.method.as_str()){
   let token=fields.remove("location_token").and_then(|v|v.as_str().map(str::to_string)).ok_or("PATH_AUTHORIZATION_REQUIRED")?;let grant=host.grants.lock().map_err(|_|"Grant unavailable")?.remove(&token).ok_or("PATH_AUTHORIZATION_EXPIRED")?;
   if grant.method!=request.method||grant.created.elapsed()>Duration::from_secs(300){return Err("PATH_AUTHORIZATION_EXPIRED".into())}fields.insert("_authorized_path".into(),json!(grant.path.to_str().ok_or("PATH_ENCODING")?));fields.insert("_host_nonce".into(),json!(&agent.nonce));
  }

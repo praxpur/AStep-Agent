@@ -5,6 +5,7 @@ from .protocol import Fault
 from .paths import ALLOWED_EXT,TEXT_EXT,MEDIA_EXT,PRIVATE,selected_local,inside,no_links,overlaps,project_name,sensitive_kinds
 from .storage import Database,SCHEMA_VERSION
 from .courses import CourseStore
+from .memory import MemoryStore
 MAX_FILE=25*1024*1024;MAX_TEXT=256*1024;MAX_PROJECT=100*1024*1024;MAX_FILES=1000
 STARTER={"index.html":'<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>我的前端项目</title><link rel="stylesheet" href="styles.css"></head>\n<body><main><h1>你好，前端学习者</h1><p>编辑文件，保存后查看独立浏览器截图。</p></main><script src="main.js"></script></body></html>\n',"styles.css":'body { font-family: "Microsoft YaHei", sans-serif; color: #173d4c; background: #edf5f5; margin: 40px; }\nmain { background: white; padding: 32px; border-radius: 16px; }\n',"main.js":'// 在这里编写自己的 JavaScript。\n'}
 def compact(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(",",":"))
@@ -22,7 +23,7 @@ class Workspace:
   self.storage=Database(self.data_dir/"app.sqlite");self.db=self.storage.db;self.blobs=self.data_dir/"blobs";self.blobs.mkdir(exist_ok=True);no_links(self.blobs)
   self.host_nonce=host_nonce;self.tickets={};self.on_event=None;self.fault_hook=None
   self.database_id=self.setting("database_id") or self.setting("database_id",str(uuid.uuid4()))
-  self.recover();self.courses=CourseStore(self);self.emit(None,"backend.started",{"schema_version":SCHEMA_VERSION})
+  self.recover();self.courses=CourseStore(self);self.memory=MemoryStore(self);self.emit(None,"backend.started",{"schema_version":SCHEMA_VERSION})
  def close(self):self.storage.close()
  def emit(self,project_id,kind,data):
   event=self.storage.event(project_id,kind,data)

@@ -60,12 +60,15 @@ INTENT_OUTPUT = {
 
 from .p4_roles import P4_ROLES, P4_ROLE_PROMPTS
 from .p5_roles import P5_ROLES, P5_ROLE_PROMPTS
+from .p6_roles import P6_ROLES, P6_ROLE_PROMPTS
 from .prompts import ROLE_PROMPTS
 
 ROLES.update(P4_ROLES)
 ROLES.update(P5_ROLES)
+ROLES.update(P6_ROLES)
 ROLE_PROMPTS.update(P4_ROLE_PROMPTS)
 ROLE_PROMPTS.update(P5_ROLE_PROMPTS)
+ROLE_PROMPTS.update(P6_ROLE_PROMPTS)
 
 
 def get_role(role_id: str) -> RoleDefinition:
