@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch09.3.bootstrap",
+  "chapter_id": "ch09",
+  "title": "9.3 Bootstrap框架速览",
+  "kind": "required",
+  "prerequisites": [
+    "ch09.2.media_queries"
+  ],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 185
+      }
+    }
+  ],
+  "summary": "教材目录条目：9.3 Bootstrap框架速览（引入方式与栅格系统、常用样式与组件速查、框架适用性与使用边界）。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

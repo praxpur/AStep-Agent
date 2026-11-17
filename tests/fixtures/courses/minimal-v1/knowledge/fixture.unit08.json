@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "fixture.unit08",
+  "chapter_id": "ch08",
+  "title": "人工测试知识8",
+  "kind": "required",
+  "prerequisites": [
+    "fixture.unit07"
+  ],
+  "material_state": "missing",
+  "source_refs": [],
+  "summary": "人工数据用于安全导入测试，不代表教材正文或已学知识。"
+}

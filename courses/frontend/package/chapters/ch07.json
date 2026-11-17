@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "ch07",
+  "order": 7,
+  "title": "第7章 DOM操作",
+  "material_state": "outline_only",
+  "knowledge_ids": [
+    "ch07.1.dom_tree",
+    "ch07.2.read_modify",
+    "ch07.3.create_insert_remove"
+  ],
+  "assignment_ids": [
+    "P10"
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 151
+      }
+    }
+  ]
+}

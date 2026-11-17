@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch03.3.typography_color",
+  "chapter_id": "ch03",
+  "title": "3.4-3.6 字体属性及继承、文本属性、颜色与背景",
+  "kind": "required",
+  "prerequisites": [
+    "ch03.2.creation_and_selectors"
+  ],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 71
+      }
+    }
+  ],
+  "summary": "教材目录条目：3.4 字体属性及继承；3.5 文本属性；3.6 颜色与背景（颜色、背景、渐变）。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

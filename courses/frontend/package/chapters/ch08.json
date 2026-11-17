@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "ch08",
+  "order": 8,
+  "title": "第8章 事件驱动与数据交互",
+  "material_state": "outline_only",
+  "knowledge_ids": [
+    "ch08.1.events",
+    "ch08.2.data_model",
+    "ch08.3.localstorage_state",
+    "ch08.4.dynamic_a11y"
+  ],
+  "assignment_ids": [
+    "P11"
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 162
+      }
+    }
+  ]
+}

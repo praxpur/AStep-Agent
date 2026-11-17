@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>输入类型与验证</title>
+
+</head>
+<body>
+<form action="form-result.html" method="get">
+  <p><label for="user">用户名：</label>
+    <input id="user" name="user" required minlength="2" maxlength="12"></p>
+  <p><label for="email">电子邮件：</label>
+    <input id="email" type="email" name="email" required></p>
+  <p><label for="score">成绩：</label>
+    <input id="score" type="number" name="score" min="0" max="100" step="1" required></p>
+  <p><label for="code">课程代码（3个大写英文字母）：</label>
+    <input id="code" name="courseCode" pattern="[A-Z]{3}" required
+           aria-describedby="code-help"></p>
+  <p id="code-help">课程代码由3个大写英文字母组成，例如WEB。</p>
+  <button type="submit">提交</button>
+</form>
+</body>
+</html>

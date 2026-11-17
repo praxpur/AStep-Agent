@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "ch01.intro.media_literacy",
+  "chapter_id": "ch01",
+  "title": "第1章导论与媒介素养总述",
+  "kind": "required",
+  "prerequisites": [],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 13
+      }
+    },
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 14
+      }
+    }
+  ],
+  "summary": "说明网页开发从信息接收者向传播者转变，引入信息可靠性核查、表达恰当性、可访问性、素材来源记录及AI核验责任。"
+}

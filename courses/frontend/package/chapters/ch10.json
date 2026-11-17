@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "ch10",
+  "order": 10,
+  "title": "第10章 网站建设流程与发布",
+  "material_state": "outline_only",
+  "knowledge_ids": [
+    "ch10.1.positioning_columns",
+    "ch10.2.content_assets",
+    "ch10.3.design_release_check",
+    "ch10.4.collaboration",
+    "ch10.5.ai_collaboration"
+  ],
+  "assignment_ids": [
+    "P13"
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 191
+      }
+    }
+  ]
+}

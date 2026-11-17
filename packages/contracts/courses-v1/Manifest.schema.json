@@ -1,0 +1,187 @@
+{
+  "$defs": {
+    "Source": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9_.-]{1,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "format": {
+          "enum": [
+            "markdown",
+            "txt",
+            "docx",
+            "pdf",
+            "html"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        },
+        "material_state": {
+          "enum": [
+            "available",
+            "partial",
+            "outline_only",
+            "missing"
+          ],
+          "title": "Material State",
+          "type": "string"
+        },
+        "origin": {
+          "default": "user_provided",
+          "maxLength": 2000,
+          "title": "Origin",
+          "type": "string"
+        },
+        "license_note": {
+          "default": "unknown",
+          "maxLength": 1000,
+          "title": "License Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "format",
+        "material_state"
+      ],
+      "title": "Source",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "course_id": {
+      "maxLength": 96,
+      "pattern": "^[a-z][a-z0-9_.-]{1,95}$",
+      "title": "Course Id",
+      "type": "string"
+    },
+    "course_version": {
+      "maxLength": 64,
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-z0-9.-]+)?$",
+      "title": "Course Version",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "content_kind": {
+      "enum": [
+        "maintainer_fixture",
+        "textbook_draft",
+        "textbook_curated"
+      ],
+      "title": "Content Kind",
+      "type": "string"
+    },
+    "disclaimer": {
+      "default": "",
+      "maxLength": 1000,
+      "title": "Disclaimer",
+      "type": "string"
+    },
+    "license_note": {
+      "default": "unknown",
+      "maxLength": 1000,
+      "title": "License Note",
+      "type": "string"
+    },
+    "chapters": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "minItems": 10,
+      "title": "Chapters",
+      "type": "array"
+    },
+    "knowledge": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 2000,
+      "title": "Knowledge",
+      "type": "array"
+    },
+    "policies": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Policies",
+      "type": "array"
+    },
+    "assignments": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 13,
+      "minItems": 13,
+      "title": "Assignments",
+      "type": "array"
+    },
+    "sources": {
+      "items": {
+        "$ref": "#/$defs/Source"
+      },
+      "maxItems": 300,
+      "title": "Sources",
+      "type": "array"
+    },
+    "file_hashes": {
+      "additionalProperties": {
+        "pattern": "^[a-f0-9]{64}$",
+        "type": "string"
+      },
+      "maxProperties": 2000,
+      "minProperties": 1,
+      "title": "File Hashes",
+      "type": "object"
+    }
+  },
+  "required": [
+    "course_id",
+    "course_version",
+    "title",
+    "content_kind",
+    "chapters",
+    "policies",
+    "assignments",
+    "file_hashes"
+  ],
+  "title": "Manifest",
+  "type": "object"
+}

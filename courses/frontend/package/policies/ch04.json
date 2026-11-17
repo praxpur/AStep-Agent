@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "id": "ch04.policy",
+  "chapter_id": "ch04",
+  "role_id": "layout",
+  "knowledge_ids": [
+    "ch04.1.box_model",
+    "ch04.2.float_position",
+    "ch04.3.flex",
+    "ch04.4.grid",
+    "ch04.5.layout_case"
+  ],
+  "output_types": [
+    "design_spec",
+    "patch_proposal",
+    "diagnostic_report",
+    "test_report"
+  ],
+  "tool_ids": [
+    "read_project",
+    "retrieve_course",
+    "propose_patch",
+    "validate_patch",
+    "capture_preview",
+    "snapshot"
+  ],
+  "write_scopes": [
+    "index.html",
+    "*.html",
+    "*.css"
+  ],
+  "html_rules": {},
+  "css_rules": {},
+  "js_rules": {},
+  "external_network": false,
+  "dependency_changes": false,
+  "review_state": "needs_review",
+  "model_call_limit": 12,
+  "tool_call_limit": 30
+}

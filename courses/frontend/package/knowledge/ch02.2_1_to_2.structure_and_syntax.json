@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "ch02.2_1_to_2.structure_and_syntax",
+  "chapter_id": "ch02",
+  "title": "2.2.1-2.2.2 文档基本结构与书写规范",
+  "kind": "required",
+  "prerequisites": [
+    "ch02.1_1.tags_and_dom"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 89
+      }
+    },
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 127
+      }
+    }
+  ],
+  "summary": "讲授<!DOCTYPE html>标准模式、html[lang]、head、body完整骨架，属性引号规范、空元素列表(area/base/br/col/embed/hr/img/input/link/meta/source/track/wbr)、可省略结束标签规则、布尔属性(checked/disabled)、缩进与<!-- -->注释（示例01-structure.html, 02-syntax.html）。草稿将本节标签与属性列为 needs_review，未写入本章策略。"
+}

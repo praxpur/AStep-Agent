@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "id": "ch07.policy",
+  "chapter_id": "ch07",
+  "role_id": "dom",
+  "knowledge_ids": [
+    "ch07.1.dom_tree",
+    "ch07.2.read_modify",
+    "ch07.3.create_insert_remove"
+  ],
+  "output_types": [
+    "patch_proposal",
+    "diagnostic_report",
+    "test_report"
+  ],
+  "tool_ids": [
+    "read_project",
+    "retrieve_course",
+    "propose_patch",
+    "validate_patch",
+    "capture_preview",
+    "snapshot"
+  ],
+  "write_scopes": [
+    "index.html",
+    "*.html",
+    "*.js"
+  ],
+  "html_rules": {},
+  "css_rules": {},
+  "js_rules": {},
+  "external_network": false,
+  "dependency_changes": false,
+  "review_state": "needs_review",
+  "model_call_limit": 12,
+  "tool_call_limit": 30
+}

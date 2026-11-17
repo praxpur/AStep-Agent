@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "ch01.1_1.web_elements",
+  "chapter_id": "ch01",
+  "title": "1.1 网页构成（1.1.1 网页元素）",
+  "kind": "required",
+  "prerequisites": [],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 17
+      }
+    },
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 21
+      }
+    }
+  ],
+  "summary": "介绍网页由文字（标题、字体、字号）、图像（位图JPEG/PNG/WebP/AVIF与矢量SVG）、超链接、音视频（.mp3/.m4a/.ogg/.wav/.mp4/.webm及HLS/DASH）和表单交互元素组成。"
+}

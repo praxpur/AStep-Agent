@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>表格可访问性</title>
+<style>table { border-collapse: collapse; } th, td { border: 1px solid #555; padding: 6px; text-align: left; }</style>
+</head>
+<body>
+<table>
+  <caption>两位同学的课程成绩（单位：分）</caption>
+  <thead>
+    <tr><th id="student" rowspan="2" scope="col">姓名</th><th id="courses" colspan="2">课程成绩</th></tr>
+    <tr><th id="html-course" scope="col">HTML</th><th id="css-course" scope="col">CSS</th></tr>
+  </thead>
+  <tbody>
+    <tr><th id="zhang" scope="row">张三</th><td headers="zhang courses html-course">88</td><td headers="zhang courses css-course">92</td></tr>
+    <tr><th id="li" scope="row">李四</th><td headers="li courses html-course">90</td><td headers="li courses css-course">95</td></tr>
+  </tbody>
+</table>
+</body>
+</html>

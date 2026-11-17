@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch06.4.functions_scope",
+  "chapter_id": "ch06",
+  "title": "6.4 函数与作用域基础",
+  "kind": "required",
+  "prerequisites": [
+    "ch06.3.flow_control"
+  ],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 141
+      }
+    }
+  ],
+  "summary": "教材目录条目：6.4 函数与作用域基础（函数定义/参数/返回值、作用域与变量可见性、用函数封装可复用逻辑）。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

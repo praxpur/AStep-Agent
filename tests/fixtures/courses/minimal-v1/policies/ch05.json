@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "fixture.policy05",
+  "chapter_id": "ch05",
+  "role_id": "motion",
+  "knowledge_ids": [
+    "fixture.unit05"
+  ],
+  "output_types": [
+    "diagnostic_report"
+  ],
+  "tool_ids": [
+    "read_project",
+    "retrieve_course"
+  ],
+  "write_scopes": [],
+  "review_state": "needs_review"
+}

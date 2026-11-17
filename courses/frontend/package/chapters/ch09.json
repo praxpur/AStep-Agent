@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "ch09",
+  "order": 9,
+  "title": "第9章 响应式设计（框架速览）",
+  "material_state": "outline_only",
+  "knowledge_ids": [
+    "ch09.1.responsive_basics",
+    "ch09.2.media_queries",
+    "ch09.3.bootstrap"
+  ],
+  "assignment_ids": [
+    "P12"
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 176
+      }
+    }
+  ]
+}

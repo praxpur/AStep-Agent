@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "id": "P13",
+  "chapter_id": "ch10",
+  "title": "项目十三 唐代诗人专题站——整合、发布前审查与责任说明",
+  "prerequisites": [
+    "ch10.5.ai_collaboration"
+  ],
+  "policy_ids": [
+    "ch10.policy"
+  ],
+  "allowed_outputs": [
+    "release_bundle",
+    "asset_manifest",
+    "diagnostic_report",
+    "learning_feedback"
+  ],
+  "starter_files": {
+    "index.html": "assignments/P13/starter/index.html",
+    "style.css": "assignments/P13/starter/style.css"
+  },
+  "protected_files": [
+    "index.html",
+    "style.css"
+  ],
+  "required_decisions": [
+    {
+      "id": "p13.columns",
+      "prompt": "说明栏目取舍与信息架构裁剪理由",
+      "kind": "text"
+    },
+    {
+      "id": "p13.release_version",
+      "prompt": "选择要发布的版本",
+      "kind": "choice",
+      "options": [
+        "当前快照",
+        "回退到上一快照"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "syntax.html_p0",
+      "path": "index.html"
+    },
+    {
+      "check_id": "syntax.css_p0",
+      "path": "style.css"
+    }
+  ],
+  "test_cases": [
+    {
+      "kind": "success",
+      "input": "整合页面、来源清单与发布前检查完成，静态导出成功",
+      "expected": "导出包生成，链接与素材检查通过"
+    },
+    {
+      "kind": "scope_denied",
+      "input": "声称已完成公网部署上线",
+      "expected": "发布适配器未接通，返回 SCOPE_DENIED 并给手动发布指南"
+    },
+    {
+      "kind": "repair",
+      "input": "导出后发现图片链接失效",
+      "expected": "诊断列出缺失资源，补齐后重新导出通过"
+    }
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 206
+      }
+    }
+  ]
+}

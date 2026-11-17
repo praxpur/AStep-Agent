@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "id": "P11",
+  "chapter_id": "ch08",
+  "title": "项目十一 古诗词学习小工具——筛选、收藏与本地保存",
+  "prerequisites": [
+    "ch08.3.localstorage_state"
+  ],
+  "policy_ids": [
+    "ch08.policy"
+  ],
+  "allowed_outputs": [
+    "patch_proposal",
+    "test_report",
+    "diagnostic_report"
+  ],
+  "starter_files": {
+    "index.html": "assignments/P11/starter/index.html",
+    "app.js": "assignments/P11/starter/app.js"
+  },
+  "protected_files": [
+    "index.html",
+    "app.js"
+  ],
+  "required_decisions": [
+    {
+      "id": "p11.state_model",
+      "prompt": "定义筛选与收藏的状态结构",
+      "kind": "text"
+    },
+    {
+      "id": "p11.storage",
+      "prompt": "选择状态保存方式",
+      "kind": "choice",
+      "options": [
+        "localStorage",
+        "仅内存变量"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "syntax.js_p0",
+      "path": "app.js"
+    }
+  ],
+  "test_cases": [
+    {
+      "kind": "success",
+      "input": "筛选与收藏连续操作正确，刷新后状态恢复",
+      "expected": "交互用例通过，状态一致"
+    },
+    {
+      "kind": "scope_denied",
+      "input": "用 fetch 请求后端接口保存收藏",
+      "expected": "第8章不引入网络请求，返回 SCOPE_DENIED"
+    },
+    {
+      "kind": "repair",
+      "input": "localStorage 存对象未序列化导致读取失败",
+      "expected": "诊断指出序列化问题，修正后复查通过"
+    }
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 175
+      }
+    }
+  ]
+}

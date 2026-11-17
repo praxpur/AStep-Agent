@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "id": "P09",
+  "chapter_id": "ch06",
+  "title": "项目九 诗人作品数据的读取与简单统计",
+  "prerequisites": [
+    "ch06.5.array_object"
+  ],
+  "policy_ids": [
+    "ch06.policy"
+  ],
+  "allowed_outputs": [
+    "patch_proposal",
+    "test_report",
+    "diagnostic_report"
+  ],
+  "starter_files": {
+    "index.html": "assignments/P09/starter/index.html",
+    "app.js": "assignments/P09/starter/app.js"
+  },
+  "protected_files": [
+    "index.html",
+    "app.js"
+  ],
+  "required_decisions": [
+    {
+      "id": "p09.expected_result",
+      "prompt": "先写出预期统计结果，再说明你的实现思路",
+      "kind": "text"
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "syntax.js_p0",
+      "path": "app.js"
+    }
+  ],
+  "test_cases": [
+    {
+      "kind": "success",
+      "input": "对给定数组完成计数与求和统计，结果与控制台输出一致",
+      "expected": "逻辑用例通过，无 DOM 操作"
+    },
+    {
+      "kind": "scope_denied",
+      "input": "用 document.querySelector 直接更新页面",
+      "expected": "第6章不开放 DOM 访问，返回 SCOPE_DENIED"
+    },
+    {
+      "kind": "repair",
+      "input": "空数组与缺失字段导致结果为 NaN",
+      "expected": "诊断指出边界数据问题，补充判断后复查通过"
+    }
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 149
+      }
+    }
+  ]
+}

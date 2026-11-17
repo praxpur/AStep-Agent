@@ -1,0 +1,49 @@
+import json,sqlite3,time
+from pathlib import Path
+from .protocol import Fault
+SCHEMA_VERSION=5
+MIGRATIONS={1:"""
+CREATE TABLE projects(id TEXT PRIMARY KEY,root TEXT NOT NULL UNIQUE,name TEXT NOT NULL,created_at REAL NOT NULL,revision TEXT NOT NULL DEFAULT '',browser_state TEXT NOT NULL DEFAULT '{}',blocked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+CREATE TABLE snapshots(id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),label TEXT NOT NULL,manifest TEXT NOT NULL,revision TEXT NOT NULL,created_at REAL NOT NULL);
+CREATE INDEX snapshot_project ON snapshots(project_id,created_at);
+CREATE TABLE operations(id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),kind TEXT NOT NULL,payload_hash TEXT NOT NULL,state TEXT NOT NULL,before_manifest TEXT NOT NULL,after_manifest TEXT NOT NULL,result TEXT,created_at REAL NOT NULL);
+CREATE TABLE assets(id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),path TEXT NOT NULL,hash TEXT NOT NULL,origin_name TEXT NOT NULL,author TEXT NOT NULL,license TEXT NOT NULL,created_at REAL NOT NULL);
+""",2:"""
+CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT,kind TEXT NOT NULL,data TEXT NOT NULL,created_at REAL NOT NULL);
+CREATE TABLE providers(id TEXT PRIMARY KEY,base_url TEXT NOT NULL,model TEXT NOT NULL,native_schema INTEGER NOT NULL,secret_reference TEXT NOT NULL,verified TEXT NOT NULL DEFAULT '{}');
+""",3:"""
+CREATE TABLE courses(installation_id TEXT PRIMARY KEY,course_id TEXT NOT NULL,course_version TEXT NOT NULL,schema_version INTEGER NOT NULL,title TEXT NOT NULL,manifest_hash TEXT NOT NULL,content_kind TEXT NOT NULL,store_name TEXT NOT NULL UNIQUE,installed_at REAL NOT NULL,policy_approval TEXT NOT NULL DEFAULT 'not_approved',payload TEXT NOT NULL,UNIQUE(course_id,course_version));
+CREATE TABLE course_chapters(installation_id TEXT NOT NULL REFERENCES courses(installation_id) ON DELETE CASCADE,id TEXT NOT NULL,position INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(installation_id,id));
+CREATE TABLE course_units(installation_id TEXT NOT NULL REFERENCES courses(installation_id) ON DELETE CASCADE,id TEXT NOT NULL,chapter_id TEXT NOT NULL,kind TEXT NOT NULL,material_state TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(installation_id,id),FOREIGN KEY(installation_id,chapter_id) REFERENCES course_chapters(installation_id,id));
+CREATE TABLE course_policies(installation_id TEXT NOT NULL REFERENCES courses(installation_id) ON DELETE CASCADE,id TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(installation_id,id));
+CREATE TABLE course_assignments(installation_id TEXT NOT NULL REFERENCES courses(installation_id) ON DELETE CASCADE,id TEXT NOT NULL,chapter_id TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(installation_id,id),FOREIGN KEY(installation_id,chapter_id) REFERENCES course_chapters(installation_id,id));
+CREATE TABLE course_sources(installation_id TEXT NOT NULL REFERENCES courses(installation_id) ON DELETE CASCADE,id TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(installation_id,id));
+CREATE TABLE course_progress(profile_id TEXT NOT NULL,installation_id TEXT NOT NULL REFERENCES courses(installation_id) ON DELETE CASCADE,knowledge_ids TEXT NOT NULL DEFAULT '[]',mode TEXT NOT NULL DEFAULT 'collaborate',PRIMARY KEY(profile_id,installation_id));
+""",4:"""
+CREATE TABLE source_extractions(installation_id TEXT NOT NULL,source_id TEXT NOT NULL,extractor_version TEXT NOT NULL,source_hash TEXT NOT NULL,summary TEXT NOT NULL,created_at REAL NOT NULL,PRIMARY KEY(installation_id,source_id,extractor_version),FOREIGN KEY(installation_id,source_id) REFERENCES course_sources(installation_id,id) ON DELETE CASCADE);
+CREATE TABLE source_chunks(chunk_id TEXT PRIMARY KEY,installation_id TEXT NOT NULL,source_id TEXT NOT NULL,extractor_version TEXT NOT NULL,ordinal INTEGER NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,locator TEXT NOT NULL,content_hash TEXT NOT NULL,UNIQUE(installation_id,source_id,extractor_version,ordinal),FOREIGN KEY(installation_id,source_id,extractor_version) REFERENCES source_extractions(installation_id,source_id,extractor_version) ON DELETE CASCADE);
+CREATE INDEX source_chunk_order ON source_chunks(installation_id,source_id,extractor_version,ordinal);
+""",5:"""
+CREATE TABLE index_chunks(chunk_id TEXT PRIMARY KEY,installation_id TEXT NOT NULL,source_id TEXT,knowledge_id TEXT,title TEXT NOT NULL,locator TEXT NOT NULL,text TEXT NOT NULL);
+CREATE VIRTUAL TABLE index_fts USING fts5(chunk_id UNINDEXED,terms);
+"""}
+class Database:
+ def __init__(self,path):
+  self.path=Path(path);self.path.parent.mkdir(parents=True,exist_ok=True);self.db=sqlite3.connect(self.path);self.db.row_factory=sqlite3.Row
+  self.db.execute("PRAGMA foreign_keys=ON");self.db.execute("PRAGMA synchronous=FULL")
+  version=self.db.execute("PRAGMA user_version").fetchone()[0]
+  if version>SCHEMA_VERSION:raise Fault("SCHEMA_TOO_NEW","数据库来自更新版本，已停止写入")
+  if version<SCHEMA_VERSION and self.path.stat().st_size:
+   backup=sqlite3.connect(self.path.with_suffix(f".before-v{version}.sqlite"));self.db.backup(backup);backup.close()
+  for number in range(version+1,SCHEMA_VERSION+1):
+   try:self.db.executescript("BEGIN IMMEDIATE;\n"+MIGRATIONS[number]+f"\nPRAGMA user_version={number};\nCOMMIT;")
+   except BaseException:self.db.rollback();raise
+  self.db.execute("PRAGMA journal_mode=WAL")
+ def close(self):self.db.close()
+ def event(self,project_id,kind,data):
+  now=time.time();cursor=self.db.execute("INSERT INTO events(project_id,kind,data,created_at) VALUES(?,?,?,?)",(project_id,kind,json.dumps(data,ensure_ascii=False),now));self.db.commit()
+  return {"v":1,"event":"workspace.event","seq":cursor.lastrowid,"project_id":project_id,"kind":kind,"data":data,"created_at":now}
+ def events(self,after=0,limit=100):
+  rows=self.db.execute("SELECT * FROM events WHERE seq>? ORDER BY seq LIMIT ?",(after,min(max(limit,1),200))).fetchall()
+  return [dict(v=1,event="workspace.event",seq=row["seq"],project_id=row["project_id"],kind=row["kind"],data=json.loads(row["data"]),created_at=row["created_at"]) for row in rows]

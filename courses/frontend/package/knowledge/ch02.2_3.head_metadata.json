@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch02.2_3.head_metadata",
+  "chapter_id": "ch02",
+  "title": "2.2.3 文档头部与元数据（title 与 meta）",
+  "kind": "required",
+  "prerequisites": [
+    "ch02.2_1_to_2.structure_and_syntax"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 174
+      }
+    }
+  ],
+  "summary": "讲授<title>纯文本标题，以及<meta>的charset=\"UTF-8\"（须与文件真实UTF-8保存编码一致）、name=\"description\"、name=\"viewport\"（禁止禁用缩放），说明http-equiv=\"refresh\"属遗留用法及itemprop互斥关系（示例charset.html, 03-description.html）。草稿将 meta 属性列为 needs_review，未写入本章策略。"
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "ch01.1_2.web_composition",
+  "chapter_id": "ch01",
+  "title": "1.1.2 网页构成方式（结构/表现/行为/资源四层）",
+  "kind": "required",
+  "prerequisites": [
+    "ch01.1_1.web_elements"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 37
+      }
+    },
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 40
+      }
+    }
+  ],
+  "summary": "说明现代网页分为HTML结构层、CSS表现层、JavaScript行为层与外部资源层，并强调结构、表现与行为分离原则。草稿白名单候选（img/a/form 标签）标记为 needs_review，未写入本章策略。"
+}

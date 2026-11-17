@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch08.2.data_model",
+  "chapter_id": "ch08",
+  "title": "8.2 用对象与数组组织页面数据",
+  "kind": "required",
+  "prerequisites": [
+    "ch08.1.events"
+  ],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 166
+      }
+    }
+  ],
+  "summary": "教材目录条目：8.2 用对象与数组组织页面数据（数据模型与页面结构对应、数组遍历与数据驱动更新）。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

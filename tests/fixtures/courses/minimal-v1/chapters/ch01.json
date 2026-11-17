@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "ch01",
+  "order": 1,
+  "title": "人工测试章1",
+  "material_state": "available",
+  "knowledge_ids": [
+    "fixture.unit01"
+  ],
+  "assignment_ids": [
+    "P01"
+  ],
+  "source_refs": [
+    {
+      "source_id": "fixture.source",
+      "locator": {
+        "kind": "lines",
+        "start": 1,
+        "end": 1
+      }
+    }
+  ]
+}

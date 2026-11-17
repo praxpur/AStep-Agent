@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>插入图像与响应式图像</title>
+<style>img { max-width:100%; height:auto; }</style>
+</head>
+<body>
+<h1>望庐山瀑布</h1>
+<img src="images/wanglushanpubu1.jpg" alt="望庐山瀑布诗意插图" width="250" height="236">
+<img src="images/wanglushanpubu2.jpg" alt="另一幅望庐山瀑布诗意插图" width="250" height="188">
+<img src="images/waterfall-600.jpg"
+     srcset="images/waterfall-300.jpg 300w, images/waterfall-600.jpg 600w"
+     sizes="(max-width: 600px) 90vw, 600px"
+     alt="庐山瀑布诗意插图" width="600" height="567">
+<picture>
+  <source media="(max-width: 600px)" srcset="images/waterfall-300.jpg">
+  <img src="images/waterfall-600.jpg" alt="庐山瀑布诗意插图" width="600" height="567">
+</picture>
+</body>
+</html>

@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "id": "P04",
+  "chapter_id": "ch03",
+  "title": "项目四 杜甫个人成就页面（1）——字体、文本、颜色与背景",
+  "prerequisites": [
+    "ch03.3.typography_color"
+  ],
+  "policy_ids": [
+    "ch03.policy"
+  ],
+  "allowed_outputs": [
+    "design_spec",
+    "patch_proposal",
+    "diagnostic_report"
+  ],
+  "starter_files": {
+    "index.html": "assignments/P04/starter/index.html",
+    "style.css": "assignments/P04/starter/style.css"
+  },
+  "protected_files": [
+    "index.html",
+    "style.css"
+  ],
+  "required_decisions": [
+    {
+      "id": "p04.type_scale",
+      "prompt": "说明标题与正文的字体、字号层级选择理由",
+      "kind": "text"
+    },
+    {
+      "id": "p04.palette",
+      "prompt": "选择页面配色方案",
+      "kind": "choice",
+      "options": [
+        "单色深浅搭配",
+        "互补色强调"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "syntax.html_p0",
+      "path": "index.html"
+    },
+    {
+      "check_id": "syntax.css_p0",
+      "path": "style.css"
+    }
+  ],
+  "test_cases": [
+    {
+      "kind": "success",
+      "input": "在样式表中设置字体、文本与颜色背景规则，页面层级清晰且无布局与动画声明",
+      "expected": "CSS 基础子集检查通过"
+    },
+    {
+      "kind": "scope_denied",
+      "input": "用 Flex 做两栏布局并加过渡动画",
+      "expected": "布局与动画属第4、5章能力，返回 SCOPE_DENIED"
+    },
+    {
+      "kind": "repair",
+      "input": "选择器拼写错误导致标题样式未生效",
+      "expected": "诊断定位未匹配的选择器，修正后重新检查通过"
+    }
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 93
+      }
+    }
+  ]
+}

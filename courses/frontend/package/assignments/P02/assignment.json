@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "id": "P02",
+  "chapter_id": "ch02",
+  "title": "项目二 李白代表作品页——文本结构、作品导航与多媒体呈现（删除表格）",
+  "prerequisites": [
+    "ch02.3_1.containers_id_class",
+    "ch02.3_2.text_and_entities",
+    "ch02.3_3.semantic_tags",
+    "ch02.4_1.images",
+    "ch02.4_2.audio_video",
+    "ch02.5.hyperlinks"
+  ],
+  "policy_ids": [
+    "ch02.policy"
+  ],
+  "allowed_outputs": [
+    "content_outline",
+    "patch_proposal",
+    "diagnostic_report"
+  ],
+  "starter_files": {
+    "index.html": "assignments/P02/starter/index.html"
+  },
+  "protected_files": [
+    "index.html"
+  ],
+  "required_decisions": [
+    {
+      "id": "p02.landmark_choice",
+      "prompt": "为页头、主目录、主体区块与页脚选择语义标签并说明理由",
+      "kind": "choice",
+      "options": [
+        "header/main/section/footer",
+        "全部使用 div"
+      ]
+    },
+    {
+      "id": "p02.anchor_map",
+      "prompt": "列出子目录锚点与区块 id 的对应关系",
+      "kind": "text"
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "syntax.html_p0",
+      "path": "index.html"
+    }
+  ],
+  "test_cases": [
+    {
+      "kind": "success",
+      "input": "用语义标签划分页头、主目录、主体区块与页脚，子目录锚点 id 一一对应，无 CSS/JS",
+      "expected": "HTML 结构、链接与媒体检查通过，锚点全部命中"
+    },
+    {
+      "kind": "scope_denied",
+      "input": "用 Flex 把主导航横排并美化表格边框",
+      "expected": "CSS 属第3、4章能力，返回 SCOPE_DENIED"
+    },
+    {
+      "kind": "repair",
+      "input": "锚点写成 #video 而区块 id 写成 Video",
+      "expected": "诊断指出锚点与 id 大小写不匹配，修正后复查通过"
+    }
+  ],
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 2082
+      }
+    }
+  ]
+}

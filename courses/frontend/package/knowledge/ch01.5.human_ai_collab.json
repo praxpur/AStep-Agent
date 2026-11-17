@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch01.5.human_ai_collab",
+  "chapter_id": "ch01",
+  "title": "1.5 人机协作基本功：从提问到核验（1.5.1-1.5.4总纲）",
+  "kind": "required",
+  "prerequisites": [
+    "ch01.4_1.editors_browsers"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 223
+      }
+    }
+  ],
+  "summary": "确立全书人机协作方法与底线：任务拆解与“背景/任务/约束/输出”提示结构（1.5.1）；生成代码同步交付的四类信息（1.5.2）；验证AI输出的三大底线“关键事实有依据、代码效果经实测、采用内容能解释”（1.5.3）；版权、可访问性、学术诚信与隐私操作边界（1.5.4）。"
+}

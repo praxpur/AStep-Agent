@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "ch03",
+  "order": 3,
+  "title": "第3章 CSS常用属性",
+  "material_state": "outline_only",
+  "knowledge_ids": [
+    "ch03.1.css_overview",
+    "ch03.2.creation_and_selectors",
+    "ch03.3.typography_color",
+    "ch03.4.box_display_cascade"
+  ],
+  "assignment_ids": [
+    "P04",
+    "P05"
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 62
+      }
+    }
+  ]
+}

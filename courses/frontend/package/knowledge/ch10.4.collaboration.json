@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch10.4.collaboration",
+  "chapter_id": "ch10",
+  "title": "10.5 协同开发与发布",
+  "kind": "required",
+  "prerequisites": [
+    "ch10.3.design_release_check"
+  ],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 202
+      }
+    }
+  ],
+  "summary": "教材目录条目：10.5 协同开发与发布。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

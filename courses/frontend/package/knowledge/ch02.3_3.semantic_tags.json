@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch02.3_3.semantic_tags",
+  "chapter_id": "ch02",
+  "title": "2.3.3 语义化标签",
+  "kind": "required",
+  "prerequisites": [
+    "ch02.3_2.text_and_entities"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 602
+      }
+    }
+  ],
+  "summary": "讲授header、article、footer、section、aside、nav、main、details[open]、summary、mark、time[datetime]，强调语义化用于结构清晰与无障碍识别，不直接负责排版（示例07-semantics.html）。"
+}

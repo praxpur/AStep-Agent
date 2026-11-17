@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch04.2.float_position",
+  "chapter_id": "ch04",
+  "title": "4.2 浮动与定位",
+  "kind": "required",
+  "prerequisites": [
+    "ch04.1.box_model"
+  ],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 101
+      }
+    }
+  ],
+  "summary": "教材目录条目：4.2 浮动与定位（浮动与清除浮动、定位、层叠顺序）。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

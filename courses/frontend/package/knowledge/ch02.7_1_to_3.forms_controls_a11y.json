@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "ch02.7_1_to_3.forms_controls_a11y",
+  "chapter_id": "ch02",
+  "title": "2.7.1-2.7.3 表单、输入验证、控件与可访问性",
+  "kind": "required",
+  "prerequisites": [
+    "ch02.3_1.containers_id_class",
+    "ch02.2_1_to_2.structure_and_syntax"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 1619
+      }
+    }
+  ],
+  "summary": "讲授<form>(action/method get|post/enctype)、<input>各类type、HTML5验证(required/minlength/maxlength/min/max/step/pattern)与placeholder区别、<select>+<option>、<textarea>、<button>、<label>(for或包裹)、<fieldset>/<legend>与aria-describedby（示例17~20.html）。草稿将 form 标签与属性列为 needs_review，未写入本章策略。"
+}

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JSONL request v1 · P2 backend methods",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "method"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[a-zA-Z0-9_-]+$"
+    },
+    "method": {
+      "enum": [
+        "system.health",
+        "probe.echo",
+        "probe.delay",
+        "probe.cancel",
+        "probe.preview",
+        "probe.validate",
+        "probe.search",
+        "probe.provider",
+        "system.shutdown",
+        "project.create",
+        "project.open",
+        "project.list",
+        "project.files",
+        "file.read",
+        "file.save",
+        "snapshot.list",
+        "snapshot.create",
+        "snapshot.diff",
+        "snapshot.restore",
+        "asset.import",
+        "export.site",
+        "workspace.get",
+        "workspace.events",
+        "provider.get",
+        "provider.config.save",
+        "provider.probe",
+        "preview.capture",
+        "course.import",
+        "course.list",
+        "course.get",
+        "knowledge.extract",
+        "knowledge.source",
+        "knowledge.chunks",
+        "knowledge.index",
+        "knowledge.query",
+        "knowledge.progress.get",
+        "knowledge.progress.save"
+      ]
+    },
+    "params": {
+      "type": "object"
+    }
+  }
+}

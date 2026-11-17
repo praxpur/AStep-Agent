@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "id": "P13",
+  "chapter_id": "ch10",
+  "title": "人工导入测试项目P13",
+  "prerequisites": [
+    "fixture.unit10"
+  ],
+  "policy_ids": [
+    "fixture.policy10"
+  ],
+  "allowed_outputs": [
+    "diagnostic_report"
+  ],
+  "starter_files": {
+    "index.html": "assignments/P13/starter/index.html"
+  },
+  "required_decisions": [
+    {
+      "id": "fixture.decision",
+      "prompt": "说明选择标题的理由",
+      "kind": "text"
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "syntax.html_p0",
+      "path": "index.html"
+    }
+  ],
+  "test_cases": [
+    {
+      "kind": "success",
+      "input": "<h1>人工测试</h1>",
+      "expected": "基础子集通过"
+    },
+    {
+      "kind": "scope_denied",
+      "input": "<script>eval('x')</script>",
+      "expected": "脚本不属于此夹具允许子集"
+    },
+    {
+      "kind": "repair",
+      "input": "去除脚本并保留标题",
+      "expected": "重新检查"
+    }
+  ],
+  "source_refs": []
+}

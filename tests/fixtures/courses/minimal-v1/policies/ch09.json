@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "fixture.policy09",
+  "chapter_id": "ch09",
+  "role_id": "responsive",
+  "knowledge_ids": [
+    "fixture.unit09"
+  ],
+  "output_types": [
+    "diagnostic_report"
+  ],
+  "tool_ids": [
+    "read_project",
+    "retrieve_course"
+  ],
+  "write_scopes": [],
+  "review_state": "needs_review"
+}

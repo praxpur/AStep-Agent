@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "ch02",
+  "order": 2,
+  "title": "人工测试章2",
+  "material_state": "outline_only",
+  "knowledge_ids": [
+    "fixture.unit02"
+  ],
+  "assignment_ids": [
+    "P02",
+    "P03"
+  ],
+  "source_refs": []
+}

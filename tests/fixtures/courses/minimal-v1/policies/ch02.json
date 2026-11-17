@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "fixture.policy02",
+  "chapter_id": "ch02",
+  "role_id": "semantic",
+  "knowledge_ids": [
+    "fixture.unit02"
+  ],
+  "output_types": [
+    "diagnostic_report"
+  ],
+  "tool_ids": [
+    "read_project",
+    "retrieve_course"
+  ],
+  "write_scopes": [],
+  "review_state": "needs_review"
+}

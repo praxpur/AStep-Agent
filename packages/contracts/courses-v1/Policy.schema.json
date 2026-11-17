@@ -1,0 +1,267 @@
+{
+  "$defs": {
+    "CssRules": {
+      "additionalProperties": false,
+      "properties": {
+        "properties": {
+          "type": "object",
+          "additionalProperties": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxProperties": 300,
+          "title": "Properties"
+        },
+        "at_rules": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "At Rules",
+          "type": "array"
+        }
+      },
+      "title": "CssRules",
+      "type": "object"
+    },
+    "HtmlRules": {
+      "additionalProperties": false,
+      "properties": {
+        "tags": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 200,
+          "title": "Tags",
+          "type": "array"
+        },
+        "attributes": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 200,
+          "title": "Attributes",
+          "type": "array"
+        },
+        "url_kinds": {
+          "items": {
+            "enum": [
+              "relative",
+              "fragment"
+            ],
+            "type": "string"
+          },
+          "maxItems": 2,
+          "title": "Url Kinds",
+          "type": "array"
+        }
+      },
+      "title": "HtmlRules",
+      "type": "object"
+    },
+    "JsRules": {
+      "additionalProperties": false,
+      "properties": {
+        "node_types": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Node Types",
+          "type": "array"
+        },
+        "globals": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Globals",
+          "type": "array"
+        },
+        "member_access": {
+          "default": "deny",
+          "enum": [
+            "deny",
+            "listed"
+          ],
+          "title": "Member Access",
+          "type": "string"
+        },
+        "allowed_members": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 200,
+          "title": "Allowed Members",
+          "type": "array"
+        }
+      },
+      "title": "JsRules",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "id": {
+      "maxLength": 96,
+      "pattern": "^[a-z][a-z0-9_.-]{1,95}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "chapter_id": {
+      "pattern": "^ch(?:0[1-9]|10)$",
+      "title": "Chapter Id",
+      "type": "string"
+    },
+    "role_id": {
+      "enum": [
+        "environment",
+        "semantic",
+        "visual",
+        "layout",
+        "motion",
+        "logic",
+        "dom",
+        "interaction",
+        "responsive",
+        "release",
+        "asset",
+        "review",
+        "tutor"
+      ],
+      "title": "Role Id",
+      "type": "string"
+    },
+    "knowledge_ids": {
+      "items": {
+        "maxLength": 96,
+        "pattern": "^[a-z][a-z0-9_.-]{1,95}$",
+        "type": "string"
+      },
+      "maxItems": 1000,
+      "title": "Knowledge Ids",
+      "type": "array"
+    },
+    "output_types": {
+      "items": {
+        "enum": [
+          "content_outline",
+          "design_spec",
+          "patch_proposal",
+          "asset_manifest",
+          "test_report",
+          "diagnostic_report",
+          "release_bundle",
+          "learning_feedback"
+        ],
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Output Types",
+      "type": "array"
+    },
+    "tool_ids": {
+      "items": {
+        "enum": [
+          "read_project",
+          "retrieve_course",
+          "propose_patch",
+          "validate_patch",
+          "capture_preview",
+          "browser_action",
+          "run_logic_cases",
+          "import_asset",
+          "snapshot",
+          "export_site"
+        ],
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Tool Ids",
+      "type": "array"
+    },
+    "write_scopes": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 30,
+      "title": "Write Scopes",
+      "type": "array"
+    },
+    "html_rules": {
+      "$ref": "#/$defs/HtmlRules"
+    },
+    "css_rules": {
+      "$ref": "#/$defs/CssRules"
+    },
+    "js_rules": {
+      "$ref": "#/$defs/JsRules"
+    },
+    "external_network": {
+      "const": false,
+      "default": false,
+      "title": "External Network",
+      "type": "boolean"
+    },
+    "dependency_changes": {
+      "const": false,
+      "default": false,
+      "title": "Dependency Changes",
+      "type": "boolean"
+    },
+    "review_state": {
+      "default": "needs_review",
+      "enum": [
+        "needs_review",
+        "reviewed"
+      ],
+      "title": "Review State",
+      "type": "string"
+    },
+    "model_call_limit": {
+      "default": 12,
+      "maximum": 12,
+      "minimum": 0,
+      "title": "Model Call Limit",
+      "type": "integer"
+    },
+    "tool_call_limit": {
+      "default": 30,
+      "maximum": 30,
+      "minimum": 0,
+      "title": "Tool Call Limit",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "chapter_id",
+    "role_id",
+    "output_types",
+    "tool_ids"
+  ],
+  "title": "Policy",
+  "type": "object"
+}

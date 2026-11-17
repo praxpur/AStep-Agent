@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch02.4_2.audio_video",
+  "chapter_id": "ch02",
+  "title": "2.4.2 音频与视频（video、audio、source）",
+  "kind": "required",
+  "prerequisites": [
+    "ch02.4_1.images"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 791
+      }
+    }
+  ],
+  "summary": "介绍常用音视频格式(WAV/MP3/WMA/MIDI/Ogg/AVI/WMV/MP4/WebM)，讲授<video>、<audio>与<source>的controls、preload(none/metadata/auto)、loop、autoplay、muted，video专有poster/width/height，及<source>与媒体src互斥规则（示例09-media.html）。"
+}

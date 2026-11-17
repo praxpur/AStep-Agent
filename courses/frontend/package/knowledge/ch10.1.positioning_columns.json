@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "ch10.1.positioning_columns",
+  "chapter_id": "ch10",
+  "title": "10.1-10.2 网站定位、栏目规划与信息架构",
+  "kind": "required",
+  "prerequisites": [],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 192
+      }
+    }
+  ],
+  "summary": "教材目录条目：10.1 网站定位与栏目规划；10.2 网站结构与信息架构（目录结构与链接结构、布局规划与信息架构裁剪）。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

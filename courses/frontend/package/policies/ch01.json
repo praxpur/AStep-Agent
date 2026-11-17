@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "ch01.policy",
+  "chapter_id": "ch01",
+  "role_id": "environment",
+  "knowledge_ids": [
+    "ch01.intro.media_literacy",
+    "ch01.1_1.web_elements",
+    "ch01.1_2.web_composition",
+    "ch01.2_1.web_concepts",
+    "ch01.2_2.addressing_dns",
+    "ch01.2_3.static_vs_dynamic",
+    "ch01.2_4.web_workflow",
+    "ch01.3.ecosystem",
+    "ch01.4_1.editors_browsers",
+    "ch01.4_2_and_1_6.git_archive",
+    "ch01.5.human_ai_collab",
+    "ch01.p01_practice.minimal_page"
+  ],
+  "output_types": [
+    "diagnostic_report",
+    "patch_proposal",
+    "release_bundle"
+  ],
+  "tool_ids": [
+    "read_project",
+    "retrieve_course",
+    "propose_patch",
+    "validate_patch",
+    "capture_preview",
+    "snapshot",
+    "export_site"
+  ],
+  "write_scopes": [
+    "index.html"
+  ],
+  "html_rules": {},
+  "css_rules": {},
+  "js_rules": {},
+  "external_network": false,
+  "dependency_changes": false,
+  "review_state": "needs_review",
+  "model_call_limit": 12,
+  "tool_call_limit": 30
+}

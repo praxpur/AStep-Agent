@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "id": "ch03.policy",
+  "chapter_id": "ch03",
+  "role_id": "visual",
+  "knowledge_ids": [
+    "ch03.1.css_overview",
+    "ch03.2.creation_and_selectors",
+    "ch03.3.typography_color",
+    "ch03.4.box_display_cascade"
+  ],
+  "output_types": [
+    "design_spec",
+    "patch_proposal",
+    "diagnostic_report"
+  ],
+  "tool_ids": [
+    "read_project",
+    "retrieve_course",
+    "propose_patch",
+    "validate_patch",
+    "capture_preview",
+    "snapshot"
+  ],
+  "write_scopes": [
+    "index.html",
+    "*.html",
+    "*.css"
+  ],
+  "html_rules": {},
+  "css_rules": {},
+  "js_rules": {},
+  "external_network": false,
+  "dependency_changes": false,
+  "review_state": "needs_review",
+  "model_call_limit": 12,
+  "tool_call_limit": 30
+}

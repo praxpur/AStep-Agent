@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "ch08.1.events",
+  "chapter_id": "ch08",
+  "title": "8.1 事件监听与响应",
+  "kind": "required",
+  "prerequisites": [],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 163
+      }
+    }
+  ],
+  "summary": "教材目录条目：8.1 事件监听与响应（常用事件类型、事件对象与事件委托）。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

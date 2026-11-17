@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "ch01.2_4.web_workflow",
+  "chapter_id": "ch01",
+  "title": "1.2.4 Web工作原理（B/S架构与异步数据交互）",
+  "kind": "required",
+  "prerequisites": [
+    "ch01.2_2.addressing_dns",
+    "ch01.2_3.static_vs_dynamic"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 90
+      }
+    }
+  ],
+  "summary": "介绍B/S架构下首次请求与页面渲染、Web服务器反向代理至应用服务端与数据库，以及Ajax/Fetch异步获取JSON数据局部更新原理。"
+}

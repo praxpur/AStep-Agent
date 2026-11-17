@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "fixture.unit01",
+  "chapter_id": "ch01",
+  "title": "人工测试知识1",
+  "kind": "required",
+  "prerequisites": [],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "fixture.source",
+      "locator": {
+        "kind": "lines",
+        "start": 1,
+        "end": 1
+      }
+    }
+  ],
+  "summary": "人工数据用于安全导入测试，不代表教材正文或已学知识。"
+}

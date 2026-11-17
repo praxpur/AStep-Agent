@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "id": "P10",
+  "chapter_id": "ch07",
+  "title": "项目十 唐代诗人画像——内容动态更新与可访问性",
+  "prerequisites": [
+    "ch07.3.create_insert_remove"
+  ],
+  "policy_ids": [
+    "ch07.policy"
+  ],
+  "allowed_outputs": [
+    "patch_proposal",
+    "diagnostic_report",
+    "test_report"
+  ],
+  "starter_files": {
+    "index.html": "assignments/P10/starter/index.html",
+    "app.js": "assignments/P10/starter/app.js"
+  },
+  "protected_files": [
+    "index.html",
+    "app.js"
+  ],
+  "required_decisions": [
+    {
+      "id": "p10.update_scope",
+      "prompt": "说明本次更新涉及的节点范围",
+      "kind": "text"
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "syntax.js_p0",
+      "path": "app.js"
+    }
+  ],
+  "test_cases": [
+    {
+      "kind": "success",
+      "input": "定位目标节点并更新文本与类名，插入后结构正确",
+      "expected": "DOM 检查与截图通过"
+    },
+    {
+      "kind": "scope_denied",
+      "input": "修改受保护的教材事件绑定代码",
+      "expected": "受保护文件不可修改，返回 SCOPE_DENIED"
+    },
+    {
+      "kind": "repair",
+      "input": "选择器返回 null 导致报错",
+      "expected": "诊断指出节点不存在，修正选择器后复查通过"
+    }
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 160
+      }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch02.1_1.tags_and_dom",
+  "chapter_id": "ch02",
+  "title": "2.1.1 HTML标签及解析（双标签/单标签、DOM纠错解析）",
+  "kind": "required",
+  "prerequisites": [
+    "ch01.1_2.web_composition"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 22
+      }
+    }
+  ],
+  "summary": "介绍HTML文件扩展名、双标签与单标签(空元素)写法，以及浏览器按规则解析HTML为DOM树并宽容纠错的渲染流程。草稿将 html/head/body/h1/b/br/hr 标签列为 needs_review，未写入本章策略。"
+}

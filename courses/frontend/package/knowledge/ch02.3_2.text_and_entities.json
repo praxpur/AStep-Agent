@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch02.3_2.text_and_entities",
+  "chapter_id": "ch02",
+  "title": "2.3.2 文本标签与特殊字符",
+  "kind": "required",
+  "prerequisites": [
+    "ch02.3_1.containers_id_class"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 339
+      }
+    }
+  ],
+  "summary": "讲授h1-h6、p、blockquote[cite]、pre、hr、address、ul/ol/li、dl/dt/dd、br、b/i/small、code/kbd/samp/var/dfn/cite、strong/em/del/ins/sub/sup/q/abbr[title]，以及&nbsp;、&apos;、&amp;、&lt;、&gt;、&copy;、&reg;等字符引用（示例05-text.html, 06-inline-text.html）。"
+}

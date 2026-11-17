@@ -1,0 +1,48 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "course_id": {
+      "maxLength": 96,
+      "pattern": "^[a-z][a-z0-9_.-]{1,95}$",
+      "title": "Course Id",
+      "type": "string"
+    },
+    "course_version": {
+      "maxLength": 64,
+      "title": "Course Version",
+      "type": "string"
+    },
+    "knowledge_ids": {
+      "items": {
+        "maxLength": 96,
+        "pattern": "^[a-z][a-z0-9_.-]{1,95}$",
+        "type": "string"
+      },
+      "maxItems": 2000,
+      "title": "Knowledge Ids",
+      "type": "array"
+    },
+    "mode": {
+      "default": "collaborate",
+      "enum": [
+        "demonstrate",
+        "collaborate",
+        "review"
+      ],
+      "title": "Mode",
+      "type": "string"
+    }
+  },
+  "required": [
+    "course_id",
+    "course_version"
+  ],
+  "title": "ProgressSnapshot",
+  "type": "object"
+}

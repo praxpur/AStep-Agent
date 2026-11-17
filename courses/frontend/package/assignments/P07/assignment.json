@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "id": "P07",
+  "chapter_id": "ch04",
+  "title": "项目七 杜甫个人成就页面（2）——布局综合",
+  "prerequisites": [
+    "ch04.5.layout_case"
+  ],
+  "policy_ids": [
+    "ch04.policy"
+  ],
+  "allowed_outputs": [
+    "design_spec",
+    "patch_proposal",
+    "test_report"
+  ],
+  "starter_files": {
+    "index.html": "assignments/P07/starter/index.html",
+    "style.css": "assignments/P07/starter/style.css"
+  },
+  "protected_files": [
+    "index.html",
+    "style.css"
+  ],
+  "required_decisions": [
+    {
+      "id": "p07.layout_choice",
+      "prompt": "在浮动、Flex 与 Grid 中说明本项目选型理由",
+      "kind": "text"
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "syntax.css_p0",
+      "path": "style.css"
+    }
+  ],
+  "test_cases": [
+    {
+      "kind": "success",
+      "input": "按效果图完成布局，宽度与换行可解释，无脚本",
+      "expected": "布局检查与截图通过"
+    },
+    {
+      "kind": "scope_denied",
+      "input": "用 JavaScript 计算并设置元素宽度",
+      "expected": "脚本属第6章能力，返回 SCOPE_DENIED"
+    },
+    {
+      "kind": "repair",
+      "input": "内容增加后容器溢出",
+      "expected": "诊断指出溢出，调整尺寸后复查通过"
+    }
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 115
+      }
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>常用输入控件</title>
+
+</head>
+<body>
+<form action="form-result.html" method="get">
+  <p><label for="name">姓名：</label><input id="name" name="name" type="text"></p>
+  <p><label for="password">密码：</label><input id="password" type="password" autocomplete="new-password"></p>
+  <p>诗人：<label><input type="radio" name="poet" value="libai">李白</label>
+     <label><input type="radio" name="poet" value="dufu">杜甫</label></p>
+  <p>题材：<label><input type="checkbox" name="topic" value="landscape">山水</label>
+     <label><input type="checkbox" name="topic" value="friendship">送别</label></p>
+  <p><label for="files">选择图片：</label><input id="files" type="file" accept="image/*" multiple></p>
+  <p><label for="frequency">每周次数：</label><input id="frequency" name="frequency" type="range" min="0" max="7" value="3"></p>
+  <p><label for="quantity">阅读篇数：</label><input id="quantity" name="quantity" type="number" min="1" max="20" step="1" value="3"></p>
+  <p><label for="email">电子邮件：</label><input id="email" name="email" type="email"></p>
+  <p><label for="site">个人主页：</label><input id="site" name="site" type="url"></p>
+  <p><label for="date">阅读日期：</label><input id="date" name="date" type="date"></p>
+  <p><label for="month">阅读月份：</label><input id="month" name="month" type="month"></p>
+  <p><label for="week">阅读周：</label><input id="week" name="week" type="week"></p>
+  <p><label for="time">阅读时间：</label><input id="time" name="time" type="time"></p>
+  <p><label for="appointment">预约日期时间：</label><input id="appointment" name="appointment" type="datetime-local"></p>
+  <p><label for="color">标注颜色：</label><input id="color" name="color" type="color" value="#336699"></p>
+  <input type="submit" value="提交">
+</form>
+</body>
+</html>

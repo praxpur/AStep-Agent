@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "id": "ch09.policy",
+  "chapter_id": "ch09",
+  "role_id": "responsive",
+  "knowledge_ids": [
+    "ch09.1.responsive_basics",
+    "ch09.2.media_queries",
+    "ch09.3.bootstrap"
+  ],
+  "output_types": [
+    "design_spec",
+    "patch_proposal",
+    "test_report"
+  ],
+  "tool_ids": [
+    "read_project",
+    "retrieve_course",
+    "propose_patch",
+    "validate_patch",
+    "capture_preview",
+    "snapshot"
+  ],
+  "write_scopes": [
+    "index.html",
+    "*.html",
+    "*.css"
+  ],
+  "html_rules": {},
+  "css_rules": {},
+  "js_rules": {},
+  "external_network": false,
+  "dependency_changes": false,
+  "review_state": "needs_review",
+  "model_call_limit": 12,
+  "tool_call_limit": 30
+}

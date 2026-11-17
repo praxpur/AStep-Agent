@@ -1,0 +1,70 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "maxLength": 96,
+      "pattern": "^[a-z][a-z0-9_.-]{1,95}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "format": {
+      "enum": [
+        "markdown",
+        "txt",
+        "docx",
+        "pdf",
+        "html"
+      ],
+      "title": "Format",
+      "type": "string"
+    },
+    "path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Path"
+    },
+    "material_state": {
+      "enum": [
+        "available",
+        "partial",
+        "outline_only",
+        "missing"
+      ],
+      "title": "Material State",
+      "type": "string"
+    },
+    "origin": {
+      "default": "user_provided",
+      "maxLength": 2000,
+      "title": "Origin",
+      "type": "string"
+    },
+    "license_note": {
+      "default": "unknown",
+      "maxLength": 1000,
+      "title": "License Note",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "format",
+    "material_state"
+  ],
+  "title": "Source",
+  "type": "object"
+}

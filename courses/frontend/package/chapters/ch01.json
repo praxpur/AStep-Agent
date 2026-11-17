@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "id": "ch01",
+  "order": 1,
+  "title": "第1章 网站初识",
+  "material_state": "available",
+  "knowledge_ids": [
+    "ch01.intro.media_literacy",
+    "ch01.1_1.web_elements",
+    "ch01.1_2.web_composition",
+    "ch01.2_1.web_concepts",
+    "ch01.2_2.addressing_dns",
+    "ch01.2_3.static_vs_dynamic",
+    "ch01.2_4.web_workflow",
+    "ch01.3.ecosystem",
+    "ch01.4_1.editors_browsers",
+    "ch01.4_2_and_1_6.git_archive",
+    "ch01.5.human_ai_collab",
+    "ch01.p01_practice.minimal_page"
+  ],
+  "assignment_ids": [
+    "P01"
+  ],
+  "source_refs": [
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 1
+      }
+    },
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 13
+      }
+    }
+  ]
+}

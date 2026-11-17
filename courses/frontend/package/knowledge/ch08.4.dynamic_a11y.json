@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch08.4.dynamic_a11y",
+  "chapter_id": "ch08",
+  "title": "8.4 动态更新的可访问性",
+  "kind": "required",
+  "prerequisites": [
+    "ch08.3.localstorage_state"
+  ],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 172
+      }
+    }
+  ],
+  "summary": "教材目录条目：8.4 动态更新的可访问性（焦点管理与键盘导航、动态内容通知与ARIA live region）。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

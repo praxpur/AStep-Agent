@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch06.2.variables_types",
+  "chapter_id": "ch06",
+  "title": "6.2 变量、数据类型与运算符",
+  "kind": "required",
+  "prerequisites": [
+    "ch06.1.js_role_intro"
+  ],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 133
+      }
+    }
+  ],
+  "summary": "教材目录条目：6.2 变量、数据类型与运算符（变量声明与命名、基本数据类型与类型转换、运算符与表达式）。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

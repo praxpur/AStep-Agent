@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch08.3.localstorage_state",
+  "chapter_id": "ch08",
+  "title": "8.3 状态保存与小型交互",
+  "kind": "required",
+  "prerequisites": [
+    "ch08.2.data_model"
+  ],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 169
+      }
+    }
+  ],
+  "summary": "教材目录条目：8.3 状态保存与小型交互（localStorage与简单状态保存、状态/事件/视图拆解）。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

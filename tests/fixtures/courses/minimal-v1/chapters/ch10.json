@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "ch10",
+  "order": 10,
+  "title": "人工测试章10",
+  "material_state": "missing",
+  "knowledge_ids": [
+    "fixture.unit10"
+  ],
+  "assignment_ids": [
+    "P13"
+  ],
+  "source_refs": []
+}

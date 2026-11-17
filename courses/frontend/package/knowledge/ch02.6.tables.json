@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch02.6.tables",
+  "chapter_id": "ch02",
+  "title": "2.6 表格（基本表格、合并、可访问性）",
+  "kind": "required",
+  "prerequisites": [
+    "ch02.3_1.containers_id_class"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 1210
+      }
+    }
+  ],
+  "summary": "讲授数据表格table/caption/thead/tbody/tfoot/tr/th/td，禁用表格布局与cellpadding/cellspacing/align/bgcolor旧属性，讲授rowspan/colspan合并及scope(col/row/colgroup/rowgroup)与id+headers复杂表头可访问性关联（示例14/15/16）。草稿将 table 标签与 colspan/rowspan/scope/headers 列为 needs_review，未写入本章策略。"
+}

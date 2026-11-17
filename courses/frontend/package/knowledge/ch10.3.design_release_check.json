@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch10.3.design_release_check",
+  "chapter_id": "ch10",
+  "title": "10.4 网站设计原则与发布前检查",
+  "kind": "required",
+  "prerequisites": [
+    "ch10.2.content_assets"
+  ],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 199
+      }
+    }
+  ],
+  "summary": "教材目录条目：10.4 网站设计原则与发布前检查（设计原则要点、发布前测试与检查清单）。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

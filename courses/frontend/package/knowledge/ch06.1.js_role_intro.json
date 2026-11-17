@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "ch06.1.js_role_intro",
+  "chapter_id": "ch06",
+  "title": "6.1 JavaScript的角色、引入与调试",
+  "kind": "required",
+  "prerequisites": [],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 129
+      }
+    }
+  ],
+  "summary": "教材目录条目：6.1 JavaScript的角色、引入与调试（从结构样式到行为、脚本引入位置与执行时机、控制台与基本调试方法）。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

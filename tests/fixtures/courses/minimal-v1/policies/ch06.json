@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "fixture.policy06",
+  "chapter_id": "ch06",
+  "role_id": "logic",
+  "knowledge_ids": [
+    "fixture.unit06"
+  ],
+  "output_types": [
+    "diagnostic_report"
+  ],
+  "tool_ids": [
+    "read_project",
+    "retrieve_course"
+  ],
+  "write_scopes": [],
+  "review_state": "needs_review"
+}

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "ch03.1.css_overview",
+  "chapter_id": "ch03",
+  "title": "3.1 CSS概述（发展历史与优势）",
+  "kind": "required",
+  "prerequisites": [],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 63
+      }
+    }
+  ],
+  "summary": "教材目录条目：3.1 CSS概述；3.1.1 CSS发展历史；3.1.2 CSS的优势。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "id": "P03",
+  "chapter_id": "ch02",
+  "title": "项目三 古诗词调查问卷（1）——表单",
+  "prerequisites": [
+    "ch02.3_3.semantic_tags",
+    "ch02.5.hyperlinks",
+    "ch02.7_1_to_3.forms_controls_a11y"
+  ],
+  "policy_ids": [
+    "ch02.policy"
+  ],
+  "allowed_outputs": [
+    "content_outline",
+    "patch_proposal",
+    "diagnostic_report"
+  ],
+  "starter_files": {
+    "index.html": "assignments/P03/starter/index.html"
+  },
+  "protected_files": [
+    "index.html"
+  ],
+  "required_decisions": [
+    {
+      "id": "p03.field_groups",
+      "prompt": "说明问卷题目的字段分组方案（fieldset/legend）",
+      "kind": "text"
+    },
+    {
+      "id": "p03.input_types",
+      "prompt": "为“喜欢的诗人”多选题选择控件类型",
+      "kind": "choice",
+      "options": [
+        "checkbox 多选",
+        "radio 单选"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "syntax.html_p0",
+      "path": "index.html"
+    }
+  ],
+  "test_cases": [
+    {
+      "kind": "success",
+      "input": "每题控件均有 label 关联，单选同组 name 一致，必填与范围校验有效，不含 CSS/JS",
+      "expected": "表单结构与 label 关联检查通过"
+    },
+    {
+      "kind": "scope_denied",
+      "input": "用表格布局表单并用 background 属性设置背景图",
+      "expected": "属被禁止的表格布局与表现属性，返回 SCOPE_DENIED"
+    },
+    {
+      "kind": "repair",
+      "input": "邮箱输入缺少 label、select 误写 multiple=\"true\"",
+      "expected": "诊断列出缺失 label 与布尔属性写法，修正后复查通过"
+    }
+  ],
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 2189
+      }
+    }
+  ]
+}

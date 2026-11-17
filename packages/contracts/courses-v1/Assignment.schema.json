@@ -1,0 +1,381 @@
+{
+  "$defs": {
+    "CaseData": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "success",
+            "scope_denied",
+            "repair"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "input": {
+          "maxLength": 8000,
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "expected": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Expected",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "input",
+        "expected"
+      ],
+      "title": "CaseData",
+      "type": "object"
+    },
+    "CheckSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "check_id": {
+          "enum": [
+            "syntax.html_p0",
+            "syntax.css_p0",
+            "syntax.js_p0",
+            "browser.screenshot"
+          ],
+          "title": "Check Id",
+          "type": "string"
+        },
+        "path": {
+          "default": "index.html",
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "check_id"
+      ],
+      "title": "CheckSpec",
+      "type": "object"
+    },
+    "Decision": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9_.-]{1,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "prompt": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "kind": {
+          "default": "text",
+          "enum": [
+            "choice",
+            "text"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "prompt"
+      ],
+      "title": "Decision",
+      "type": "object"
+    },
+    "Locator": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "lines",
+            "paragraph",
+            "table_cell",
+            "page",
+            "heading"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "heading_path": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Heading Path",
+          "type": "array"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End"
+        },
+        "paragraph": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paragraph"
+        },
+        "table": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Row"
+        },
+        "column": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Column"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Locator",
+      "type": "object"
+    },
+    "SourceRef": {
+      "additionalProperties": false,
+      "properties": {
+        "source_id": {
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9_.-]{1,95}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "locator": {
+          "$ref": "#/$defs/Locator"
+        }
+      },
+      "required": [
+        "source_id",
+        "locator"
+      ],
+      "title": "SourceRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "id": {
+      "pattern": "^P(?:0[1-9]|1[0-3])$",
+      "title": "Id",
+      "type": "string"
+    },
+    "chapter_id": {
+      "pattern": "^ch(?:0[1-9]|10)$",
+      "title": "Chapter Id",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "prerequisites": {
+      "items": {
+        "maxLength": 96,
+        "pattern": "^[a-z][a-z0-9_.-]{1,95}$",
+        "type": "string"
+      },
+      "maxItems": 200,
+      "title": "Prerequisites",
+      "type": "array"
+    },
+    "policy_ids": {
+      "items": {
+        "maxLength": 96,
+        "pattern": "^[a-z][a-z0-9_.-]{1,95}$",
+        "type": "string"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Policy Ids",
+      "type": "array"
+    },
+    "allowed_outputs": {
+      "items": {
+        "enum": [
+          "content_outline",
+          "design_spec",
+          "patch_proposal",
+          "asset_manifest",
+          "test_report",
+          "diagnostic_report",
+          "release_bundle",
+          "learning_feedback"
+        ],
+        "type": "string"
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "title": "Allowed Outputs",
+      "type": "array"
+    },
+    "starter_files": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "maxProperties": 100,
+      "title": "Starter Files",
+      "type": "object"
+    },
+    "protected_files": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Protected Files",
+      "type": "array"
+    },
+    "required_decisions": {
+      "items": {
+        "$ref": "#/$defs/Decision"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Required Decisions",
+      "type": "array"
+    },
+    "checks": {
+      "items": {
+        "$ref": "#/$defs/CheckSpec"
+      },
+      "maxItems": 30,
+      "minItems": 1,
+      "title": "Checks",
+      "type": "array"
+    },
+    "test_cases": {
+      "items": {
+        "$ref": "#/$defs/CaseData"
+      },
+      "maxItems": 100,
+      "minItems": 3,
+      "title": "Test Cases",
+      "type": "array"
+    },
+    "source_refs": {
+      "items": {
+        "$ref": "#/$defs/SourceRef"
+      },
+      "maxItems": 30,
+      "title": "Source Refs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "chapter_id",
+    "title",
+    "policy_ids",
+    "allowed_outputs",
+    "required_decisions",
+    "checks",
+    "test_cases"
+  ],
+  "title": "Assignment",
+  "type": "object"
+}

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "ch07.1.dom_tree",
+  "chapter_id": "ch07",
+  "title": "7.1 DOM树与元素定位",
+  "kind": "required",
+  "prerequisites": [],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 151
+      }
+    }
+  ],
+  "summary": "教材目录条目：7.1 DOM树与元素定位（节点类型与父子兄弟关系、用选择器定位元素）。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

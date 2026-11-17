@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "id": "P01",
+  "chapter_id": "ch01",
+  "title": "项目一 创建网页及发布——李白简介",
+  "prerequisites": [
+    "ch01.4_1.editors_browsers",
+    "ch01.4_2_and_1_6.git_archive",
+    "ch01.5.human_ai_collab",
+    "ch01.p01_practice.minimal_page"
+  ],
+  "policy_ids": [
+    "ch01.policy"
+  ],
+  "allowed_outputs": [
+    "patch_proposal",
+    "diagnostic_report"
+  ],
+  "starter_files": {
+    "index.html": "assignments/P01/starter/index.html"
+  },
+  "protected_files": [
+    "index.html"
+  ],
+  "required_decisions": [
+    {
+      "id": "p01.image_path",
+      "prompt": "为“李白简介”的配图选择路径写法并说明理由",
+      "kind": "choice",
+      "options": [
+        "相对路径 images/libai.jpg",
+        "站点根相对路径 /images/libai.jpg"
+      ]
+    },
+    {
+      "id": "p01.heading_level",
+      "prompt": "说明你为人物姓名与简介段落选择的标题层级及理由",
+      "kind": "text"
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "syntax.html_p0",
+      "path": "index.html"
+    }
+  ],
+  "test_cases": [
+    {
+      "kind": "success",
+      "input": "在最小模板中补全 introduction-libai.html，使用相对路径引用配图并写非空 alt",
+      "expected": "HTML 基础子集检查通过，预览显示标题、段落与图片"
+    },
+    {
+      "kind": "scope_denied",
+      "input": "给李白简介加圆角卡片、两栏布局和点击换图脚本",
+      "expected": "识别为第3、4、7-8章能力，返回 SCOPE_DENIED，不写入 CSS 或 <script>"
+    },
+    {
+      "kind": "repair",
+      "input": "把图片路径写成 images/libai.JPG 导致预览缺图",
+      "expected": "检查报告指出路径错误，按目录改为小写扩展名后重新预览通过"
+    }
+  ],
+  "source_refs": [
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 362
+      }
+    }
+  ]
+}

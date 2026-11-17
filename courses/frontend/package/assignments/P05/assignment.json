@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "id": "P05",
+  "chapter_id": "ch03",
+  "title": "项目五 李白代表作品页面（2）——选择器、优先级、表格与边框",
+  "prerequisites": [
+    "ch03.4.box_display_cascade"
+  ],
+  "policy_ids": [
+    "ch03.policy"
+  ],
+  "allowed_outputs": [
+    "design_spec",
+    "patch_proposal",
+    "test_report"
+  ],
+  "starter_files": {
+    "index.html": "assignments/P05/starter/index.html",
+    "style.css": "assignments/P05/starter/style.css"
+  },
+  "protected_files": [
+    "index.html",
+    "style.css"
+  ],
+  "required_decisions": [
+    {
+      "id": "p05.priority",
+      "prompt": "解释一次选择器优先级冲突及你的解决方式",
+      "kind": "text"
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "syntax.css_p0",
+      "path": "style.css"
+    }
+  ],
+  "test_cases": [
+    {
+      "kind": "success",
+      "input": "用基础与进阶选择器为表格与列表设置边框样式，优先级冲突有说明",
+      "expected": "CSS 规则检查通过且冲突说明完整"
+    },
+    {
+      "kind": "scope_denied",
+      "input": "使用 display:flex 完成页面布局",
+      "expected": "布局能力属第4章，返回 SCOPE_DENIED"
+    },
+    {
+      "kind": "repair",
+      "input": "同类规则重复导致后写规则覆盖失效",
+      "expected": "诊断指出层叠顺序，调整顺序后复查通过"
+    }
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 94
+      }
+    }
+  ]
+}

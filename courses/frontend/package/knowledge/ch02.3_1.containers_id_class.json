@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch02.3_1.containers_id_class",
+  "chapter_id": "ch02",
+  "title": "2.3.1 块级元素与内联元素（div、span、id、class）",
+  "kind": "required",
+  "prerequisites": [
+    "ch02.2_1_to_2.structure_and_syntax"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 246
+      }
+    }
+  ],
+  "summary": "区分默认块级/内联显示与现代内容模型，讲授通用容器<div>、<span>及唯一标识id、分类复用class（多类名空格分隔），明确id/class不赋予新语义（示例04-containers.html）。"
+}

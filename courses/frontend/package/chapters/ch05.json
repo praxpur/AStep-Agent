@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "ch05",
+  "order": 5,
+  "title": "第5章 CSS特效",
+  "material_state": "outline_only",
+  "knowledge_ids": [
+    "ch05.1.filter_blend",
+    "ch05.2.transition",
+    "ch05.3.animation",
+    "ch05.4.transform",
+    "ch05.5.new_features"
+  ],
+  "assignment_ids": [
+    "P08"
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 119
+      }
+    }
+  ]
+}

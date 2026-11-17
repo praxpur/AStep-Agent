@@ -1,0 +1,19 @@
+{
+  "name": "frontend-learning-agent",
+  "version": "0.2.0",
+  "private": true,
+  "workspaces": [
+    "apps/desktop"
+  ],
+  "scripts": {
+    "build": "npm run build -w apps/desktop",
+    "desktop": "npm run tauri -w apps/desktop --",
+    "dev": "npm run dev -w apps/desktop"
+  },
+  "overrides": {
+    "dompurify": "3.4.18"
+  },
+  "dependencies": {
+    "dompurify": "3.4.18"
+  }
+}

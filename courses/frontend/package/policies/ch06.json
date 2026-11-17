@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "id": "ch06.policy",
+  "chapter_id": "ch06",
+  "role_id": "logic",
+  "knowledge_ids": [
+    "ch06.1.js_role_intro",
+    "ch06.2.variables_types",
+    "ch06.3.flow_control",
+    "ch06.4.functions_scope",
+    "ch06.5.array_object"
+  ],
+  "output_types": [
+    "patch_proposal",
+    "test_report",
+    "diagnostic_report"
+  ],
+  "tool_ids": [
+    "read_project",
+    "retrieve_course",
+    "propose_patch",
+    "validate_patch",
+    "run_logic_cases",
+    "snapshot"
+  ],
+  "write_scopes": [
+    "index.html",
+    "*.html",
+    "*.js"
+  ],
+  "html_rules": {},
+  "css_rules": {},
+  "js_rules": {},
+  "external_network": false,
+  "dependency_changes": false,
+  "review_state": "needs_review",
+  "model_call_limit": 12,
+  "tool_call_limit": 30
+}

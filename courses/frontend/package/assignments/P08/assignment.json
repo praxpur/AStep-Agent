@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "id": "P08",
+  "chapter_id": "ch05",
+  "title": "项目八 唐代诗人首页——CSS特效",
+  "prerequisites": [
+    "ch05.4.transform"
+  ],
+  "policy_ids": [
+    "ch05.policy"
+  ],
+  "allowed_outputs": [
+    "design_spec",
+    "patch_proposal",
+    "test_report"
+  ],
+  "starter_files": {
+    "index.html": "assignments/P08/starter/index.html",
+    "style.css": "assignments/P08/starter/style.css"
+  },
+  "protected_files": [
+    "index.html",
+    "style.css"
+  ],
+  "required_decisions": [
+    {
+      "id": "p08.effect_intent",
+      "prompt": "说明动画意图与所选过渡或动画方案",
+      "kind": "choice",
+      "options": [
+        "transition 过渡",
+        "@keyframes 动画"
+      ]
+    },
+    {
+      "id": "p08.timing",
+      "prompt": "给出时长、缓动等节奏参数及理由",
+      "kind": "text"
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "syntax.css_p0",
+      "path": "style.css"
+    }
+  ],
+  "test_cases": [
+    {
+      "kind": "success",
+      "input": "为指定元素添加过渡或动画，静态阅读不受影响",
+      "expected": "CSS 特效规则检查通过"
+    },
+    {
+      "kind": "scope_denied",
+      "input": "引入动画库 CDN 或使用媒体查询切换动效",
+      "expected": "依赖与响应式均越界，返回 SCOPE_DENIED"
+    },
+    {
+      "kind": "repair",
+      "input": "动画属性写错导致无效果",
+      "expected": "诊断指出无效属性值，修正后复查通过"
+    }
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 127
+      }
+    }
+  ]
+}

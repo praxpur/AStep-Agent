@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch01.2_2.addressing_dns",
+  "chapter_id": "ch01",
+  "title": "1.2.2 网络寻址与域名解析（IP、域名、DNS）",
+  "kind": "required",
+  "prerequisites": [
+    "ch01.2_1.web_concepts"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 72
+      }
+    }
+  ],
+  "summary": "介绍IPv4/IPv6与本机回环地址127.0.0.1(localhost)、域名层级与顶级域名分类，以及浏览器查缓存与DNS解析过程。"
+}

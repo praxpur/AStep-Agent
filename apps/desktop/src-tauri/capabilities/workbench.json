@@ -1,0 +1,11 @@
+{
+  "identifier": "workbench",
+  "description": "Only receive app-owned workspace events; no shell or filesystem plugin grants",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

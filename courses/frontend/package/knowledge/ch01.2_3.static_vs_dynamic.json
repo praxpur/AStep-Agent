@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch01.2_3.static_vs_dynamic",
+  "chapter_id": "ch01",
+  "title": "1.2.3 静态与动态网页",
+  "kind": "required",
+  "prerequisites": [
+    "ch01.2_1.web_concepts"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 85
+      }
+    }
+  ],
+  "summary": "区分静态网页与动态网页的核心依据在于主要内容是否在请求时根据数据动态确定，而非页面是否有动画或交互。"
+}

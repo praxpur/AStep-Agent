@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "id": "ch10.policy",
+  "chapter_id": "ch10",
+  "role_id": "release",
+  "knowledge_ids": [
+    "ch10.1.positioning_columns",
+    "ch10.2.content_assets",
+    "ch10.3.design_release_check",
+    "ch10.4.collaboration",
+    "ch10.5.ai_collaboration"
+  ],
+  "output_types": [
+    "release_bundle",
+    "asset_manifest",
+    "diagnostic_report",
+    "learning_feedback"
+  ],
+  "tool_ids": [
+    "read_project",
+    "retrieve_course",
+    "validate_patch",
+    "capture_preview",
+    "import_asset",
+    "snapshot",
+    "export_site",
+    "browser_action"
+  ],
+  "write_scopes": [
+    "index.html",
+    "*.html",
+    "*.css",
+    "*.js"
+  ],
+  "html_rules": {},
+  "css_rules": {},
+  "js_rules": {},
+  "external_network": false,
+  "dependency_changes": false,
+  "review_state": "needs_review",
+  "model_call_limit": 12,
+  "tool_call_limit": 30
+}

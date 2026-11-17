@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch04.5.layout_case",
+  "chapter_id": "ch04",
+  "title": "4.5 布局技术综合案例",
+  "kind": "required",
+  "prerequisites": [
+    "ch04.4.grid"
+  ],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 113
+      }
+    }
+  ],
+  "summary": "教材目录条目：4.5 布局技术综合案例。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

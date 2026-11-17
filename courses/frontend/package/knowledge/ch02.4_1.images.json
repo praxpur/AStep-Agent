@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch02.4_1.images",
+  "chapter_id": "ch02",
+  "title": "2.4.1 图像（img与响应式图像picture/srcset/sizes）",
+  "kind": "required",
+  "prerequisites": [
+    "ch02.2_1_to_2.structure_and_syntax"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 725
+      }
+    }
+  ],
+  "summary": "讲授<img>的src、alt（信息图描述用途，装饰图alt=\"\"）、width/height非负整数像素与变形规避，以及srcset/sizes和<picture>+<source[media,srcset]>（示例08-images.html）。示例内的<style>属后续章节，本章不开放 CSS 生成。"
+}

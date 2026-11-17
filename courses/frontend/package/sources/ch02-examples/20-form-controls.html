@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>控件分组与可访问性</title>
+
+</head>
+<body>
+<form action="form-result.html" method="get">
+  <fieldset>
+    <legend>古诗词阅读偏好</legend>
+    <p><label><input type="radio" name="poet" value="libai" required>李白</label>
+       <label><input type="radio" name="poet" value="dufu">杜甫</label></p>
+    <p><label><input type="checkbox" name="topic" value="landscape">山水</label>
+       <label><input type="checkbox" name="topic" value="friendship">送别</label></p>
+    <p><label for="reading">每周阅读次数：</label>
+       <select id="reading" name="reading"><option value="1">1次</option><option value="3">3次</option></select></p>
+    <p><label for="message">阅读感受：</label><br>
+       <textarea id="message" name="message" rows="4" cols="36" maxlength="200"></textarea></p>
+  </fieldset>
+  <button type="submit">提交</button>
+</form>
+</body>
+</html>

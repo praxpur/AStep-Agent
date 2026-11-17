@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "ch01.2_1.web_concepts",
+  "chapter_id": "ch01",
+  "title": "1.2.1 Web基础概念（WWW、URI/URL、HTTP/HTTPS）",
+  "kind": "required",
+  "prerequisites": [
+    "ch01.1_2.web_composition"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 53
+      }
+    },
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 57
+      }
+    }
+  ],
+  "summary": "介绍万维网、URI与URL组成（协议://主机[:端口][/路径][?查询字符串][#片段]）、HTTP明文通信与HTTPS(TLS)加密认证及默认端口(80/443)。草稿将 id 属性列为 needs_review，未写入本章策略。"
+}

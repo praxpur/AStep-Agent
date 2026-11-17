@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "ch01.p01_practice.minimal_page",
+  "chapter_id": "ch01",
+  "title": "项目一最小网页结构与本地预览",
+  "kind": "template",
+  "prerequisites": [
+    "ch01.4_1.editors_browsers",
+    "ch01.5.human_ai_collab",
+    "ch01.4_2_and_1_6.git_archive"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 362
+      }
+    }
+  ],
+  "summary": "基于最小HTML模板编写“李白简介”页面（标题、段落、配图），并在本地服务器/工作台预览、追踪快照及记录对比。草稿给出的 html/head/meta/title/body/h1/h2/p/img 标签与 lang/charset/src/alt 属性均标为 needs_review，未写入本章策略；旧版答案中的 <style> 不得作为第1章可生成项。"
+}

@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "id": "P06",
+  "chapter_id": "ch04",
+  "title": "项目六 李白个人生平（2）——浮动+定位布局",
+  "prerequisites": [
+    "ch04.2.float_position"
+  ],
+  "policy_ids": [
+    "ch04.policy"
+  ],
+  "allowed_outputs": [
+    "design_spec",
+    "patch_proposal",
+    "diagnostic_report"
+  ],
+  "starter_files": {
+    "index.html": "assignments/P06/starter/index.html",
+    "style.css": "assignments/P06/starter/style.css"
+  },
+  "protected_files": [
+    "index.html",
+    "style.css"
+  ],
+  "required_decisions": [
+    {
+      "id": "p06.column_ratio",
+      "prompt": "选择左右栏比例并说明理由",
+      "kind": "choice",
+      "options": [
+        "固定像素宽度",
+        "百分比宽度"
+      ]
+    },
+    {
+      "id": "p06.collapse_fix",
+      "prompt": "说明你选择的浮动塌陷解决方案",
+      "kind": "text"
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "syntax.html_p0",
+      "path": "index.html"
+    },
+    {
+      "check_id": "syntax.css_p0",
+      "path": "style.css"
+    }
+  ],
+  "test_cases": [
+    {
+      "kind": "success",
+      "input": "用浮动与定位完成左右分栏，父容器高度正常，无媒体查询",
+      "expected": "布局检查通过，无塌陷"
+    },
+    {
+      "kind": "scope_denied",
+      "input": "加入媒体查询实现窄屏重排",
+      "expected": "响应式属第9章能力，返回 SCOPE_DENIED"
+    },
+    {
+      "kind": "repair",
+      "input": "父容器未清除浮动导致背景高度为 0",
+      "expected": "诊断指出塌陷，补清除浮动后复查通过"
+    }
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 114
+      }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch03.4.box_display_cascade",
+  "chapter_id": "ch03",
+  "title": "3.7-3.10 表格列表边框、元素显示类型、进阶选择器与优先级",
+  "kind": "required",
+  "prerequisites": [
+    "ch03.3.typography_color"
+  ],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 79
+      }
+    }
+  ],
+  "summary": "教材目录条目：3.7 表格、列表及边框；3.8 元素显示类型；3.9 进阶选择器（层次、属性、伪类与伪元素）；3.10 优先级与层叠。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

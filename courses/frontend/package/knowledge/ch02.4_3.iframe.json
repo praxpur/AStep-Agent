@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch02.4_3.iframe",
+  "chapter_id": "ch02",
+  "title": "2.4.3 内嵌框架（iframe）",
+  "kind": "required",
+  "prerequisites": [
+    "ch02.3_1.containers_id_class"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 907
+      }
+    }
+  ],
+  "summary": "讲授<iframe>的src、name（供a[target]指向）、width、height、title，明确HTML5已不支持frameset、scrolling不再常用及外部页面可能禁止嵌入（示例10-iframe.html）。草稿将 iframe 及其 sandbox/loading/allow 列为 needs_review，未写入本章策略。"
+}

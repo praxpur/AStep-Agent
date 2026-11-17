@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "ch02.5.hyperlinks",
+  "chapter_id": "ch02",
+  "title": "2.5 超链接（链接标签、类型、路径、内部书签、target）",
+  "kind": "required",
+  "prerequisites": [
+    "ch01.2_1.web_concepts",
+    "ch02.3_1.containers_id_class",
+    "ch02.4_1.images"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 1032
+      }
+    }
+  ],
+  "summary": "讲授<a>的href、target(_blank/_self/_parent/_top/framename)、rel=\"noopener\"、download，链接到网页/图片/文件，完整URL/相对路径(../)/站点根相对路径，以及用id与#anchorname创建页内与跨页书签（示例11-link-attributes.html, 12-link-types.html, 13-bookmarks.html）。"
+}

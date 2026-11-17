@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "ch01.4_2_and_1_6.git_archive",
+  "chapter_id": "ch01",
+  "title": "1.4.2 & 1.6 版本管理、学习档案与协作流程（Git、Gitee/GitHub、学习档案）",
+  "kind": "required",
+  "prerequisites": [
+    "ch01.4_1.editors_browsers"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 187
+      }
+    },
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 278
+      }
+    }
+  ],
+  "summary": "介绍Git工作区/暂存区/提交历史与保存的区别，web-course仓库与docs学习档案组织，init/status/add/diff/commit/log/restore/revert/switch/push/tag操作，以及.gitignore与保密习惯；覆盖目录1.4.2与1.6.1-1.6.4。"
+}

@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "id": "ch02",
+  "order": 2,
+  "title": "第2章 HTML标签",
+  "material_state": "available",
+  "knowledge_ids": [
+    "ch02.1_1.tags_and_dom",
+    "ch02.1_2_to_4.history_engines_standards",
+    "ch02.2_1_to_2.structure_and_syntax",
+    "ch02.2_3.head_metadata",
+    "ch02.3_1.containers_id_class",
+    "ch02.3_2.text_and_entities",
+    "ch02.3_3.semantic_tags",
+    "ch02.4_1.images",
+    "ch02.4_2.audio_video",
+    "ch02.4_3.iframe",
+    "ch02.5.hyperlinks",
+    "ch02.6.tables",
+    "ch02.7_1_to_3.forms_controls_a11y",
+    "ch02.7_4.browser_apis_extension"
+  ],
+  "assignment_ids": [
+    "P02",
+    "P03"
+  ],
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 1
+      }
+    },
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 20
+      }
+    }
+  ]
+}

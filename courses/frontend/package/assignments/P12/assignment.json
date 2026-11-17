@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "id": "P12",
+  "chapter_id": "ch09",
+  "title": "项目十二 多设备诗人专题页——响应式改造与框架对照",
+  "prerequisites": [
+    "ch09.2.media_queries"
+  ],
+  "policy_ids": [
+    "ch09.policy"
+  ],
+  "allowed_outputs": [
+    "design_spec",
+    "patch_proposal",
+    "test_report"
+  ],
+  "starter_files": {
+    "index.html": "assignments/P12/starter/index.html",
+    "style.css": "assignments/P12/starter/style.css"
+  },
+  "protected_files": [
+    "index.html",
+    "style.css"
+  ],
+  "required_decisions": [
+    {
+      "id": "p12.breakpoint",
+      "prompt": "说明每个断点解决的具体阅读问题",
+      "kind": "text"
+    },
+    {
+      "id": "p12.approach",
+      "prompt": "选择实现路径",
+      "kind": "choice",
+      "options": [
+        "原生媒体查询",
+        "Bootstrap 栅格"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "syntax.css_p0",
+      "path": "style.css"
+    }
+  ],
+  "test_cases": [
+    {
+      "kind": "success",
+      "input": "添加 2-3 个有理由的断点，手机/平板/桌面均可读",
+      "expected": "响应式检查与三档截图通过"
+    },
+    {
+      "kind": "scope_denied",
+      "input": "通过 CDN 引入未固定版本的框架",
+      "expected": "依赖变更被禁止，返回 SCOPE_DENIED"
+    },
+    {
+      "kind": "repair",
+      "input": "固定宽度图片在小屏溢出",
+      "expected": "诊断指出溢出，改为弹性媒体后复查通过"
+    }
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 189
+      }
+    }
+  ]
+}

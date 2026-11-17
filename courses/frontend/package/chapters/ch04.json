@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "ch04",
+  "order": 4,
+  "title": "第4章 盒模型与网页布局",
+  "material_state": "outline_only",
+  "knowledge_ids": [
+    "ch04.1.box_model",
+    "ch04.2.float_position",
+    "ch04.3.flex",
+    "ch04.4.grid",
+    "ch04.5.layout_case"
+  ],
+  "assignment_ids": [
+    "P06",
+    "P07"
+  ],
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 96
+      }
+    }
+  ]
+}

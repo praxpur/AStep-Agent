@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "ch02.1_2_to_4.history_engines_standards",
+  "chapter_id": "ch02",
+  "title": "2.1.2-2.1.4 HTML简史、渲染引擎与Web标准",
+  "kind": "required",
+  "prerequisites": [
+    "ch02.1_1.tags_and_dom"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 42
+      }
+    },
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 70
+      }
+    }
+  ],
+  "summary": "介绍HTML1.0至HTML5及HTML Living Standard（2019 W3C/WHATWG备忘录）、Blink/Gecko/WebKit渲染引擎，以及W3C/WHATWG/Ecma(ECMA-262)标准分工（对应目录2.1.1-2.1.3）。"
+}

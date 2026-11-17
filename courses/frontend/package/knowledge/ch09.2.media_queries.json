@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch09.2.media_queries",
+  "chapter_id": "ch09",
+  "title": "9.2 媒体查询与响应式布局",
+  "kind": "required",
+  "prerequisites": [
+    "ch09.1.responsive_basics"
+  ],
+  "material_state": "outline_only",
+  "source_refs": [
+    {
+      "source_id": "toc.undergraduate",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 181
+      }
+    }
+  ],
+  "summary": "教材目录条目：9.2 媒体查询与响应式布局（语法与引用方式、Flexbox/Grid在响应式中的用法、容器查询简介）。 第3-10章正文尚未导入课程包，本单元仅登记目录大纲，标题与层级取自《本科目录+ai.docx》，未编写正文内容；待教材正文授权导入并核对后升级为 available。"
+}

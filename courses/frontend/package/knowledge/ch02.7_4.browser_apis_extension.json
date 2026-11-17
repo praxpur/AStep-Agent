@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch02.7_4.browser_apis_extension",
+  "chapter_id": "ch02",
+  "title": "2.7.4 本地存储与浏览器接口（拓展内容）",
+  "kind": "elective",
+  "prerequisites": [
+    "ch02.7_1_to_3.forms_controls_a11y"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch02.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 2012
+      }
+    }
+  ],
+  "summary": "拓展介绍localStorage/sessionStorage键值对存储边界、navigator.geolocation.getCurrentPosition()定位授权与错误处理、new WebSocket()双向通信（示例21-browser-apis.html与配套21-websocket-server）。该示例含脚本与 DOM/事件 API，属第6-8章内容，第2章禁止生成 JS，草稿相关白名单全部为 needs_review，未写入本章策略。"
+}

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "ch01.4_1.editors_browsers",
+  "chapter_id": "ch01",
+  "title": "1.4.1 编辑器与浏览器（记事本UTF-8、VS Code、Trae/CUE、Live Server、Chrome/Edge DevTools）",
+  "kind": "required",
+  "prerequisites": [
+    "ch01.2_4.web_workflow"
+  ],
+  "material_state": "available",
+  "source_refs": [
+    {
+      "source_id": "ch01.body",
+      "locator": {
+        "kind": "paragraph",
+        "paragraph": 146
+      }
+    }
+  ],
+  "summary": "介绍记事本UTF-8保存防乱码、VS Code与Trae（IDE/SOLO模式、CUE补全）、Live Server本地预览与公网发布区别，以及浏览器F12 Elements/Console面板调试基础。"
+}
