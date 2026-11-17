@@ -40,7 +40,7 @@ async def dispatch(req,tasks,work):
         db=sqlite3.connect(":memory:")
         try:db.execute("CREATE VIRTUAL TABLE f USING fts5(text)");fts=True
         finally:db.close()
-        return {"protocol_version":1,"app_version":"0.2.0","backend_version":"0.2.0","python":sys.version.split()[0],"pid":os.getpid(),"sqlite":sqlite3.sqlite_version,"fts5":fts,"versions":{n:importlib.metadata.version(n) for n in ["langgraph","pydantic","playwright","html5lib","tinycss2","esprima"]},"index_version":INDEX_VERSION,"capabilities":sorted(METHODS-{"system.shutdown"}),"provider":work.provider_get()["status"],"phase":"P2-D","schema_version":SCHEMA_VERSION}
+        return {"protocol_version":1,"app_version":"0.3.0","backend_version":"0.3.0","python":sys.version.split()[0],"pid":os.getpid(),"sqlite":sqlite3.sqlite_version,"fts5":fts,"versions":{n:importlib.metadata.version(n) for n in ["langgraph","pydantic","playwright","html5lib","tinycss2","esprima"]},"index_version":INDEX_VERSION,"capabilities":sorted(METHODS-{"system.shutdown"}),"provider":work.provider_get()["status"],"phase":"P2","schema_version":SCHEMA_VERSION}
     if m=="probe.echo":
         params_only(p,["message"])
         return build_probe_graph().invoke({"message":text_param(p,"message",limit=4000),"result":""})
