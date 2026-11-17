@@ -1172,7 +1172,7 @@ function Workbench() {
     if (roleFilter === 'all') return all;
     return all.filter((r) => r.category === roleFilter);
   }, [curriculum, roleFilter]);
-  const ROLE_PAGE = 4;
+  const ROLE_PAGE = 9;
   const roleTotalPages = Math.max(1, Math.ceil(filteredRoles.length / ROLE_PAGE));
   const safeRolePage = Math.min(rolePage, roleTotalPages - 1);
 
@@ -1874,7 +1874,7 @@ function Workbench() {
         >
           <section
             ref={modalRef}
-            className={`modal${dialog === 'roles' || dialog === 'snapshots' ? ' wide-modal' : ''}`}
+            className={`modal${dialog === 'roles' ? ' roles-modal' : dialog === 'snapshots' ? ' wide-modal' : ''}`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="dialog-title"
@@ -2450,7 +2450,7 @@ function Workbench() {
 
             {dialog === 'roles' && curriculum && (
               <div className="modal-body-fixed">
-                <div className="sub-head">
+                <div className="sub-head roles-sub-head">
                   <div className="sub-pills">
                     <button
                       type="button"
@@ -2485,10 +2485,10 @@ function Workbench() {
                   </div>
                   <div className="compact-pager">
                     <button type="button" className="mini-btn" disabled={safeRolePage <= 0} onClick={() => setRolePage((p) => p - 1)}>
-                      ‹ 上页
+                      ‹ 上一页
                     </button>
                     <span>
-                      {safeRolePage + 1} / {roleTotalPages}
+                      第 {safeRolePage + 1} / {roleTotalPages} 页
                     </span>
                     <button
                       type="button"
@@ -2496,7 +2496,7 @@ function Workbench() {
                       disabled={safeRolePage >= roleTotalPages - 1}
                       onClick={() => setRolePage((p) => p + 1)}
                     >
-                      下页 ›
+                      下一页 ›
                     </button>
                   </div>
                 </div>
@@ -2504,28 +2504,37 @@ function Workbench() {
                 <div className="role-map-grid">
                   {filteredRoles.slice(safeRolePage * ROLE_PAGE, (safeRolePage + 1) * ROLE_PAGE).map((r) => {
                     const theme = getRoleTheme(r.id);
+                    const isCurrent = selectedRoleId === r.id;
                     return (
                       <article
                         key={r.id}
-                        className="role-map-card"
-                        style={{ borderLeft: `3px solid ${theme.color}` }}
+                        className={`role-map-card${isCurrent ? ' is-current' : ''}`}
+                        style={{ borderLeft: `4px solid ${theme.color}` }}
                       >
-                        <div className="role-card-head">
-                          <div>
-                            <RoleAvatar roleId={r.id} size="lg" />
-                            <div className="role-title-col">
-                              <strong>{r.title}</strong>
-                              <span
-                                className="badge kind"
-                                style={{ background: theme.bg, borderColor: theme.border, color: theme.color }}
-                              >
-                                {r.badge}
-                              </span>
+                        <div className="role-map-card-head">
+                          <div className="role-map-identity">
+                            <RoleAvatar roleId={r.id} size="xl" />
+                            <div className="role-map-title-stack">
+                              <div className="role-map-title-row">
+                                <strong className="role-map-title">{r.title}</strong>
+                                {isCurrent && <span className="role-current-pill">当前</span>}
+                              </div>
+                              <div className="role-map-badges">
+                                <span
+                                  className="badge kind"
+                                  style={{ background: theme.bg, borderColor: theme.border, color: theme.color }}
+                                >
+                                  {r.badge}
+                                </span>
+                                {r.outputs.includes('patch_proposal') && <span className="badge ok">可提案</span>}
+                                {r.outputs.includes('design_spec') && <span className="badge">可设计</span>}
+                                {r.outputs.includes('diagnostic_report') && <span className="badge">可诊断</span>}
+                              </div>
                             </div>
                           </div>
                           <button
                             type="button"
-                            className="mini-btn primary"
+                            className="role-switch-btn primary"
                             onClick={() => {
                               if (r.chapter_id !== 'all') {
                                 const firstAid = curriculum?.chapters.find((c) => c.chapter_id === r.chapter_id)
@@ -2539,8 +2548,22 @@ function Workbench() {
                             切换到此角色
                           </button>
                         </div>
-                        <p className="role-desc">{r.description}</p>
-                        <p className="role-forbidden">边界：{r.forbidden}</p>
+                        <p className="role-map-desc" title={r.description}>
+                          {r.description}
+                        </p>
+                        {r.focus.length > 0 && (
+                          <ul className="role-map-focus">
+                            {r.focus.slice(0, 2).map((item, idx) => (
+                              <li key={idx} title={item}>
+                                {item}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        <p className="role-map-forbidden" title={r.forbidden}>
+                          <strong>边界：</strong>
+                          {r.forbidden}
+                        </p>
                       </article>
                     );
                   })}

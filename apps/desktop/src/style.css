@@ -1352,6 +1352,12 @@ button:disabled {
   border-radius: 8px;
 }
 
+.role-avatar.sz-xl {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+
 .role-svg-icon {
   width: 72%;
   height: 72%;
@@ -2130,6 +2136,23 @@ button:disabled {
   width: 1040px;
 }
 
+.modal.roles-modal {
+  width: min(1500px, 96vw);
+  max-height: 94vh;
+  padding: 18px 22px;
+  gap: 12px;
+}
+
+.modal.roles-modal > .panel-title h2 {
+  font-size: 17px;
+}
+
+.modal.roles-modal .modal-body-fixed {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 12px;
+}
+
 .modal > .panel-title {
   display: flex;
   align-items: center;
@@ -2259,20 +2282,169 @@ button:disabled {
   font-size: 11px;
 }
 
-.role-map-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.roles-sub-head .sub-pills button {
+  padding: 5px 12px;
+  font-size: 12.5px;
+}
+
+.roles-sub-head .compact-pager {
   gap: 8px;
+  font-size: 12.5px;
+}
+
+.roles-sub-head .compact-pager .mini-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.role-map-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding-right: 2px;
+  align-content: start;
+}
+
+@media (max-width: 1080px) {
+  .role-map-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .role-map-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .role-map-card {
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  padding: 9px 11px;
+  border-radius: 11px;
+  padding: 14px 16px;
+  min-height: 192px;
   background: var(--bg-surface-alt);
   display: flex;
   flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.role-map-card:hover {
+  border-color: var(--accent-border);
+  box-shadow: 0 6px 18px rgba(16, 28, 72, 0.08);
+}
+
+[data-theme='dark'] .role-map-card:hover {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.role-map-card.is-current {
+  border-color: var(--accent-border);
+  background: var(--bg-surface-soft);
+}
+
+.role-map-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.role-map-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.role-map-title-stack {
+  display: flex;
+  flex-direction: column;
   gap: 5px;
+  min-width: 0;
+}
+
+.role-map-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.role-map-title {
+  font-size: 15px;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.role-current-pill {
+  padding: 1px 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  border-radius: 99px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.role-map-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.role-switch-btn {
+  padding: 6px 12px;
+  font-size: 12.5px;
+  border-radius: 7px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.role-map-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.role-map-focus {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.role-map-focus li {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.role-map-forbidden {
+  margin: auto 0 0;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--warn-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .mini-btn.active {

@@ -189,7 +189,7 @@ export function RoleAvatar({
   inverted = false,
 }: {
   roleId?: string | null;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   inverted?: boolean;
 }) {
   const theme = getRoleTheme(roleId);
