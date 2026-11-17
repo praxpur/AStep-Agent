@@ -1,0 +1,10 @@
+/* 越界：未开放的 @media，内部藏 flex */
+@media (min-width: 600px) {
+    .nav {
+        display: flex;
+    }
+}
+
+.nav li {
+    list-style-type: none;
+}

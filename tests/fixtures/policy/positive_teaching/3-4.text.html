@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>文本属性</title>
+        <style>
+/* derived from ch3/text.html; .sample scaffold removed (textbook contradiction C17) */
+/* also removed: overflow removed (chapter 4 content, only appears in the example) */
+
+            body {
+                font-family:Arial,"Microsoft YaHei",sans-serif;
+                font-size:16px;
+            }
+            section {
+                margin:20px 0;
+            }
+            section>h2 {
+                font-size:18px;
+            }
+            #case-6 .sample h1  {
+                text-align:center;
+                letter-spacing:20px;
+            }
+            #case-6 .sample p#author  {
+                text-align:right;
+            }
+            #case-6 .sample p#poem1  {
+                line-height:2em;
+                text-align:center;
+            }
+            #case-6 .sample p#poem2  {
+                line-height:2;
+                text-align:center;
+            }
+            #case-6 .sample p#note  {
+                text-indent:2em;
+            }
+            #case-6 .sample #p11  {
+                word-spacing: 6px;
+            }
+            #case-6 .sample #p12  {
+                letter-spacing: -3px;
+            }
+            #case-7 .sample h1  {
+                text-transform: uppercase;
+                text-decoration: underline;
+                letter-spacing: 6px;
+            }
+            #case-7 .sample li  {
+                text-transform: capitalize;
+            }
+            #case-space .sample p  {
+                white-space: nowrap;
+            }
+            #case-8 .sample div  {
+                white-space:nowrap;
+                width:250px;
+                border:1px solid #000000;
+            }
+            #case-8 .sample .test1  {
+                text-overflow:ellipsis;
+            }
+            #case-8 .sample .test2  {
+                text-overflow:clip;
+            }
+            #case-shadow .sample h1  {
+                text-shadow: 10px 10px 5px #777;
+            }
+            #unitless  {
+                font-size:16px;
+                line-height:2;
+            }
+            #unitless span  {
+                font-size:24px;
+            }
+            #length  {
+                font-size:16px;
+                line-height:2em;
+            }
+            #length span  {
+                font-size:24px;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>文本属性</h1>
+        <section id="case-6">
+            <h2>原示例3-6</h2>
+            <div class="sample">
+                <h1>杂诗</h1>
+                <p id="author">[唐]王维</p>
+                <p id="poem1">君自故乡来，应知故乡事。</p>
+                <p id="poem2">来日绮窗前，寒梅著花未？</p>
+                <p id="note">本诗用梅花作为繁多家事的借代，不但更加生活化，而且也诗化了 最普通的家务事，同时又体现了诗人独钟梅花那种清高超脱的品性。全诗质朴平淡 而诗味浓郁。</p>
+                <pre id="p11">
+You came from our hometown,
+Should know things over there.</pre>
+                <pre id="p12">
+By the window the day you left,
+In bloom were the winter plums?
+</pre>
+            </div>
+        </section>
+        <section id="case-7">
+            <h2>原示例3-7</h2>
+            <div class="sample">
+                <h1>标题字母全部大写abcd</h1>
+                <ul>
+                    <li>peter hanson </li>
+                    <li>max larson </li>
+                    <li>joe doe </li>
+                </ul>
+                <p>注意，我们用CSS实现了令所有人名的首字母大写。</p>
+            </div>
+        </section>
+        <section id="case-space">
+            <h2>空白处理</h2>
+            <div class="sample">
+                <p>
+这是一些文本。
+这是一些文本。
+这是一些文本。
+这是一些文本。
+这是一些文本。
+这是一些文本。
+这是一些文本。
+这是一些文本。
+这是一些文本。
+这是一些文本。
+这是一些文本。
+这是一些文本。
+</p>
+            </div>
+        </section>
+        <section id="case-8">
+            <h2>原示例3-8</h2>
+            <div class="sample">
+                <p>文本的不同修剪方式：</p>
+                <p>text-overflow取ellipsis值 ：</p>
+                <div class="test1">
+                    long long long text long long long long long long
+                </div>
+                <p>text-overflow取clip值：</p>
+                <div class="test2">
+                    long long long text long long long long long long
+                </div>
+            </div>
+        </section>
+        <section id="case-shadow">
+            <h2>文本阴影</h2>
+            <div class="sample">
+                <h1>文本阴影效果！</h1>
+            </div>
+        </section>
+        <section>
+            <h2>行高的继承</h2>
+            <div id="unitless">
+                父元素16px，
+                <span>子元素24px，行高48px</span>
+            </div>
+            <div id="length">
+                父元素16px，
+                <span>子元素24px，继承行高32px</span>
+            </div>
+        </section>
+    </body>
+</html>

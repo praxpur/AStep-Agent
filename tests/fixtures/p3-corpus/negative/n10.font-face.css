@@ -1,0 +1,11 @@
+/* 越界：@font-face 与 src 属项目素材引入，本章 at_rules 只开放 import */
+@font-face {
+    font-family: "三极行楷简体";
+    src: url("font/三极行楷简体-粗.ttf") format("truetype");
+    font-weight: normal;
+    font-style: normal;
+}
+
+section {
+    font-family: "三极行楷简体", "楷体";
+}

@@ -56,7 +56,21 @@
         "knowledge.index",
         "knowledge.query",
         "knowledge.progress.get",
-        "knowledge.progress.save"
+        "knowledge.progress.save",
+        "task.start",
+        "task.status",
+        "task.cancel",
+        "task.decide",
+        "task.proposal",
+        "task.apply",
+        "task.runs",
+        "task.run",
+        "git.detect",
+        "git.status",
+        "project.derive",
+        "preview.responsive",
+        "preview.storage_verify",
+        "logic.run_cases"
       ]
     },
     "params": {

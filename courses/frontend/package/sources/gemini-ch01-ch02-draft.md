@@ -23,9 +23,9 @@
         "D:\\学习\\前端教材\\Old\\ch2\\项目四"
       ],
       "agent_plan_docs": [
-        "D:\\学习\\大二（上）\\Web前端\\前端学习智能体开发方案\\01-产品与十章教学设计.md",
-        "D:\\学习\\大二（上）\\Web前端\\前端学习智能体开发方案\\02-架构与执行边界.md",
-        "D:\\学习\\大二（上）\\Web前端\\前端学习智能体开发方案\\03-数据接口知识库与记忆.md"
+        "D:\\Codes\\Projects\\FrontendLearningAgent\\docs\\planning\\前端学习智能体开发方案\\01-产品与十章教学设计.md",
+        "D:\\Codes\\Projects\\FrontendLearningAgent\\docs\\planning\\前端学习智能体开发方案\\02-架构与执行边界.md",
+        "D:\\Codes\\Projects\\FrontendLearningAgent\\docs\\planning\\前端学习智能体开发方案\\03-数据接口知识库与记忆.md"
       ]
     },
     "extraction_notes": [

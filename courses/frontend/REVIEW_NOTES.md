@@ -1,6 +1,24 @@
 # 课程包审阅记录（P2-F）
 
-本文件记录 `courses/frontend/package/`（course_id `frontend.textbook`，version `0.1.0-draft`）的整理依据、未消除的教材矛盾与全部映射改动。矛盾条目按 Gemini 草稿 `contradictions_and_issues` 原样抄录，**不做消除、不做裁决**；课程包内所有策略 `review_state` 均为 `needs_review`，未获人工审阅前不得视为教材定稿结论。
+本文件记录 `courses/frontend/package/`（course_id `frontend.textbook`，version `0.1.1-draft`）的整理依据、未消除的教材矛盾与全部映射改动。矛盾条目按 Gemini 草稿 `contradictions_and_issues` 原样抄录，**不做消除、不做裁决**；课程包内所有策略 `review_state` 均为 `needs_review`，未获人工审阅前不得视为教材定稿结论。
+
+## 版本变更
+
+### 0.1.1-draft（2026-11-17）
+
+- 方案文档目录从 `D:/学习/大二（上）/Web前端/前端学习智能体开发方案/` 移动到
+  `D:/Codes/Projects/FrontendLearningAgent/docs/planning/前端学习智能体开发方案/`。
+- 同步更新 `sources/gemini-ch01-ch02-draft.md` 中记录的 3 条输入材料路径与 `manifest.json`
+  中该来源的 `origin`，并重算 `sources/gemini-ch01-ch02-draft.md` 的 sha256。
+- 课程包内容（章节、知识点、策略、项目）与 0.1.0-draft 完全一致，仅来源路径元数据变化；
+  因此已安装的 0.1.0-draft 实例需要重新导入才能拿到新路径记录。
+- `policy_approval` 仍为 `not_approved`，策略 `review_state` 仍为 `needs_review`：版本号变化
+  不代表审阅通过，不放开任何 AI 写权限。
+
+### 0.1.0-draft（P2-F 初版）
+
+- 十章、60 知识点、10 策略、P01–P13 项目；ch01/ch02 正文可用，ch03–ch10 仅目录大纲。
+
 
 ## ch01 第1章  网站初识 矛盾与问题（原样抄录）
 

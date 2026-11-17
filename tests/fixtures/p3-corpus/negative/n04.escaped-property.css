@@ -1,0 +1,12 @@
+/* 越界：转义、注释插入与大小写变形 */
+.box {
+    d\69 splay: grid;
+}
+
+.wrap {
+    dis/**/play: flex;
+}
+
+.DISPLAY {
+    DISPLAY: FLEX;
+}

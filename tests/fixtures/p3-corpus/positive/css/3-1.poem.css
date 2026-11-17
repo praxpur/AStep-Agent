@@ -1,0 +1,13 @@
+body  {
+    font: bold 25px "黑体";
+    color: #220000;
+    background: url("../images/timg1.jpg") no-repeat;
+    text-align: center;
+    position: relative;
+}
+div  {
+    position: absolute;
+    top: 10px;
+    left: 380px;
+    background-color: rgba(220, 220, 220, 0.5);
+}

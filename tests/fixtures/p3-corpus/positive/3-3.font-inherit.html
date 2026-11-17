@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>字体与继承</title>
+        <style>
+            body {
+                font-family:Arial,"Microsoft YaHei",sans-serif;
+                font-size:16px;
+            }
+            section {
+                margin:20px 0;
+            }
+            section>h2 {
+                font-size:18px;
+            }
+            .sample {
+                min-height:32px;
+                display:flow-root;
+            }
+            #case-3 .sample p  {
+                font-weight:bold;
+            }
+            #case-4 .sample p  {
+                border: 1px solid red;
+            }
+            #case-5 .sample p  {
+                font-size:80%
+            }
+            #font-demo .family  {
+                font-family:Arial,"Microsoft YaHei",sans-serif;
+            }
+            #font-demo .em  {
+                font-size:1.5em;
+            }
+            #font-demo .rem  {
+                font-size:1.5rem;
+            }
+            #font-demo .bold  {
+                font-weight:700;
+            }
+            #font-demo .italic  {
+                font-style:italic;
+            }
+            #case-5 .sample  {
+                font-size:16px;
+            }
+            #color-inherit  {
+                color:blue;
+            }
+            #color-inherit table  {
+                border-collapse:collapse;
+            }
+            #color-inherit td  {
+                border:1px solid #999;
+            }
+            #color-inherit td.override  {
+                color:red;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>字体与继承</h1>
+        <section id="font-demo">
+            <h2>字体与字号</h2>
+            <div class="sample">
+                <p class="family">字体回退</p>
+                <p class="em">1.5em</p>
+                <p class="rem">1.5rem</p>
+                <p class="bold italic">粗体与斜体</p>
+            </div>
+        </section>
+        <section id="case-3">
+            <h2>原示例3-3</h2>
+            <div class="sample">
+                <p> CSS样式表<em>继承特性</em>的示例代码 </p>
+            </div>
+        </section>
+        <section id="case-4">
+            <h2>原示例3-4</h2>
+            <div class="sample">
+                <p> CSS样式表<em>继承特性</em>的示例代码 </p>
+            </div>
+        </section>
+        <section id="case-5">
+            <h2>原示例3-5</h2>
+            <div class="sample">
+                <p> 字体大小属性<em>继承特性</em>的示例代码 </p>
+            </div>
+        </section>
+        <section id="color-inherit">
+            <h2>颜色继承</h2>
+            <p>普通文字为蓝色。</p>
+            <table>
+                <tr>
+                    <td>单元格也继承蓝色。</td>
+                    <td class="override">直接声明的红色。</td>
+                </tr>
+            </table>
+        </section>
+    </body>
+</html>

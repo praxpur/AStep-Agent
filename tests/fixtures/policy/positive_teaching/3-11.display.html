@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<!-- derived from ch3/display.html; target="_blank" removed (attribute not in the ch03 policy) -->
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>显示 隐藏与显示类型</title>
+        <style>
+/* derived from ch3/display.html; .sample scaffold removed (textbook contradiction C17) */
+
+            body {
+                font-family:Arial,"Microsoft YaHei",sans-serif;
+                font-size:16px;
+            }
+            section {
+                margin:20px 0;
+            }
+            section>h2 {
+                font-size:18px;
+            }
+            #case-27 .sample h1.hidden  {
+                visibility:hidden;
+            }
+            #case-28 .sample h1.hidden  {
+                display:none;
+            }
+            #case-29 .sample li  {
+                display:inline;
+            }
+            #case-29 .sample span  {
+                display:block;
+            }
+            #inline-block-demo a  {
+                display:inline-block;
+                width:100px;
+                height:36px;
+                background:#eaf2d3;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>显示 隐藏与显示类型</h1>
+        <section id="case-27">
+            <h2>原示例3-27</h2>
+            <div class="sample">
+                <h1>这是一个可见标题</h1>
+                <h1 class="hidden">这是一个隐藏标题</h1>
+                <p>注意, 实例中的隐藏标题仍然占用空间。</p>
+            </div>
+        </section>
+        <section id="case-28">
+            <h2>原示例3-28</h2>
+            <div class="sample">
+                <h1>这是一个可见标题</h1>
+                <h1 class="hidden">这是一个隐藏标题</h1>
+                <p>注意, 实例中的隐藏标题不占用空间。</p>
+            </div>
+        </section>
+        <section id="case-29">
+            <h2>原示例3-29</h2>
+            <div class="sample">
+                <p>li作为行内元素水平显示：</p>
+                <ul>
+                    <li><a href="#case-29">唐诗</a></li>
+                    <li><a href="#case-29">宋词</a></li>
+                    <li><a href="#case-29">元曲</a></li>
+                </ul>
+                <p>span作为块元素显示：</p>
+                <h2>天净沙 秋思</h2>
+                <span>古藤老树昏鸦，小桥流水人家，古道西风瘦马。</span>
+                <span>夕阳西下，断肠人在天涯。</span>
+            </div>
+        </section>
+        <section id="inline-block-demo">
+            <h2>inline-block</h2>
+            <a>唐诗</a>
+            <a>宋词</a>
+        </section>
+    </body>
+</html>

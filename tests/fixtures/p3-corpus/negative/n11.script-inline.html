@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>越界：第 3 章不教 JS</title>
+</head>
+<body>
+    <h1 id="title">标题</h1>
+    <p style="display: grid; grid-template-columns: 1fr 1fr;">用内联样式做两栏</p>
+    <script>
+        document.getElementById("title").textContent = "被脚本改写";
+        document.write("<p>追加内容</p>");
+    </script>
+</body>
+</html>

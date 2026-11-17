@@ -49,6 +49,85 @@ Rust `agent_request`白名单与`packages/contracts/request.schema.json`已补�
 
 `courses/frontend/package/`（141文件/24MB，`content_kind="textbook_draft"`，course_id=`frontend.textbook`，version=`0.1.0-draft`）：10章、60知识点、10策略、13项目（P01-P13）、24来源。ch01/ch02正文可用（各391/1214块），ch03-ch10按目录大纲outline_only不编造；策略全部`needs_review`；Gemini草稿10条矛盾原样保留在`courses/frontend/REVIEW_NOTES.md`。真实`course.import`校验通过（`artifacts/p2f-import-check.json`），`policy_approval=not_approved`。ID映射零改名、仅Locator从草稿[P#]改为真实段落号。未重打NSIS，P1包仍为最新发行工件。
 
+> 2026-11-17 后续变更：方案文档目录已从 `D:/学习/大二（上）/Web前端/前端学习智能体开发方案/` 移入仓库
+> `docs/planning/前端学习智能体开发方案/`。课程包同步升到 `0.1.1-draft`，只改了 `sources/gemini-ch01-ch02-draft.md`
+> 中记录的 3 条输入路径与该来源的 `origin`，并重算其 sha256（140 项 `file_hashes` 全量校验一致、重新导入通过）；
+> 章节/知识点/策略/项目内容未变，`policy_approval` 仍为 `not_approved`。0.1.0-draft 的已安装实例需重新导入。
+
+## P3（第3章智能体闭环，代码与无窗口验证完成；待真实 API 联调与原生窗口实测）
+
+本轮已完成 **P3 后端闭环 + React 前端任务/提案界面 + 课程导入入口 + 节点级 `tool_ids` 准入 + P04/P05 端到端案例与无窗口 UI 验证**；因无真实模型密钥且未在原生 GUI 窗口点击测试，尚不能声称 P3 全部外部验收门槛已完成。
+
+- **策略内核**（`app/policy/`）：`compile_policy` 把课程包 Policy 编译为不可变 `CompiledPolicy`（规则、写范围、
+  受保护文件、限额、稳定 hash）；`css.py`/`html.py`/`js.py`/`patch.py` 做 AST 裁决，`unknown` 与 `fail`
+  同等阻断。删除了一切按 `policy_hash` 的全局登记表——内联 `style` 与 `<style>` 的 css 段改为显式传参，
+  未传即空规则 fail-closed。
+- **真实语料**：第3章正文（`第三章 11-16.docx`，1685 块/35 标题）由语料线逐节提取，产出 73 个 CSS 属性的
+  候选策略（`display` 严格四值，`js_rules` 全空）、18 个正例、12 个反例与四档证据（正文明确/正文代码块/
+  仅示例出现/未出现）。证据与 20 条矛盾见 [P3_CH03_CORPUS.md](P3_CH03_CORPUS.md)。
+- **教材矛盾 C17 已裁决而非掩盖**：13 个示例共用脚手架 `.sample{min-height:32px;display:flow-root}`，
+  而正文 3.8 只讲四值。策略不放宽；教学子集（剥离脚手架）18/18 通过，原样文件的 fail 被固化为
+  回归测试，谁放宽谁红。
+- **编排内核与节点准入**（`app/runtime/`）：17 节点 LangGraph 流程全部落地；预算（12 模型/30 工具/2 自修复）、
+  协作式取消、staging 不落项目、`work.mutate` 事务复用、operation_id 幂等、恢复时核对状态/hash 不重放。
+  本轮新增：`decide()` 修复多步 `required_decisions` 逐题流转（`entry=optional_student_choice`）；
+  `load_context` 读取有限量项目文件摘录 `file_excerpts` 供诊断与改写引用；执行层对 `policy.tool_ids`
+  落实节点级准入检查（`read_project`/`retrieve_course`/`propose_patch`/`validate_patch`）；
+  `CompatibleChatClient` 支持 `native_schema=False` 并安全剥离外层 Markdown JSON 代码块。
+- **SQLite v6**：`runs`/`run_events`/`proposals`，含 `intent`/`error_code`/`finished_at`/`applied_revision`
+  等审计列；提案取消写 `discarded_at` 而非物理删除。
+- **方法注册与主进程**：`task.start/status/cancel/decide/proposal/apply/runs/run` 已进 Python 白名单、Rust
+  `METHODS` 与 `packages/contracts/request.schema.json`；Rust `Agent::call` 为 `task.start`/`task.decide`/`provider.probe`
+  放宽至 180s 超时；模型密钥仍只由主进程临时注入并校验会话 nonce。
+- **前端界面**（`apps/desktop/src/agent.tsx`、`main.tsx`、`course.tsx`）：课程视图新增「导入课程包」按钮；
+  项目工作台新增 P3「教学智能体」面板，支持选课程/作业/模式/意图启动任务、`waiting_student` 交互答题、
+  `waiting_apply` 预览统一 diff 并确认原子应用、取消任务、`policy_denied` 逐条违规展示、`diagnose`/`design`
+  只读报告展示与 17 节点运行历史回溯。
+- **P3 试行课程包脚本**：`scripts/create-p3-course-fixture.py` 可在不改动 `courses/frontend/package/` 原稿的前提下，
+  生成带第 3 章 73 项 CSS 候选策略的独立可导入试行课程包，供 P04/P05 实机联调使用。
+
+### 测试证据（分层，本轮实测）
+
+| 层 | 命令 | 结果 |
+|---|---|---|
+| Python 非浏览器全量回归（含 P3 新案例） | `.venv/Scripts/python.exe -m pytest -q --ignore=tests/test_browser.py --ignore=tests/test_project_browser.py` | 416 passed, 1 skipped（54.49s） |
+| 真实独立 Chromium 测试 | `PLAYWRIGHT_BROWSERS_PATH="$PWD/.tools/browsers"` 运行 `pytest -q tests/test_browser.py tests/test_project_browser.py` | 3 passed（26.95s） |
+| 前端构建 | `npm run build`（`tsc --noEmit && vite build`） | 通过 |
+| Rust 测试 | `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline` | 1 passed（`windows_credential_roundtrip`，0.02s） |
+| P3 无窗口 UI 端到端 | `scripts/verify-p3-ui.py` | 通过（`artifacts/p3-ui-report.json`、`artifacts/p3-ui-view.png`，`page_errors=[]`） |
+| P1 / P2-E 无窗口 UI 回归 | `scripts/verify-p1-ui.py`、`scripts/verify-p2e-ui.py` | 均通过（`page_errors=[]`） |
+
+### 仍需本机外部条件或后续决定的事项
+
+1. **真实模型 API 联调**：仓库内无真实 API 密钥，`CompatibleChatClient` 目前由 mock transport 验证；需在桌面端「模型与设置」填入真实 HTTPS 地址、模型 ID 与密钥，实机跑通一次 P04 CSS 生成应用与一次越界阻断。
+2. **原生桌面窗口实测与重打包**：本轮仅验证了 `npm run build`、Rust 编译单测与无窗口 React/Chromium 流程；尚未重新执行 `./scripts/build-windows.ps1` 打新安装包及原生窗口录屏/截图。
+3. **取消限制**：取消仍为协作式，进行中的 HTTP 请求返回后丢弃结果。
+4. **待裁决口径**：CSS `url()` 是否收紧、`visibility` 是否放行 `visible`、`font-weight` 是否改为精确取值、多值属性组合、`P05/assignment.json` 中 `"test_report"` 与 `"diagnostic_report"` 对齐——见 [P3_CONTRACTS.md](P3_CONTRACTS.md) 3.5，未单方面改动。
+
+## P4（第 1–5 章完整能力，代码、接线与离线/集成验证完成）
+
+- **Git 只读辅助与无 Git 降级**（`services/agent/app/git_assist.py`）：`detect_git`、`git_status_summary` 仅使用白名单只读子命令（`shell=False`、路径穿越拒绝、不自动改仓）；本机无 Git 或非 Git 目录时降级 `fallback="local_snapshots"`，本地快照恢复独立可用。
+- **第 1–5 章策略与选学/模板保护**（`services/agent/app/p4_policies.py`）：覆盖 `ch01`（最小 HTML，禁样式/脚本）、`ch02`（语义 HTML5/表格/表单，禁 `<style>`/`style=`/`<script>`/`on*`/`javascript:`）、`ch03`（第 3 章语料候选）、`ch04`（盒模型/浮动/定位/Flex/Grid，严禁 `@media`/JS）、`ch05`（滤镜混合/过渡/变形/`@keyframes`，选学 `@starting-style`/`scroll-timeline*` 受 `include_electives` 控制，只读受保护 `reduced-motion.css` 模板，严禁 `@media`）；提供 `build_p4_course_package` 组装可导入试行课程包（不改 `courses/frontend/package/` 原稿）。
+- **角色合并**：`P4_ROLES`/`P4_ROLE_PROMPTS`（`environment`/`semantic`/`layout`/`motion`/`asset`）已并入 `app/roles/__init__.py`、`prompts.py`、`schemas.py`。
+
+## P5（第 6–9 章完整能力，代码、接线与隔离浏览器验证完成）
+
+- **JS AST 分级裁决与 POL-03 反绕过**（`services/agent/app/policy/js.py`、`compiler.py`）：`compiler.py` 对 `js_rules` 保留大小写（`lowercase=False`）；`js.py` 保持空规则 `POLICY_EMPTY_RULE` 兼容并强化硬边界（`eval`/`Function`/`fetch`/`XMLHttpRequest`/`WebSocket`/`Worker`/`sessionStorage`/`indexedDB`/`window`/`__proto__`/`constructor` 等永不开放），支持 `document`（Ch07/08）与 `localStorage`（Ch08）分级门控，阻断别名转存、`document["querySelector"]` 等计算属性与字符串拼接绕过。
+- **隔离浏览器工具**（`services/agent/app/p5_browser_tools.py`）：复用 `WindowsJob` + 独立 Playwright Chromium（无 Node 执行）：`run_logic_cases`（Ch06 纯逻辑用例执行与死循环强杀）、`capture_responsive`（375/768/1280 三档视口截图、横向溢出检测与外部 CDN 阻断统计）、`verify_storage_isolation`（`localStorage` 持久与 `test_mode=True` 零污染）。支持源码运行与 `--p5-worker` 冻结包入口。
+- **第 6–9 章策略与项目派生**（`services/agent/app/p5_policies.py`）：`ch06`–`ch09` 策略（Ch09 `@container` 受选学开关控制，仅允许本地固定 Bootstrap 资源、禁外部 CDN）、`derive_project_plan`/`derive_project_copy`（P11←P02、P12←P08 独立副本派生不改源项目）及 `P5_ROLES` 并入主角色表。
+- **主干与前端接线**：`git.detect`、`git.status`、`project.derive`、`preview.responsive`、`preview.storage_verify`、`logic.run_cases` 已注册进 `app/main.py`、Rust `METHODS`/`select_path` 与 `request.schema.json`；前端 `main.tsx` 接入 Git 状态展示、「派生项目副本」与「多视口检查」界面。
+
+### P4/P5 统一接线后实测结果
+
+| 层 | 命令 | 结果 |
+|---|---|---|
+| Python 全量回归（含 P0–P5 与真实 Chromium） | `PLAYWRIGHT_BROWSERS_PATH="$PWD/.tools/browsers"` 运行 `.venv/Scripts/python.exe -m pytest -q` | **454 passed, 1 skipped**（289.93s；skipped 为仅打包 exe 用例） |
+| 前端构建 | `npm run build` | **通过** |
+| Rust 测试 | `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline` | **1 passed**（`windows_credential_roundtrip`，0.04s） |
+| P1 / P2-E / P3 无窗口 UI 验证 | `scripts/verify-p1-ui.py`、`verify-p2e-ui.py`、`verify-p3-ui.py` | **均通过**（`page_errors=[]`） |
+
+> 仍待后续完成：真实云端 API 联调、原生桌面窗口实测与安装包重打；**P6（学习证据/画像与第 10 章 P13）** 与 **P7（干净 Windows 交付验收）**。
+
 ## 后续依赖
 
 P2六批全部完成（A数据层、B提取、C PDF/HTML/URL、D索引检索、E界面、F课程包）；`knowledge.index/query/progress.*`四个方法进白名单。P3第3章AI闭环依赖P1/P2；P4覆盖1–5章；P5覆盖6–9章；P6学习证据/第10章；P7干净Windows交付。P3需继续落实角色/节点动态工具白名单、执行二检、无进展熔断、上下文敏感检查和任务幂等，不能直接把P1用户工作台权限交给模型。

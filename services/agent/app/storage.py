@@ -1,7 +1,7 @@
 import json,sqlite3,time
 from pathlib import Path
 from .protocol import Fault
-SCHEMA_VERSION=5
+SCHEMA_VERSION=6
 MIGRATIONS={1:"""
 CREATE TABLE projects(id TEXT PRIMARY KEY,root TEXT NOT NULL UNIQUE,name TEXT NOT NULL,created_at REAL NOT NULL,revision TEXT NOT NULL DEFAULT '',browser_state TEXT NOT NULL DEFAULT '{}',blocked INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -27,6 +27,14 @@ CREATE INDEX source_chunk_order ON source_chunks(installation_id,source_id,extra
 """,5:"""
 CREATE TABLE index_chunks(chunk_id TEXT PRIMARY KEY,installation_id TEXT NOT NULL,source_id TEXT,knowledge_id TEXT,title TEXT NOT NULL,locator TEXT NOT NULL,text TEXT NOT NULL);
 CREATE VIRTUAL TABLE index_fts USING fts5(chunk_id UNINDEXED,terms);
+""",6:"""
+CREATE TABLE runs(run_id TEXT PRIMARY KEY,project_id TEXT NOT NULL,installation_id TEXT NOT NULL,assignment_id TEXT NOT NULL,mode TEXT NOT NULL,status TEXT NOT NULL,step TEXT NOT NULL,reason TEXT,policy_snapshot TEXT NOT NULL,policy_hash TEXT NOT NULL,course_version TEXT NOT NULL,base_revision TEXT NOT NULL,budget TEXT NOT NULL,result TEXT,created_at REAL NOT NULL,updated_at REAL NOT NULL,intent TEXT NOT NULL DEFAULT '',error_code TEXT,finished_at REAL);
+CREATE INDEX run_project ON runs(project_id,created_at);
+CREATE INDEX run_status ON runs(status);
+CREATE TABLE run_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,run_id TEXT NOT NULL,node TEXT NOT NULL,kind TEXT NOT NULL,data TEXT NOT NULL,created_at REAL NOT NULL);
+CREATE INDEX run_event_order ON run_events(run_id,seq);
+CREATE TABLE proposals(proposal_id TEXT PRIMARY KEY,run_id TEXT NOT NULL,base_revision TEXT NOT NULL,changes TEXT NOT NULL,verdict TEXT NOT NULL,policy_hash TEXT NOT NULL,created_at REAL NOT NULL,applied_at REAL,operation_id TEXT,applied_revision TEXT,result TEXT,discarded_at REAL);
+CREATE INDEX proposal_run ON proposals(run_id);
 """}
 class Database:
  def __init__(self,path):

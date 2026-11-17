@@ -1,6 +1,8 @@
-import json,os,subprocess,sys,uuid
+import json,os,subprocess,sys,tomllib,uuid
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
+# 版本断言必须跟随 pyproject，否则每次发版都会误报；同时验证 app/backend 版本与清单一致。
+VERSION=tomllib.loads((ROOT/"pyproject.toml").read_text("utf-8"))["project"]["version"]
 class Client:
  def __init__(self,data_dir):
   env=os.environ.copy();env.update(FLA_DATA_DIR=str(data_dir),FLA_HOST_NONCE="test-host")
@@ -22,7 +24,7 @@ class Client:
 def test_real_stdio_persists_workspace_and_event_cursor(tmp_path):
  parent=tmp_path/"projects";parent.mkdir();client=Client(tmp_path/"data")
  try:
-  assert client.call("system.health")["backend_version"]=="0.2.0"
+  health=client.call("system.health");assert health["backend_version"]==VERSION and health["app_version"]==VERSION
   project=client.call("project.create",{"name":"标准输入项目","_authorized_path":str(parent),"_host_nonce":"test-host"});id=project["project_id"]
   file=client.call("file.read",{"project_id":id,"path":"main.js"})
   client.call("file.save",dict(project_id=id,path="main.js",text='var result = "中文";',base_hash=file["hash"],expected_revision=file["revision"],operation_id=str(uuid.uuid4())))

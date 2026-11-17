@@ -1,0 +1,953 @@
+"""P4（第 1–5 章）候选策略、课程包组装与静态检查辅助。
+
+安全与边界设计：
+- 所有策略均可经 ``app.policy.compile_policy`` 与 ``app.course_schema.Policy`` 严格校验；
+- 第 1、2 章严禁 CSS/JS（``css_rules={}``、``js_rules={}``）；
+- 第 3 章直接复用 ``tests/fixtures/p3-corpus/ch03.policy.candidate.json``；
+- 第 4 章开放盒模型、浮动定位与 Flex/Grid，但严禁 ``@media``（不教响应式）与 JS；
+- 第 5 章开放滤镜混合、过渡、变形与 ``@keyframes``，通过 ``include_electives`` 控制选学新特性，
+  严禁 ``@media``，并配合只读受保护模板 ``reduced-motion.css`` 保障减少动态效果。
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import shutil
+from pathlib import Path
+from typing import Any, Mapping
+
+import html5lib
+import tinycss2
+
+from .paths import overlaps
+from .policy import CompiledPolicy, compile_policy
+from .protocol import Fault
+
+REDUCED_MOTION_FILE = "reduced-motion.css"
+REDUCED_MOTION_TEMPLATE = (
+    "/* 受保护教材模板：尊重系统“减少动态效果”偏好（第5章只读模板，不可由 AI 修改） */\n"
+    "@media (prefers-reduced-motion: reduce) {\n"
+    "  *,\n"
+    "  *::before,\n"
+    "  *::after {\n"
+    "    animation-duration: 0.01ms !important;\n"
+    "    animation-iteration-count: 1 !important;\n"
+    "    transition-duration: 0.01ms !important;\n"
+    "    scroll-behavior: auto !important;\n"
+    "  }\n"
+    "}\n"
+)
+
+_CH01_KNOWLEDGE = [
+    "ch01.intro.media_literacy",
+    "ch01.1_1.web_elements",
+    "ch01.1_2.web_composition",
+    "ch01.2_1.web_concepts",
+    "ch01.2_2.addressing_dns",
+    "ch01.2_3.static_vs_dynamic",
+    "ch01.2_4.web_workflow",
+    "ch01.3.ecosystem",
+    "ch01.4_1.editors_browsers",
+    "ch01.4_2_and_1_6.git_archive",
+    "ch01.5.human_ai_collab",
+    "ch01.p01_practice.minimal_page",
+]
+
+_CH02_KNOWLEDGE = [
+    "ch02.1_1.tags_and_dom",
+    "ch02.1_2_to_4.history_engines_standards",
+    "ch02.2_1_to_2.structure_and_syntax",
+    "ch02.2_3.head_metadata",
+    "ch02.3_1.containers_id_class",
+    "ch02.3_2.text_and_entities",
+    "ch02.3_3.semantic_tags",
+    "ch02.4_1.images",
+    "ch02.4_2.audio_video",
+    "ch02.4_3.iframe",
+    "ch02.5.hyperlinks",
+    "ch02.6.tables",
+    "ch02.7_1_to_3.forms_controls_a11y",
+    "ch02.7_4.browser_apis_extension",
+]
+
+_CH04_KNOWLEDGE = [
+    "ch04.1.box_model",
+    "ch04.2.float_position",
+    "ch04.3.flex",
+    "ch04.4.grid",
+    "ch04.5.layout_case",
+]
+
+_CH05_KNOWLEDGE = [
+    "ch05.1.filter_blend",
+    "ch05.2.transition",
+    "ch05.3.animation",
+    "ch05.4.transform",
+    "ch05.5.new_features",
+]
+
+_CH04_EXTRA_HTML_TAGS = [
+    "h6",
+    "aside",
+    "figure",
+    "figcaption",
+    "caption",
+    "tfoot",
+    "dl",
+    "dt",
+    "dd",
+    "colgroup",
+    "col",
+]
+
+_CH04_EXTRA_HTML_ATTRS = [
+    "target",
+    "width",
+    "height",
+    "colspan",
+    "rowspan",
+    "scope",
+    "headers",
+    "role",
+    "aria-label",
+]
+
+_CH04_CSS_PROPERTIES: dict[str, list[str]] = {
+    "box-sizing": ["content-box", "border-box"],
+    "margin": [],
+    "margin-top": [],
+    "margin-right": [],
+    "margin-bottom": [],
+    "margin-left": [],
+    "padding": [],
+    "padding-top": [],
+    "padding-right": [],
+    "padding-bottom": [],
+    "padding-left": [],
+    "width": [],
+    "height": [],
+    "min-width": [],
+    "max-width": [],
+    "min-height": [],
+    "max-height": [],
+    "overflow": ["visible", "hidden", "scroll", "auto", "clip"],
+    "overflow-x": ["visible", "hidden", "scroll", "auto", "clip"],
+    "overflow-y": ["visible", "hidden", "scroll", "auto", "clip"],
+    "outline": [],
+    "outline-width": [],
+    "outline-style": ["none", "solid", "dashed", "dotted"],
+    "outline-color": [],
+    "outline-offset": [],
+    "display": [
+        "none",
+        "block",
+        "inline",
+        "inline-block",
+        "flex",
+        "inline-flex",
+        "grid",
+        "inline-grid",
+        "flow-root",
+        "table",
+        "table-row",
+        "table-cell",
+    ],
+    "visibility": ["visible", "hidden", "collapse"],
+    "opacity": [],
+    "float": ["left", "right", "none", "inline-start", "inline-end"],
+    "clear": ["none", "left", "right", "both", "inline-start", "inline-end"],
+    "position": ["static", "relative", "absolute", "fixed", "sticky"],
+    "top": [],
+    "right": [],
+    "bottom": [],
+    "left": [],
+    "z-index": [],
+    "flex": [],
+    "flex-direction": ["row", "row-reverse", "column", "column-reverse"],
+    "flex-wrap": ["nowrap", "wrap", "wrap-reverse"],
+    "flex-flow": [],
+    "flex-grow": [],
+    "flex-shrink": [],
+    "flex-basis": [],
+    "justify-content": [
+        "flex-start",
+        "flex-end",
+        "center",
+        "space-between",
+        "space-around",
+        "space-evenly",
+        "start",
+        "end",
+    ],
+    "align-items": ["stretch", "flex-start", "flex-end", "center", "baseline", "start", "end"],
+    "align-content": [
+        "stretch",
+        "flex-start",
+        "flex-end",
+        "center",
+        "space-between",
+        "space-around",
+        "space-evenly",
+    ],
+    "align-self": ["auto", "stretch", "flex-start", "flex-end", "center", "baseline"],
+    "order": [],
+    "grid": [],
+    "grid-template": [],
+    "grid-template-columns": [],
+    "grid-template-rows": [],
+    "grid-template-areas": [],
+    "grid-auto-columns": [],
+    "grid-auto-rows": [],
+    "grid-auto-flow": ["row", "column", "dense", "row dense", "column dense"],
+    "grid-column": [],
+    "grid-column-start": [],
+    "grid-column-end": [],
+    "grid-row": [],
+    "grid-row-start": [],
+    "grid-row-end": [],
+    "grid-area": [],
+    "gap": [],
+    "row-gap": [],
+    "column-gap": [],
+    "justify-items": ["start", "end", "center", "stretch"],
+    "justify-self": ["auto", "start", "end", "center", "stretch"],
+    "place-items": [],
+    "place-content": [],
+    "place-self": [],
+    "aspect-ratio": [],
+    "object-fit": ["fill", "contain", "cover", "none", "scale-down"],
+    "object-position": [],
+    "cursor": ["auto", "default", "pointer", "text", "not-allowed"],
+}
+
+_CH05_MOTION_PROPERTIES: dict[str, list[str]] = {
+    "filter": [],
+    "backdrop-filter": [],
+    "mix-blend-mode": [
+        "normal",
+        "multiply",
+        "screen",
+        "overlay",
+        "darken",
+        "lighten",
+        "color-dodge",
+        "color-burn",
+        "hard-light",
+        "soft-light",
+        "difference",
+        "exclusion",
+        "hue",
+        "saturation",
+        "color",
+        "luminosity",
+    ],
+    "isolation": ["auto", "isolate"],
+    "transition": [],
+    "transition-property": [],
+    "transition-duration": [],
+    "transition-timing-function": [],
+    "transition-delay": [],
+    "transform": [],
+    "transform-origin": [],
+    "transform-style": ["flat", "preserve-3d"],
+    "perspective": [],
+    "perspective-origin": [],
+    "backface-visibility": ["visible", "hidden"],
+    "animation": [],
+    "animation-name": [],
+    "animation-duration": [],
+    "animation-timing-function": [],
+    "animation-delay": [],
+    "animation-iteration-count": [],
+    "animation-direction": ["normal", "reverse", "alternate", "alternate-reverse"],
+    "animation-fill-mode": ["none", "forwards", "backwards", "both"],
+    "animation-play-state": ["running", "paused"],
+    "will-change": [],
+}
+
+_CH05_ELECTIVE_PROPERTIES: dict[str, list[str]] = {
+    "scroll-timeline": [],
+    "scroll-timeline-name": [],
+    "scroll-timeline-axis": ["block", "inline", "x", "y"],
+    "animation-timeline": [],
+    "view-timeline": [],
+    "view-timeline-name": [],
+    "view-timeline-axis": ["block", "inline", "x", "y"],
+    "transition-behavior": ["normal", "allow-discrete"],
+}
+
+
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
+def _load_ch03_candidate() -> dict[str, Any]:
+    candidate_path = _repo_root() / "tests" / "fixtures" / "p3-corpus" / "ch03.policy.candidate.json"
+    return json.loads(candidate_path.read_text(encoding="utf-8"))
+
+
+def _dedup_list(items: list[str]) -> list[str]:
+    return list(dict.fromkeys(items))
+
+
+def _ch01_policy() -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "id": "ch01.policy",
+        "chapter_id": "ch01",
+        "role_id": "environment",
+        "knowledge_ids": list(_CH01_KNOWLEDGE),
+        "output_types": ["diagnostic_report", "patch_proposal", "release_bundle"],
+        "tool_ids": [
+            "read_project",
+            "retrieve_course",
+            "propose_patch",
+            "validate_patch",
+            "capture_preview",
+            "snapshot",
+            "export_site",
+        ],
+        "write_scopes": ["index.html"],
+        "html_rules": {
+            "tags": [
+                "html",
+                "head",
+                "meta",
+                "title",
+                "body",
+                "h1",
+                "h2",
+                "h3",
+                "p",
+                "img",
+                "a",
+                "ul",
+                "ol",
+                "li",
+                "br",
+                "hr",
+                "strong",
+                "em",
+            ],
+            "attributes": [
+                "lang",
+                "charset",
+                "name",
+                "content",
+                "id",
+                "class",
+                "src",
+                "alt",
+                "href",
+                "title",
+                "width",
+                "height",
+            ],
+            "url_kinds": ["relative", "fragment"],
+        },
+        "css_rules": {},
+        "js_rules": {},
+        "external_network": False,
+        "dependency_changes": False,
+        "review_state": "needs_review",
+        "model_call_limit": 12,
+        "tool_call_limit": 30,
+    }
+
+
+def _ch02_policy() -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "id": "ch02.policy",
+        "chapter_id": "ch02",
+        "role_id": "semantic",
+        "knowledge_ids": list(_CH02_KNOWLEDGE),
+        "output_types": [
+            "content_outline",
+            "patch_proposal",
+            "asset_manifest",
+            "diagnostic_report",
+            "test_report",
+        ],
+        "tool_ids": [
+            "read_project",
+            "retrieve_course",
+            "propose_patch",
+            "validate_patch",
+            "capture_preview",
+            "import_asset",
+            "snapshot",
+        ],
+        "write_scopes": ["index.html", "*.html"],
+        "html_rules": {
+            "tags": [
+                "html",
+                "head",
+                "meta",
+                "title",
+                "body",
+                "div",
+                "span",
+                "p",
+                "br",
+                "hr",
+                "h1",
+                "h2",
+                "h3",
+                "h4",
+                "h5",
+                "h6",
+                "blockquote",
+                "q",
+                "cite",
+                "pre",
+                "code",
+                "kbd",
+                "samp",
+                "var",
+                "em",
+                "strong",
+                "b",
+                "i",
+                "small",
+                "sub",
+                "sup",
+                "del",
+                "ins",
+                "abbr",
+                "address",
+                "ul",
+                "ol",
+                "li",
+                "dl",
+                "dt",
+                "dd",
+                "header",
+                "nav",
+                "main",
+                "section",
+                "article",
+                "aside",
+                "footer",
+                "figure",
+                "figcaption",
+                "details",
+                "summary",
+                "mark",
+                "time",
+                "a",
+                "img",
+                "audio",
+                "video",
+                "source",
+                "track",
+                "picture",
+                "iframe",
+                "table",
+                "caption",
+                "colgroup",
+                "col",
+                "thead",
+                "tbody",
+                "tfoot",
+                "tr",
+                "th",
+                "td",
+                "form",
+                "label",
+                "input",
+                "textarea",
+                "select",
+                "optgroup",
+                "option",
+                "button",
+                "fieldset",
+                "legend",
+                "datalist",
+                "output",
+                "progress",
+                "meter",
+            ],
+            "attributes": [
+                "lang",
+                "charset",
+                "name",
+                "content",
+                "id",
+                "class",
+                "title",
+                "hidden",
+                "tabindex",
+                "role",
+                "aria-label",
+                "aria-labelledby",
+                "aria-describedby",
+                "aria-required",
+                "aria-live",
+                "datetime",
+                "open",
+                "cite",
+                "href",
+                "src",
+                "srcset",
+                "sizes",
+                "alt",
+                "target",
+                "rel",
+                "download",
+                "width",
+                "height",
+                "controls",
+                "autoplay",
+                "loop",
+                "muted",
+                "preload",
+                "poster",
+                "type",
+                "media",
+                "kind",
+                "srclang",
+                "label",
+                "default",
+                "allowfullscreen",
+                "loading",
+                "colspan",
+                "rowspan",
+                "scope",
+                "headers",
+                "span",
+                "action",
+                "method",
+                "enctype",
+                "for",
+                "value",
+                "placeholder",
+                "required",
+                "disabled",
+                "readonly",
+                "checked",
+                "selected",
+                "multiple",
+                "min",
+                "max",
+                "step",
+                "minlength",
+                "maxlength",
+                "pattern",
+                "autocomplete",
+                "autofocus",
+                "rows",
+                "cols",
+                "wrap",
+                "accept",
+                "list",
+                "form",
+            ],
+            "url_kinds": ["relative", "fragment"],
+        },
+        "css_rules": {},
+        "js_rules": {},
+        "external_network": False,
+        "dependency_changes": False,
+        "review_state": "needs_review",
+        "model_call_limit": 12,
+        "tool_call_limit": 30,
+    }
+
+
+def _ch04_policy() -> dict[str, Any]:
+    base = _load_ch03_candidate()
+    html_tags = _dedup_list([*base["html_rules"]["tags"], *_CH04_EXTRA_HTML_TAGS])
+    html_attrs = _dedup_list([*base["html_rules"]["attributes"], *_CH04_EXTRA_HTML_ATTRS])
+    properties = copy.deepcopy(base["css_rules"]["properties"])
+    properties.update(copy.deepcopy(_CH04_CSS_PROPERTIES))
+
+    return {
+        "schema_version": 1,
+        "id": "ch04.policy",
+        "chapter_id": "ch04",
+        "role_id": "layout",
+        "knowledge_ids": list(_CH04_KNOWLEDGE),
+        "output_types": ["design_spec", "patch_proposal", "diagnostic_report", "test_report"],
+        "tool_ids": [
+            "read_project",
+            "retrieve_course",
+            "propose_patch",
+            "validate_patch",
+            "capture_preview",
+            "snapshot",
+        ],
+        "write_scopes": ["index.html", "*.html", "*.css"],
+        "html_rules": {
+            "tags": html_tags,
+            "attributes": html_attrs,
+            "url_kinds": ["relative", "fragment"],
+        },
+        "css_rules": {
+            "properties": properties,
+            # 第 4 章严禁 @media（测试窄窗口不等于教响应式）
+            "at_rules": ["import"],
+        },
+        "js_rules": {
+            "node_types": [],
+            "globals": [],
+            "member_access": "deny",
+            "allowed_members": [],
+        },
+        "external_network": False,
+        "dependency_changes": False,
+        "review_state": "needs_review",
+        "model_call_limit": 12,
+        "tool_call_limit": 30,
+    }
+
+
+def _ch05_policy(*, include_electives: bool = False) -> dict[str, Any]:
+    base = _ch04_policy()
+    properties = copy.deepcopy(base["css_rules"]["properties"])
+    properties.update(copy.deepcopy(_CH05_MOTION_PROPERTIES))
+    at_rules = ["import", "keyframes"]
+    if include_electives:
+        properties.update(copy.deepcopy(_CH05_ELECTIVE_PROPERTIES))
+        at_rules.append("starting-style")
+
+    return {
+        "schema_version": 1,
+        "id": "ch05.policy",
+        "chapter_id": "ch05",
+        "role_id": "motion",
+        "knowledge_ids": list(_CH05_KNOWLEDGE),
+        "output_types": ["design_spec", "patch_proposal", "diagnostic_report", "test_report"],
+        "tool_ids": [
+            "read_project",
+            "retrieve_course",
+            "propose_patch",
+            "validate_patch",
+            "capture_preview",
+            "snapshot",
+        ],
+        "write_scopes": ["index.html", "*.html", "*.css"],
+        "html_rules": copy.deepcopy(base["html_rules"]),
+        "css_rules": {
+            "properties": properties,
+            # 第 5 章严禁 @media；减少动态效果由只读受保护模板 reduced-motion.css 提供
+            "at_rules": at_rules,
+        },
+        "js_rules": {
+            "node_types": [],
+            "globals": [],
+            "member_access": "deny",
+            "allowed_members": [],
+        },
+        "external_network": False,
+        "dependency_changes": False,
+        "review_state": "needs_review",
+        "model_call_limit": 12,
+        "tool_call_limit": 30,
+    }
+
+
+def p4_policy_for(chapter_id: str, *, include_electives: bool = False) -> dict[str, Any]:
+    """构造第 1–5 章可经 ``compile_policy()`` 编译的完整候选策略。"""
+    if chapter_id == "ch01":
+        return _ch01_policy()
+    if chapter_id == "ch02":
+        return _ch02_policy()
+    if chapter_id == "ch03":
+        return _load_ch03_candidate()
+    if chapter_id == "ch04":
+        return _ch04_policy()
+    if chapter_id == "ch05":
+        return _ch05_policy(include_electives=include_electives)
+    raise ValueError(f"P4 仅支持 ch01–ch05，收到: {chapter_id!r}")
+
+
+def compile_p4_policy(
+    chapter_id: str,
+    *,
+    include_electives: bool = False,
+    course_version: str = "0.4.0-p4",
+    protected_files: tuple[str, ...] | list[str] | None = None,
+) -> CompiledPolicy:
+    """便捷编译第 1–5 章策略；ch05 默认保护 ``reduced-motion.css``。"""
+    raw = p4_policy_for(chapter_id, include_electives=include_electives)
+    if protected_files is None:
+        protected = (REDUCED_MOTION_FILE,) if chapter_id == "ch05" else ()
+    else:
+        protected = tuple(protected_files)
+    return compile_policy(raw, course_version=course_version, protected_files=protected)
+
+
+def _walk_at_rules(rules, out: list[dict[str, Any]]) -> None:
+    for rule in rules:
+        if rule.type != "at-rule":
+            continue
+        name = (rule.at_keyword or "").strip().lower().lstrip("@")
+        prelude = tinycss2.serialize(rule.prelude).strip()
+        out.append(
+            {
+                "name": name,
+                "prelude": prelude,
+                "line": int(getattr(rule, "source_line", 1) or 1),
+                "column": int(getattr(rule, "source_column", 1) or 1),
+            }
+        )
+        if rule.content is not None:
+            _walk_at_rules(
+                tinycss2.parse_rule_list(rule.content, skip_comments=True, skip_whitespace=True),
+                out,
+            )
+
+
+def check_no_media_queries(css_source: str, path: str = "style.css") -> dict[str, Any]:
+    """用 tinycss2 检查 CSS 是否包含第 4/5 章禁止的 ``@media`` 规则。"""
+    rules = tinycss2.parse_stylesheet(css_source, skip_comments=True, skip_whitespace=True)
+    at_rules: list[dict[str, Any]] = []
+    _walk_at_rules(rules, at_rules)
+    media_issues = [
+        {
+            "code": "CH04_CH05_MEDIA_QUERY_DENIED",
+            "path": path,
+            "line": item["line"],
+            "column": item["column"],
+            "message": f"当前章节禁止生成 @media 规则（第 9 章才开放响应式媒体查询）：@media {item['prelude']}",
+        }
+        for item in at_rules
+        if item["name"] == "media"
+    ]
+    return {
+        "ok": not media_issues,
+        "has_media_query": bool(media_issues),
+        "issues": media_issues,
+    }
+
+
+def _first_px_number(tokens) -> float | None:
+    for token in tokens:
+        if token.type == "dimension" and token.lower_unit == "px":
+            return float(token.value)
+    return None
+
+
+def check_ch04_layout_risks(
+    css_source: str,
+    *,
+    path: str = "style.css",
+    viewport_width: int = 375,
+) -> dict[str, Any]:
+    """第 4 章窄窗口/溢出/浮动塌陷与 @media 静态检查辅助。"""
+    media_check = check_no_media_queries(css_source, path=path)
+    rules = tinycss2.parse_stylesheet(css_source, skip_comments=True, skip_whitespace=True)
+    overflow_risks: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
+
+    has_float = False
+    has_clear_or_flow_root = False
+
+    for rule in rules:
+        if rule.type != "qualified-rule":
+            continue
+        selector = tinycss2.serialize(rule.prelude).strip()
+        decls = tinycss2.parse_declaration_list(rule.content, skip_comments=True, skip_whitespace=True)
+        decl_map: dict[str, tuple[Any, int]] = {}
+        for decl in decls:
+            if decl.type != "declaration":
+                continue
+            name = (decl.lower_name or "").strip().lower()
+            decl_map[name] = (decl.value, int(getattr(decl, "source_line", 1) or 1))
+
+        if "float" in decl_map:
+            float_val = tinycss2.serialize(decl_map["float"][0]).strip().lower()
+            if float_val != "none":
+                has_float = True
+        if "clear" in decl_map:
+            clear_val = tinycss2.serialize(decl_map["clear"][0]).strip().lower()
+            if clear_val != "none":
+                has_clear_or_flow_root = True
+        if "display" in decl_map and "flow-root" in tinycss2.serialize(decl_map["display"][0]).lower():
+            has_clear_or_flow_root = True
+        if "overflow" in decl_map and tinycss2.serialize(decl_map["overflow"][0]).strip().lower() in {"hidden", "auto"}:
+            has_clear_or_flow_root = True
+
+        if "width" in decl_map:
+            px_val = _first_px_number(decl_map["width"][0])
+            if px_val is not None and px_val > viewport_width and "max-width" not in decl_map:
+                overflow_risks.append(
+                    {
+                        "code": "NARROW_VIEWPORT_OVERFLOW_RISK",
+                        "path": path,
+                        "line": decl_map["width"][1],
+                        "selector": selector,
+                        "message": f"固定宽度 {px_val:g}px 大于窄窗口 {viewport_width}px 且未设置 max-width，可能造成横向溢出",
+                    }
+                )
+
+    if has_float and not has_clear_or_flow_root:
+        warnings.append(
+            {
+                "code": "FLOAT_CLEAR_CHECK",
+                "path": path,
+                "line": 1,
+                "message": "检测到 float 规则但未检测到 clear / flow-root / overflow 清除浮动设置，请确认父容器高度未塌陷",
+            }
+        )
+
+    return {
+        "ok": media_check["ok"],
+        "has_media_query": media_check["has_media_query"],
+        "issues": media_check["issues"],
+        "overflow_risks": overflow_risks,
+        "warnings": warnings,
+        "viewport_width": viewport_width,
+    }
+
+
+def check_ch05_reduced_motion(
+    html_source: str = "",
+    css_source: str = "",
+    *,
+    protected_template_name: str = REDUCED_MOTION_FILE,
+    project_files: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """第 5 章静态检查：AI CSS 不含 @media，且存在完整只读受保护减少动态模板。"""
+    media_check = check_no_media_queries(css_source, path="style.css")
+    issues = list(media_check["issues"])
+
+    template_linked = False
+    if html_source.strip():
+        tree = html5lib.HTMLParser(namespaceHTMLElements=False).parse(html_source)
+        for node in tree.iter():
+            if not isinstance(node.tag, str) or node.tag.lower() != "link":
+                continue
+            rel = (node.attrib.get("rel") or "").strip().lower().split()
+            href = (node.attrib.get("href") or "").strip()
+            if "stylesheet" in rel and href.casefold() == protected_template_name.casefold():
+                template_linked = True
+                break
+
+    template_present = False
+    has_prefers_reduced_motion = False
+    template_intact = False
+    if project_files is not None and protected_template_name in project_files:
+        template_present = True
+        tpl_text = project_files[protected_template_name]
+        tpl_rules = tinycss2.parse_stylesheet(tpl_text, skip_comments=True, skip_whitespace=True)
+        at_rules: list[dict[str, Any]] = []
+        _walk_at_rules(tpl_rules, at_rules)
+        has_prefers_reduced_motion = any(
+            item["name"] == "media" and "prefers-reduced-motion" in item["prelude"].lower()
+            for item in at_rules
+        )
+        template_intact = tpl_text == REDUCED_MOTION_TEMPLATE
+        if not has_prefers_reduced_motion or not template_intact:
+            issues.append(
+                {
+                    "code": "PROTECTED_TEMPLATE_MODIFIED",
+                    "path": protected_template_name,
+                    "line": 1,
+                    "column": 1,
+                    "message": f"受保护模板 {protected_template_name} 内容与教材只读模板不一致或缺少 prefers-reduced-motion",
+                }
+            )
+    elif project_files is not None:
+        issues.append(
+            {
+                "code": "PROTECTED_TEMPLATE_MISSING",
+                "path": protected_template_name,
+                "line": 1,
+                "column": 1,
+                "message": f"缺少第 5 章受保护减少动态模板 {protected_template_name}",
+            }
+        )
+
+    return {
+        "ok": not issues,
+        "has_media_query": media_check["has_media_query"],
+        "template_present": template_present,
+        "template_linked": template_linked,
+        "has_prefers_reduced_motion": has_prefers_reduced_motion,
+        "template_intact": template_intact,
+        "issues": issues,
+    }
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def build_p4_course_package(destination: Path | str, *, include_electives: bool = False) -> Path:
+    """基于 ``courses/frontend/package`` 组装含 P01–P08 试行策略与受保护模板的独立课程包。"""
+    source_pkg = (_repo_root() / "courses" / "frontend" / "package").resolve()
+    dest = Path(destination).resolve()
+    if overlaps(dest, source_pkg):
+        raise Fault("COURSE_PATH_DENIED", "目标课程包目录不能与源课程包 courses/frontend/package 重叠")
+    if dest.exists() and any(dest.iterdir()):
+        raise Fault("ALREADY_EXISTS", f"目标课程包目录已存在且非空: {dest}")
+
+    shutil.copytree(source_pkg, dest, dirs_exist_ok=True)
+
+    # 1. 写入第 1–5 章 P4 试行策略（第 3 章复用 candidate，id 保持 ch03.policy 以匹配 P04/P05）
+    for chapter_id in ("ch01", "ch02", "ch03", "ch04", "ch05"):
+        policy_data = p4_policy_for(chapter_id, include_electives=include_electives)
+        if chapter_id == "ch03":
+            policy_data["id"] = "ch03.policy"
+        _write_json(dest / "policies" / f"{chapter_id}.json", policy_data)
+
+    # 2. P01–P07 放开自身项目文件的写入保护；P08 引入只读受保护模板 reduced-motion.css
+    for idx in range(1, 8):
+        assignment_path = dest / "assignments" / f"P{idx:02d}" / "assignment.json"
+        assignment = json.loads(assignment_path.read_text(encoding="utf-8"))
+        assignment["protected_files"] = []
+        _write_json(assignment_path, assignment)
+
+    p08_dir = dest / "assignments" / "P08"
+    p08_starter = p08_dir / "starter"
+    (p08_starter / REDUCED_MOTION_FILE).write_text(REDUCED_MOTION_TEMPLATE, encoding="utf-8")
+    p08_index = p08_starter / "index.html"
+    p08_html = p08_index.read_text(encoding="utf-8")
+    if REDUCED_MOTION_FILE not in p08_html:
+        p08_html = p08_html.replace(
+            "</head>",
+            '  <link rel="stylesheet" href="style.css">\n  <link rel="stylesheet" href="reduced-motion.css">\n</head>',
+        )
+        p08_index.write_text(p08_html, encoding="utf-8")
+
+    p08_assignment_path = p08_dir / "assignment.json"
+    p08_assignment = json.loads(p08_assignment_path.read_text(encoding="utf-8"))
+    p08_assignment["starter_files"][REDUCED_MOTION_FILE] = f"assignments/P08/starter/{REDUCED_MOTION_FILE}"
+    p08_assignment["protected_files"] = [REDUCED_MOTION_FILE]
+    _write_json(p08_assignment_path, p08_assignment)
+
+    # 3. 更新 manifest.json 与全量 file_hashes
+    manifest_path = dest / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["course_version"] = "0.4.0-p4-electives" if include_electives else "0.4.0-p4"
+    manifest["title"] = "Web前端教材课程包（P4 第1-5章试行策略）"
+
+    hashes: dict[str, str] = {}
+    for file_path in sorted(p for p in dest.rglob("*") if p.is_file()):
+        rel = file_path.relative_to(dest).as_posix()
+        if rel == "manifest.json":
+            continue
+        hashes[rel] = _sha256_bytes(file_path.read_bytes())
+    manifest["file_hashes"] = hashes
+    _write_json(manifest_path, manifest)
+
+    return dest
+
+
+__all__ = [
+    "REDUCED_MOTION_FILE",
+    "REDUCED_MOTION_TEMPLATE",
+    "build_p4_course_package",
+    "check_ch04_layout_risks",
+    "check_ch05_reduced_motion",
+    "check_no_media_queries",
+    "compile_p4_policy",
+    "p4_policy_for",
+]

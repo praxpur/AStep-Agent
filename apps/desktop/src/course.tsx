@@ -48,8 +48,22 @@ export default function CourseView(){
  const [sources,setSources]=useState<Record<string,SourceState>>({});
  const [query,setQuery]=useState(''),[queryResult,setQueryResult]=useState<QueryResponse|null>(null),[queryError,setQueryError]=useState(''),[queryBusy,setQueryBusy]=useState(false),[indexBusy,setIndexBusy]=useState(false);
  const [learned,setLearned]=useState<string[]>([]),[mode,setMode]=useState('collaborate'),[progressNotice,setProgressNotice]=useState(''),[progressError,setProgressError]=useState(''),[progressBusy,setProgressBusy]=useState(false);
+ const [importBusy,setImportBusy]=useState(false),[importNotice,setImportNotice]=useState('');
 
  const courseKey=selected?`${selected.course_id}@${selected.course_version}`:'';
+
+ async function importCourse(){
+  setImportBusy(true);setImportNotice('');setListError('');
+  try{
+   const chosen=await invoke<{token:string;display_path:string}|null>('select_path',{kind:'course_package'});
+   if(!chosen)return;
+   const installed=await rpc<{status:string;course_id:string;course_version:string}>('course.import',{location_token:chosen.token});
+   await loadList();
+   setSelected({course_id:installed.course_id,course_version:installed.course_version});
+   setImportNotice(`课程包已导入：${installed.course_id} v${installed.course_version}（策略状态为 not_approved）。`);
+  }catch(error){setListError(message(error));}
+  finally{setImportBusy(false);}
+ }
 
  async function loadList(){
   setListBusy(true);setListError('');
@@ -139,7 +153,8 @@ export default function CourseView(){
 
  const sourceList=detail?.manifest.sources||[];
  return <div className="course-view">
-  <div className="course-bar"><div><h1>课程</h1><p className="muted">已安装课程、章节与知识单元；缺失内容只标注，不补写。</p></div><button disabled={listBusy} onClick={()=>void loadList()}>刷新课程列表</button></div>
+  <div className="course-bar"><div><h1>课程</h1><p className="muted">已安装课程、章节与知识单元；缺失内容只标注，不补写。</p></div><div className="row"><button className="primary" disabled={listBusy||importBusy} onClick={()=>void importCourse()}>导入课程包</button><button disabled={listBusy||importBusy} onClick={()=>void loadList()}>刷新课程列表</button></div></div>
+  {importNotice&&<div className="banner ok">{importNotice}</div>}
   {listError&&<div className="banner warn" role="status">课程列表读取失败：{listError}</div>}
   <div className="course-layout">
    <aside className="course-list" aria-label="已安装课程">

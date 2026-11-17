@@ -1,0 +1,11 @@
+/* derived from ch3/css/poem.css; no .sample scaffold in this file */
+/* also removed: position / top / left removed (chapter 4 box model content) */
+body  {
+    font: bold 25px "黑体";
+    color: #220000;
+    background: url("../images/timg1.jpg") no-repeat;
+    text-align: center;
+}
+div  {
+    background-color: rgba(220, 220, 220, 0.5);
+}

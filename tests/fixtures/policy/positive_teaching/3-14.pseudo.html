@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>伪类与伪元素</title>
+        <style>
+/* derived from ch3/pseudo.html; .sample scaffold removed (textbook contradiction C17) */
+/* also removed: outline / outline-offset removed (only appear in the example, never taught) */
+
+            body {
+                font-family:Arial,"Microsoft YaHei",sans-serif;
+                font-size:16px;
+            }
+            section {
+                margin:20px 0;
+            }
+            section>h2 {
+                font-size:18px;
+            }
+            #case-39 .sample a:link, #case-39 .sample a:visited  {
+                color:#999;
+                text-decoration:none;
+            }
+            #case-39 .sample a:hover  {
+                color:blue;
+                text-decoration:underline;
+            }
+            #case-39 .sample a:active  {
+                font-weight:bold;
+                font-style:italic;
+            }
+            #case-39 .sample a:focus-visible  {
+            }
+            #case-40 .sample p::first-line  {
+                color:red;
+                font-variant:small-caps;
+            }
+            #case-41 .sample p::first-letter  {
+                color:red;
+                font-size:2em;
+            }
+            #case-42 .sample h1::before  {
+                content:url(images/heart.png)
+            }
+            #case-43 .sample h1::after  {
+                content:url(images/heart.png)
+            }
+            #case-44 .sample p:nth-child(2)  {
+                background:#ff0000;
+            }
+            #case-45 .sample p:nth-of-type(2)  {
+                background:#ff0000;
+            }
+            #functions :is(h3,h4)  {
+                color:#254e2d;
+            }
+            #functions :where(p)  {
+                font-style:italic;
+            }
+            #functions article:has(img)  {
+                border:1px solid #254e2d;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>伪类与伪元素</h1>
+        <section id="case-39">
+            <h2>原示例3-39</h2>
+            <div class="sample">
+                <a href="#case-39">公司首页</a>
+                <a href="#case-39">公司简介</a>
+                <a href="#case-39">产品介绍</a>
+                <a href="#case-39">联系我们</a>
+            </div>
+        </section>
+        <section id="case-40">
+            <h2>原示例3-40</h2>
+            <div class="sample">
+                <p>You can use the first-line and first-letter pseudo-elements to style a passage. Resize this area and observe its first line.</p>
+            </div>
+        </section>
+        <section id="case-41">
+            <h2>原示例3-41</h2>
+            <div class="sample">
+                <p>You can use the first-line and first-letter pseudo-elements to style a passage. Resize this area and observe its first line.</p>
+            </div>
+        </section>
+        <section id="case-42">
+            <h2>原示例3-42</h2>
+            <div class="sample">
+                <h1>This is a heading</h1>
+                <p>The ::before pseudo-element inserts content before an element.</p>
+                <h1>This is a heading</h1>
+            </div>
+        </section>
+        <section id="case-43">
+            <h2>原示例3-43</h2>
+            <div class="sample">
+                <h1>This is a heading</h1>
+                <p>The ::after pseudo-element inserts content after an element.</p>
+                <h1>This is a heading</h1>
+            </div>
+        </section>
+        <section id="case-44">
+            <h2>原示例3-44</h2>
+            <div class="sample">
+                <h1>这是标题</h1>
+                <p>第一个段落。</p>
+                <p>第二个段落。</p>
+                <div>
+                    <p>div中的第一个段落。</p>
+                    <p>div中的第二个段落。</p>
+                </div>
+            </div>
+        </section>
+        <section id="case-45">
+            <h2>原示例3-45</h2>
+            <div class="sample">
+                <h1>这是标题</h1>
+                <p>第一个段落。</p>
+                <p>第二个段落。</p>
+                <div>
+                    <p>div中的第一个段落。</p>
+                    <p>div中的第二个段落。</p>
+                </div>
+            </div>
+        </section>
+        <section id="functions">
+            <h2>函数式伪类</h2>
+            <h3>诗人专题</h3>
+            <article>
+                <p>含图片的文章</p>
+                <img src="images/heart.png" alt="">
+            </article>
+        </section>
+    </body>
+</html>

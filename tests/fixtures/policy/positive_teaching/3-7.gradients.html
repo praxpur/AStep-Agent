@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>渐变</title>
+        <style>
+/* derived from ch3/gradients.html; .sample scaffold removed (textbook contradiction C17) */
+
+            body {
+                font-family:Arial,"Microsoft YaHei",sans-serif;
+                font-size:16px;
+            }
+            section {
+                margin:20px 0;
+            }
+            section>h2 {
+                font-size:18px;
+            }
+            #case-17 .sample div  {
+                width:300px;
+                height:100px;
+                background: linear-gradient(to left,         lime 20%, red 30%, red 45%, cyan 55%, cyan 70%, yellow 80% );
+                background: linear-gradient(to left,         lime 20%, red 30% 45%, cyan 55% 70%, yellow 80% );
+            }
+            #case-18 .sample #linear-g  {
+                height: 200px;
+                width:200px;
+                background-color: red;
+                background-image: repeating-linear-gradient(red, yellow 10%, green 20%);
+            }
+            #case-18 .sample #linear-g45  {
+                height: 200px;
+                width:200px;
+                background-color: red;
+                background-image: repeating-linear-gradient(45deg,red,yellow 7%,green 10%);
+            }
+            #case-19 .sample div  {
+                width:350px;
+                height:100px;
+                background:linear-gradient(to right,rgba(255,0,0,0),rgba(255,0,0,1));
+            }
+            #case-20 .sample div  {
+                width:300px;
+                height:300px;
+                background-image:repeating-radial-gradient( green 5%,red 10%, yellow 15%);
+            }
+        </style>
+    </head>
+    <body>
+        <h1>渐变</h1>
+        <section id="case-17">
+            <h2>原示例3-17</h2>
+            <div class="sample">
+                <div>
+                </div>
+            </div>
+        </section>
+        <section id="case-18">
+            <h2>原示例3-18</h2>
+            <div class="sample">
+                <p>默认:</p>
+                <div id="linear-g">
+                </div>
+                <p>45deg:</p>
+                <div id="linear-g45">
+                </div>
+            </div>
+        </section>
+        <section id="case-19">
+            <h2>原示例3-19</h2>
+            <div class="sample">
+                <div>
+                </div>
+            </div>
+        </section>
+        <section id="case-20">
+            <h2>原示例3-20</h2>
+            <div class="sample">
+                <div>
+                </div>
+            </div>
+        </section>
+    </body>
+</html>

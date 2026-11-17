@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "course_id": "frontend.textbook",
-  "course_version": "0.1.0-draft",
+  "course_version": "0.1.1-draft",
   "title": "Web前端教材课程包（第1-10章草稿）",
   "content_kind": "textbook_draft",
   "disclaimer": "基于教材草稿整理，未经作者审阅；第1-2章正文已导入，第3-10章仅有目录大纲；不得据此宣称教材已定稿或课程已审核。",
@@ -141,7 +141,7 @@
       "format": "markdown",
       "path": "sources/gemini-ch01-ch02-draft.md",
       "material_state": "partial",
-      "origin": "AI（Gemini）整理草稿：D:/学习/大二（上）/Web前端/前端学习智能体开发方案/外部草稿/ch01_ch02_curriculum_draft.json",
+      "origin": "AI（Gemini）整理草稿：D:/Codes/Projects/FrontendLearningAgent/docs/planning/前端学习智能体开发方案/外部草稿/ch01_ch02_curriculum_draft.json",
       "license_note": "AI整理草稿，未经教材作者审阅，仅限本机学习使用"
     },
     {
@@ -445,7 +445,7 @@
     "sources/ch01-body.docx": "2fab629b7535a909aaf23602bcba984f5536ffc8dac2ef16abb4ccbf26cb7f05",
     "sources/ch02-body.docx": "c3f9aa55778716ebfd225b904e5653c938f34b87ab5b73cf6290a7be866b1072",
     "sources/toc.docx": "779a8e032c226842167cf1f619872b8a11670a94894303fdfc85c6cbf4455c3d",
-    "sources/gemini-ch01-ch02-draft.md": "2e53b1017d58db807e9f4750397e8b344ffcfd3217b2a16b540ebf69e2664b36",
+    "sources/gemini-ch01-ch02-draft.md": "9c7892c3b7d827098638edcf2dfb42f830917ec1774fb1207a5326599aae2b33",
     "sources/ch02-examples/01-structure.html": "13820d21b422f057ada22be4e5c6a20c8e40a81fb79caa73b854ab8dbdd529ac",
     "sources/ch02-examples/02-syntax.html": "087612a2d9a9f35fda06740a21c24f2fc94e04449b6dc34973465025c27d1b17",
     "sources/ch02-examples/03-description.html": "967d41daba43167f03bca6df6ddc1e99e7b09784e7b022c9cc6d09eb3bc28999",

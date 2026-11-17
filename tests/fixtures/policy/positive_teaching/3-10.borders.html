@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>边框 圆角与阴影</title>
+        <style>
+/* derived from ch3/borders.html; .sample scaffold removed (textbook contradiction C17) */
+/* also removed: vendor prefixed -moz-border-radius removed (prefixes are not taught) */
+
+            body {
+                font-family:Arial,"Microsoft YaHei",sans-serif;
+                font-size:16px;
+            }
+            section {
+                margin:20px 0;
+            }
+            section>h2 {
+                font-size:18px;
+            }
+            #case-23 .sample p#A  {
+                padding: 1em 3em;
+                border: 2px solid red;
+                background: #D098D4;
+            }
+            #case-23 .sample p#B  {
+                width: 400px;
+                height: 100px;
+                background: #C2F670;
+                border-color: maroon aqua;
+                border-style: solid;
+                border-width: 6px;
+            }
+            #case-24 .sample div  {
+                text-align:center;
+                border:2px solid #222;
+                padding:10px 40px;
+                background:#ccc;
+                width:270px;
+                border-radius:5px;
+            }
+            #case-25 .sample div  {
+                width:200px;
+                height:80px;
+                background-color:#999900;
+                margin:10px;
+                box-shadow: -10px -10px 5px #888888;
+            }
+            #case-26 .sample div  {
+                border:15px solid transparent;
+                width:320px;
+                padding:10px 20px;
+            }
+            #case-26 .sample #round  {
+                border-image:url(images/border.png) 30 round;
+            }
+            #case-26 .sample #stretch  {
+                border-image:url(images/border.png) 30 stretch;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>边框 圆角与阴影</h1>
+        <section id="case-23">
+            <h2>原示例3-23</h2>
+            <div class="sample">
+                <h1>雨霖铃</h1>
+                <h3>柳永</h3>
+                <p id="A">寒蝉凄切，对长亭晚，骤雨初歇。 都门帐饮无绪，留恋处，兰舟催发。 执手相看泪眼，竟无语凝噎。 念去去，千里烟波，暮霭沉沉楚天阔。</p>
+                <p id="B">多情自古伤离别，更那堪，冷落清秋节！ 今宵酒醒何处？杨柳岸，晓风残月。 此去经年，应是良辰好景虚设。 便纵有千种风情，更与何人说？</p>
+            </div>
+        </section>
+        <section id="case-24">
+            <h2>原示例3-24</h2>
+            <div class="sample">
+                <div>
+                    border-radius 属性支持圆角边框。
+                </div>
+            </div>
+        </section>
+        <section id="case-25">
+            <h2>原示例3-25</h2>
+            <div class="sample">
+                <div>
+                </div>
+            </div>
+        </section>
+        <section id="case-26">
+            <h2>原示例3-26</h2>
+            <div class="sample">
+                <div id="round">
+                    上中图片铺满上边框，下中图片铺满下边框，
+                    <br>
+                    左中图片铺满左边框，右中图片铺满右边框，
+                    <br>
+                    除了四个角。
+                </div>
+                <br>
+                <div id="stretch">
+                    图片被拉伸填充整个边框，除了四个角。
+                </div>
+                <p>这是我们使用的图片：</p>
+                <img src="images/border.png">
+            </div>
+        </section>
+    </body>
+</html>

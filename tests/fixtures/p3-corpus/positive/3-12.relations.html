@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>层次与复合选择器</title>
+        <style>
+            body {
+                font-family:Arial,"Microsoft YaHei",sans-serif;
+                font-size:16px;
+            }
+            section {
+                margin:20px 0;
+            }
+            section>h2 {
+                font-size:18px;
+            }
+            .sample {
+                min-height:32px;
+                display:flow-root;
+            }
+            #case-30 .sample strong  {
+                color: red;
+            }
+            #case-30 .sample h2  {
+                color: red;
+            }
+            #case-30 .sample h2 strong  {
+                color: blue;
+            }
+            #case-30 .sample ul em  {
+                color:red;
+            }
+            #case-31 .sample h1>strong  {
+                color:red;
+            }
+            #case-32 .sample h1 + p  {
+                font-weight:bold;
+            }
+            #case-33 .sample div  {
+                border-style:solid;
+                border-width:8px;
+                border-color:blue;
+                margin:20px;
+            }
+            #case-33 .sample div.al  {
+                border-color:green;
+                background:#ccc;
+            }
+            #case-33 .sample .al  {
+                border-style:dashed;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>层次与复合选择器</h1>
+        <section id="case-30">
+            <h2>原示例3-30</h2>
+            <div class="sample">
+                <p>The strongly emphasized word in this paragraph is <strong>red</strong>.</p>
+                <h2>This subhead is also red.</h2>
+                <h2>The strongly emphasized word in this subhead is <strong>blue</strong>.</h2>
+                <ul>
+                    <li>
+                        List item 1
+                        <ol>
+                            <li>List item 1-1 <em>1-1</em></li>
+                            <li>List item 1-2 <em>1-2-2<em>red?</em></em></li>
+                        </ol>
+                    </li>
+                </ul>
+            </div>
+        </section>
+        <section id="case-31">
+            <h2>原示例3-31</h2>
+            <div class="sample">
+                <h1>This is <strong>very</strong> <strong>very</strong> important.</h1>
+                <h1>This is <em> really <strong> very </strong> </em> important.</h1>
+            </div>
+        </section>
+        <section id="case-32">
+            <h2>原示例3-32</h2>
+            <div class="sample">
+                <h1>This is a heading.</h1>
+                <p>This is paragraph.</p>
+                <p>This is paragraph.</p>
+                <p>This is paragraph.</p>
+                <p>This is paragraph.</p>
+                <p>This is paragraph.</p>
+            </div>
+        </section>
+        <section id="case-33">
+            <h2>原示例3-33</h2>
+            <div class="sample">
+                <div>
+                    普通效果
+                </div>
+                <div class="al">
+                    交集选择器效果
+                </div>
+                <p class="al">类选择器效果</p>
+            </div>
+        </section>
+    </body>
+</html>

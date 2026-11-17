@@ -1,0 +1,4 @@
+/* derived from ch3/css/poem-list.css; no .sample scaffold in this file */
+ul li  {
+    list-style-type: none;
+}

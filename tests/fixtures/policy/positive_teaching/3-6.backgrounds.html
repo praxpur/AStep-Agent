@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>背景属性</title>
+        <style>
+/* derived from ch3/backgrounds.html; .sample scaffold removed (textbook contradiction C17) */
+
+            body {
+                font-family:Arial,"Microsoft YaHei",sans-serif;
+                font-size:16px;
+            }
+            section {
+                margin:20px 0;
+            }
+            section>h2 {
+                font-size:18px;
+            }
+            #case-10 .sample  {
+                background-color: yellow
+            }
+            #case-10 .sample h1  {
+                background-color: #00ff00
+            }
+            #case-10 .sample h2  {
+                background-color: transparent
+            }
+            #case-10 .sample p  {
+                background-color: rgb(250,0,255)
+            }
+            #case-10 .sample p.no2  {
+                background-color: gray;
+                padding: 20px;
+            }
+            #case-11 .sample  {
+                background-image: url(images/back1.png);
+            }
+            #case-11 .sample h4, #case-11 .sample pre  {
+                text-align:center;
+            }
+            #case-11 .sample pre  {
+                background-image: url(images/back2.png);
+                padding: 2em;
+                border: 4px dashed;
+            }
+            #case-12 .sample  {
+                background-image: url(images/back1.gif);
+                background-repeat: repeat-y;
+                padding: 4em;
+            }
+            #case-12 .sample blockquote  {
+                background-image: url(images/back2.gif);
+                padding: 2em;
+                line-height:2;
+                border: 4px dashed;
+            }
+            #case-13 .sample  {
+                background-image: url(images/wintersweet.jpg);
+                background-position:left top;
+                background-repeat: no-repeat;
+                padding: 4em;
+            }
+            #case-13 .sample h1  {
+                text-align:center;
+                letter-spacing:20px;
+            }
+            #case-13 .sample p#author  {
+                text-align:right;
+            }
+            #case-13 .sample p#poem1  {
+                line-height:2em;
+                text-align:center;
+            }
+            #case-13 .sample p#poem2  {
+                line-height:2;
+                text-align:center;
+            }
+            #case-13 .sample p#note  {
+                text-indent:2em;
+            }
+            #case-13 .sample #p11  {
+                word-spacing: 6px;
+            }
+            #case-13 .sample #p12  {
+                letter-spacing: -3px;
+            }
+            #case-14 .sample  {
+                background-image: url(images/back3.jpg);
+                padding: 4em;
+                background-attachment: fixed;
+            }
+            #case-15 .sample h1, #case-15 .sample h2  {
+                background: rgba(255,0,0,0.3) url(images/back5.gif) repeat-x;
+                padding-top:40px;
+            }
+            #case-15 .sample h2  {
+                background: yellow;
+            }
+            #case-size .sample div  {
+                width:300px;
+                height:300px;
+                border:1px solid lightblue;
+                background-image:url(images/back2.gif);
+                background-repeat:no-repeat;
+                background-size:80px 60px;
+            }
+            #case-16 .sample #MyDIV  {
+                padding:25px;
+                border:10px dotted #000000;
+                background-image:url('/i/eg_smile.gif');
+                background-origin:content-box;
+                background-repeat:no-repeat;
+            }
+            #case-clip .sample div  {
+                width:200px;
+                height:150px;
+                padding:25px;
+                border:10px dotted #000000;
+                background-color:yellow;
+                background-clip:content-box;
+            }
+            #case-clip .sample pre  {
+                font-weight:bold;
+            }
+            #case-origin .sample div  {
+                width:200px;
+                height:160px;
+                padding:25px;
+                border:10px dotted #000000;
+                background-image:url('images/hdbj.jpg');
+                background-origin:border-box;
+                background-repeat:no-repeat;
+            }
+            #case-origin .sample pre  {
+                font-weight:bold;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>背景属性</h1>
+        <section id="case-10">
+            <h2>原示例3-10</h2>
+            <div class="sample">
+                <h1>这是标题 1</h1>
+                <h2>这是标题 2</h2>
+                <p>这是段落</p>
+                <p class="no2">这个段落设置了内边距。</p>
+            </div>
+        </section>
+        <section id="case-11">
+            <h2>原示例3-11</h2>
+            <div class="sample">
+                <p>唐朝是诗歌的盛世；是歌舞升平的、霓裳羽衣的唐朝；是歌颂大一统、具有空前繁华的唐朝。 唐朝的诗书，精魂万卷，卷卷永恒；唐朝的诗句，字字珠玑，笔笔生花。无论是沙场壮士征夫一去不还的悲壮，还是深闺佳人思妇春花秋月的感慨，唐诗之美，或痛彻心扉，或曾经沧海，或振奋人心，或凄凉沧桑，都是绝伦美奂，久而弥笃。 </p>
+                <h4>琵琶行</h4>
+                <pre>
+浔阳江头夜送客，枫叶荻花秋瑟瑟。
+主人下马客在船，举酒欲饮无管弦。
+醉不成欢惨将别，别时茫茫江浸月。
+忽闻水上琵琶声，主人忘归客不发。
+寻声暗问弹者谁，琵琶声停欲语迟。
+移船相近邀相见，添酒回灯重开宴。 
+</pre>
+            </div>
+        </section>
+        <section id="case-12">
+            <h2>原示例3-12</h2>
+            <div class="sample">
+                <p>body的背景图片在垂直方向重复显示，而中间虚框内blockquote部分的图片为默认值，会在水平、垂直双方向重复。 </p>
+                <blockquote>body的背景图片在垂直方向重复显示，而中间虚框内blockquote部分的图片为默认值，会在水平、垂直双方向重复。 背景图像的位置是根据 background-position 属性设置的。如果未规定 background-position 属性，图像会被放置在元素的左上角。 </blockquote>
+            </div>
+        </section>
+        <section id="case-13">
+            <h2>原示例3-13</h2>
+            <div class="sample">
+                <h1>杂诗</h1>
+                <p id="author">[唐]王维</p>
+                <p id="poem1">君自故乡来，应知故乡事。</p>
+                <p id="poem2">来日绮窗前，寒梅著花未？</p>
+                <p id="note">本诗用梅花作为繁多家事的借代，不但更加生活化，而且也诗化了 最普通的家务事，同时又体现了诗人独钟梅花那种清高超脱的品性。全诗质朴平淡 而诗味浓郁。</p>
+            </div>
+        </section>
+        <section id="case-14">
+            <h2>原示例3-14</h2>
+            <div class="sample">
+                <p>If we cut vertically through the middle of the head, we shall find it made up of successive layers of leaves, which grow smaller and smaller, almost ad infinitum. Now, if we take a fruit bud from an apple-tree and make a similar section of it, we shall find the same structure. If we observe the development of the two, as spring advances, we shall find another similarity (the looser the head the closer will be the resemblance),—the outer leaves of each will unwrap and unfold, and a flower stem will push out from each. Any manure but hog manure for cabbage,—barn manure, rotten kelp, night-soil, guano, fertilizers, wood ashes, fish, salt, glue waste, hen manure, slaughter-house manure. I have used all of these, and found them all good when rightly applied. My own practice is to use all my rich compost broadcast, and depend on guano, fertilizers, or hen manure in the hill. Let all guano, if at all lumpy, like the Peruvian, be sifted, and let all the hard lumps be reduced by pounding, until the largest pieces shall not be larger than half a pea, before it is brought upon the ground. My land being ready, the compost worked under and the rows marked out, I select three trusty hands who can be relied upon to follow faithfully my directions in applying so dangerous manure as guano is in careless or ignorant hands; one takes a bucket of it, and, if for large cabbage, drops as much as he can readily close in his shut hand, where each hill is to be; if for small sorts, then about half that quantity, spreading it over a circle about a foot in diameter; the second man follows with a pronged hoe, or better yet, a six-tined fork, with which he works the guano well into the soil, first turning it three or four inches under the surface, and then stirring the soil very thoroughly with the hoe or fork. Unless the guano (and this is also true of most fertilizers) is faithfully mixed up with the soil, the seed will not vegetate. Give the second man about an hour the start, and then let the third man follow with the seed. -------------------------------------------------------------------------------- Care of the Young Plants In four or five days, if the weather is propitious, the young plants will begin to break ground, presenting at the surface two leaves, which together make nearly a square, like the first leaves of turnips or radishes. As soon as the third leaf is developed, go over the piece, and boldly thin out the plants. Wherever they are very thick, pull a mass of them with the fingers and thumb, being careful to fill up the hole made with fine earth. After the fourth leaf is developed, go over the piece again and thin still more; you need specially to guard against a slender, weak growth, which will happen when the plants are too crowded. In thinning, leave the short-stumped plants, and leave them as far apart in the hill as possible, that they may not shade each other, or so interfere in growing as to make long stumps. If there is any market for young plants, thousands can be sold from an acre when the seed are planted in the hill; but in doing this bear in mind that your principal object is to raise cabbages, and to succeed in this the young plants must on no account be allowed to stand so long together in the hills as to crowd each other, making a tall, weak, slender growth,—getting "long-legged," as the farmers call it. -------------------------------------------------------------------------------- Cooking Cabbage, Sour-Krout, Etc. Cabbage when boiled with salt pork, as it is mostly used, is the food for strong and healthy digestive powers; but when eaten in its raw state, served with vinegar and pepper, it is considered one of the most easily digested articles of diet. In the process of cooking, even with the greatest care, a large portion of the sweetness is lost. To Pickle, select hard heads, quarter them, soak in salt and water four or five days, then drain and treat as for other pickles, with vinegar spiced to suit. For Cold Slaw, select hard heads, halve and then slice up these halves exceedingly fine. Lay these in a deep dish, and pour over vinegar that has been raised to the boiling point in which has been mixed a little pepper and salt. Sour-Krout. Take large, hard-headed drumheads, halve, and cut very fine; then pack in a clean, tight barrel, beginning with a sprinkling of salt, and following with a layer of cabbage, and thus alternating until the barrel is filled. Now compact the mass as much as possible by pounding, after which put on a well-fitting cover resting on the cabbage, and lay heavy weights or a stone on this. When fermented it is ready for use. To prepare for the table fry in butter or fat. The outer green leaves of cabbages are sometimes used to line a brass or copper kettle in which pickles are made in the belief that the vinegar extracts the coloring substance (chlorophyl) in the leaves, and the cucumbers absorbing this acquire a rich green color. Be not deceived by this transparent cheat, O simple housewife! the coloring matter comes almost wholly from the copper or brass behind those leaves; and, instead of an innocent vegetable pigment, your green cucumbers are dyed with the poisonous carbonate of copper. </p>
+            </div>
+        </section>
+        <section id="case-15">
+            <h2>原示例3-15</h2>
+            <div class="sample">
+                <h1>我是H1</h1>
+                <h2>我是第一个H2</h2>
+                <h2>我是第二个H2</h2>
+            </div>
+        </section>
+        <section id="case-size">
+            <h2>背景大小</h2>
+            <div class="sample">
+                <div>
+                </div>
+            </div>
+        </section>
+        <section id="case-16">
+            <h2>原示例3-16</h2>
+            <div class="sample">
+                <div id="case-16-myDIV">
+                    <pre>
+         相思
+     王维 〔唐代〕
+
+红豆生南国，春来发几枝。
+愿君多采撷，此物最相思。</pre>
+                </div>
+            </div>
+        </section>
+        <section id="case-clip">
+            <h2>背景绘制区域</h2>
+            <div class="sample">
+                <div id="case-clip-myDIV">
+                    <pre>
+        相思
+     王维 〔唐代〕
+
+红豆生南国，春来发几枝。
+愿君多采撷，此物最相思。</pre>
+                </div>
+                <p>背景被裁剪到内容框content-box</p>
+            </div>
+        </section>
+        <section id="case-origin">
+            <h2>背景定位区域</h2>
+            <div class="sample">
+                <div id="case-origin-myDIV">
+                    <pre>
+        相思
+     王维 〔唐代〕
+
+红豆生南国，春来发几枝。
+愿君多采撷，此物最相思。</pre>
+                </div>
+                <p>背景图像相对于边框盒定位border-box</p>
+            </div>
+        </section>
+    </body>
+</html>

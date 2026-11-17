@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>层叠与优先级</title>
+        <style>
+/* derived from ch3/cascade.html; .sample scaffold removed (textbook contradiction C17) */
+
+            body {
+                font-family:Arial,"Microsoft YaHei",sans-serif;
+                font-size:16px;
+            }
+            section {
+                margin:20px 0;
+            }
+            section>h2 {
+                font-size:18px;
+            }
+            #case-46 .sample h3  {
+                font-size:12px;
+            }
+            #case-47 .sample #navigator  {
+                font-size:12px;
+            }
+            #case-47 .sample .current  {
+                font-size:20px;
+            }
+            #case-48 .sample .class1  {
+                font-size:12px;
+            }
+            #case-48 .sample .class2  {
+                font-size:20px;
+            }
+            #case-49 .sample p  {
+                font-size:12px !important;
+            }
+            #case-49 .sample p  {
+                font-size:20px;
+            }
+            #case-50 .sample h1  {
+                font-size : 12px;
+            }
+            body #case-50 .sample h1  {
+                font-size : 20px;
+            }
+            #case-51 .sample #d1 #d2  {
+                color:blue;
+            }
+            #case-51 .sample #d1 p.c2  {
+                color:black;
+            }
+            #case-51 .sample div.c1 p.c2  {
+                color:red;
+            }
+            #case-51 .sample #d1  {
+                color:green !important;
+            }
+        </style>
+        <link rel="stylesheet" href="css/cascade-external.css">
+    </head>
+    <body>
+        <h1>层叠与优先级</h1>
+        <section id="case-46">
+            <h2>原示例3-46</h2>
+            <div class="sample">
+                <h3>优先级测试！</h3>
+            </div>
+        </section>
+        <section id="case-47">
+            <h2>原示例3-47</h2>
+            <div class="sample">
+                <div id="navigator" class="current">
+                    优先级测试！
+                </div>
+            </div>
+        </section>
+        <section id="case-48">
+            <h2>原示例3-48</h2>
+            <div class="sample">
+                <div class="class2 class1">
+                    优先级测试！
+                </div>
+            </div>
+        </section>
+        <section id="case-49">
+            <h2>原示例3-49</h2>
+            <div class="sample">
+                <p>这里的文本尺寸是12px。</p>
+            </div>
+        </section>
+        <section id="case-50">
+            <h2>原示例3-50</h2>
+            <div class="sample">
+                <h1>层叠示例</h1>
+            </div>
+        </section>
+        <section id="case-51">
+            <h2>原示例3-51</h2>
+            <div class="sample">
+                <div id="d1" class="c1">
+                    <p id="d2" class="c2">颜色</p>
+                </div>
+            </div>
+        </section>
+    </body>
+</html>

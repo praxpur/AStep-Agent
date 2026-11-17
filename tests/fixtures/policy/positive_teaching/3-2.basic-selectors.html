@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>基础选择器综合示例</title>
+        <style>
+/* derived from ch3/basic-selectors.html; no .sample scaffold in this file */
+
+            *  {
+                text-align: center;
+            }
+            h1, p  {
+                font-family: "Microsoft YaHei";
+            }
+            h1  {
+                font-size: 25px;
+            }
+            p  {
+                font-style: italic;
+            }
+            #author  {
+                font-size: 20px;
+            }
+            .special  {
+                font-weight: bold;
+            }
+            p.special  {
+                color: orange;
+            }
+            .small  {
+                font-size: small;
+            }
+            .lighter  {
+                font-weight: lighter;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>钱塘湖春行</h1>
+        <hr>
+        <p id="author">唐 白居易</p>
+        <p> 孤山寺北贾亭西，水面初平云脚低。<br> 几处早莺争暖树，谁家新燕啄春泥。<br> 乱花渐欲迷人眼，浅草才能<span class="special">没</span>马蹄。<br> 最爱湖东行不足，绿杨<span class="special">阴</span>里白沙堤。 </p>
+        <p class="special small lighter">【说明】此诗为作者任杭州刺史时作， 描写西湖春景。</p>
+    </body>
+</html>

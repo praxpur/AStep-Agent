@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>颜色与透明度</title>
+        <style>
+            body {
+                font-family:Arial,"Microsoft YaHei",sans-serif;
+                font-size:16px;
+            }
+            section {
+                margin:20px 0;
+            }
+            section>h2 {
+                font-size:18px;
+            }
+            .sample {
+                min-height:32px;
+                display:flow-root;
+            }
+            #case-9 .sample .background  {
+                background-color:#808080;
+            }
+            #case-9 .sample .percent-color  {
+                background-color:rgb(50%,50%,50%);
+            }
+            #case-9 .sample .transparent  {
+                background:rgba(255, 0, 0, 0.3);
+            }
+            #case-9 .sample .opacity  {
+                background:rgb(255, 0, 0);
+            }
+        </style>
+    </head>
+    <body>
+        <h1>颜色与透明度</h1>
+        <section id="case-9">
+            <h2>原示例3-9</h2>
+            <div class="sample">
+                <ul>
+                    <li class="background">灰色的背景</li>
+                    <li class="percent-color">能看到此行灰色背景说明你的浏览器支持RGB记法使用百分数值</li>
+                    <li class="transparent">此行的背景色为30%不透明度（70%透明度）的红色</li>
+                    <li class="opacity">此行的背景色为不透明的红色</li>
+                </ul>
+            </div>
+        </section>
+    </body>
+</html>

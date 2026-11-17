@@ -1,0 +1,11 @@
+/* 越界：浮动与动画/过渡 */
+.cover {
+    float: left;
+    width: 200px;
+    transition: all 0.3s ease;
+}
+
+.cover:hover {
+    transform: translateX(10px);
+    animation: pulse 1s infinite;
+}

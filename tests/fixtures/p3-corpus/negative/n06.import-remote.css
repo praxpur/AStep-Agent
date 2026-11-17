@@ -1,0 +1,7 @@
+/* 越界：@import 指向外部地址 */
+@import url("https://cdn.example.com/reset.css");
+
+p {
+    color: #333;
+    line-height: 1.8;
+}

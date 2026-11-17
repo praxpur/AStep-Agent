@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>列表样式</title>
+        <style>
+            body {
+                font-family:Arial,"Microsoft YaHei",sans-serif;
+                font-size:16px;
+            }
+            section {
+                margin:20px 0;
+            }
+            section>h2 {
+                font-size:18px;
+            }
+            .sample {
+                min-height:32px;
+                display:flow-root;
+            }
+            #case-22 .sample ul#square  {
+                list-style-type: square;
+            }
+            #case-22 .sample ol#inside  {
+                list-style-position: inside;
+            }
+            #case-22 .sample ul#image  {
+                list-style-image: url(images/heart.png);
+            }
+        </style>
+    </head>
+    <body>
+        <h1>列表样式</h1>
+        <section id="case-22">
+            <h2>原示例3-22</h2>
+            <div class="sample">
+                <ul id="square">
+                    <li>唐诗</li>
+                    <li>宋词</li>
+                    <li>元曲</li>
+                </ul>
+                <ol id="inside">
+                    <li>天净沙·秋思</li>
+                    <li>山坡羊·潼关怀古</li>
+                    <li>四块玉·别情</li>
+                </ol>
+                <ul id="image">
+                    <li>马致远</li>
+                    <li>张养浩</li>
+                    <li>关汉卿</li>
+                </ul>
+            </div>
+        </section>
+    </body>
+</html>

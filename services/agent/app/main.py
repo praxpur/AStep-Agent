@@ -9,12 +9,42 @@ from .browser import capture, worker
 from .graph import build_probe_graph
 from .knowledge import demo_query, INDEX_VERSION
 from .validators import validate
+from .git_assist import detect_git, git_status_summary
+from .p5_browser_tools import capture_responsive, run_logic_cases, verify_storage_isolation, worker_main as p5_worker_main
+from .p5_policies import derive_project_copy
 from .providers import probe
+from .runtime.model import CompatibleChatClient
+from .runtime.service import TaskService
 from .workspace import Workspace,only as workspace_only
 import secrets
 from .storage import SCHEMA_VERSION
 WORKSPACE_METHODS={"knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","project.create","project.open","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.config.save","provider.probe","preview.capture"}
-METHODS=WORKSPACE_METHODS|{"system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","system.shutdown"}
+# P3–P5 任务编排与章节工具：模型密钥仍只由主进程临时注入，UI 不能自带凭据。
+TASK_PARAMS={"task.start":{"project_id","installation_id","assignment_id","mode","intent","decisions","_api_key","_host_nonce"},"task.status":{"run_id"},"task.cancel":{"run_id"},"task.decide":{"run_id","decision_id","value"},"task.proposal":{"run_id"},"task.apply":{"run_id","proposal_id","confirm_token"},"task.runs":{"project_id"},"task.run":{"run_id"}}
+P4_P5_METHODS={"git.detect","git.status","project.derive","preview.responsive","preview.storage_verify","logic.run_cases"}
+TASK_METHODS=set(TASK_PARAMS)
+METHODS=WORKSPACE_METHODS|TASK_METHODS|P4_P5_METHODS|{"system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","system.shutdown"}
+def task_dispatch(method,p,work):
+    params_only(p,TASK_PARAMS[method])
+    service=work.task_service
+    if method=="task.start":
+        config=work.provider_get();key=p.get("_api_key","")
+        if key or "_host_nonce" in p:
+            if not work.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")),work.host_nonce):raise Fault("AUTHORIZATION_REQUIRED","模型密钥仅由系统凭据临时注入")
+        if key:
+            if not isinstance(key,str) or len(key)>8192:raise Fault("INVALID_PARAMS","模型密钥格式不合法")
+            if config.get("status")!="configured":raise Fault("PROVIDER_CONFIG","未配置模型地址与模型名")
+            previous=getattr(service,"model",None)
+            if previous is not None and hasattr(previous,"close"):previous.close()
+            service.model=CompatibleChatClient(config["base_url"],config["model"],key,native_schema=bool(config.get("native_schema",True)))
+        return service.start(p.get("project_id",""),p.get("installation_id",""),p.get("assignment_id",""),p.get("mode","collaborate"),p.get("intent","generate"),p.get("decisions") or {})
+    if method=="task.status":return service.status(p.get("run_id",""))
+    if method=="task.cancel":return service.cancel(p.get("run_id",""))
+    if method=="task.decide":return service.decide(p.get("run_id",""),p.get("decision_id",""),p.get("value",""))
+    if method=="task.proposal":return service.proposal(p.get("run_id",""))
+    if method=="task.apply":return service.apply(p.get("run_id",""),p.get("proposal_id",""),p.get("confirm_token",""))
+    if method=="task.runs":return service.runs(p.get("project_id"))
+    return service.run(p.get("run_id",""))
 def params_only(params,allowed):
     if set(params)-set(allowed):raise Fault("INVALID_PARAMS","参数未在当前阶段白名单中")
 def text_param(params,key,default="",limit=128000):
@@ -27,6 +57,66 @@ async def dispatch(req,tasks,work):
         info=work.preview_data(p)
         result=await capture(files=info["files"],entry=info["entry"],storage_state=info["storage_state"])
         return work.preview_finish(info,result)
+    if m=="git.detect":
+        params_only(p,["project_id"])
+        pid=p.get("project_id")
+        if pid is not None:
+            pid=text_param(p,"project_id",limit=128)
+            if not pid:raise Fault("INVALID_PARAMS","project_id 不能为空")
+            _,root=work.project(pid,True)
+            return detect_git(root)
+        return detect_git(None)
+    if m=="git.status":
+        params_only(p,["project_id"])
+        pid=text_param(p,"project_id",limit=128)
+        if not pid:raise Fault("INVALID_PARAMS","project_id 不能为空")
+        _,root=work.project(pid,True)
+        return git_status_summary(root)
+    if m=="project.derive":
+        params_only(p,["source_project_id","target_assignment_id","name","snapshot_id","_authorized_path","_host_nonce"])
+        source_id=text_param(p,"source_project_id",limit=128)
+        target_id=text_param(p,"target_assignment_id",limit=64)
+        if not source_id or not target_id:raise Fault("INVALID_PARAMS","source_project_id 和 target_assignment_id 不能为空")
+        name=text_param(p,"name",default="",limit=70)
+        snapshot_id=text_param(p,"snapshot_id",default="",limit=128)
+        return derive_project_copy(work,source_id,target_assignment_id=target_id,destination_parent=p.get("_authorized_path",""),host_nonce=str(p.get("_host_nonce","")),name=name or None,snapshot_id=snapshot_id or None)
+    if m=="preview.responsive":
+        params_only(p,["project_id","entry","viewports"])
+        info=work.preview_data({"project_id":p.get("project_id",""),"entry":p.get("entry","index.html"),"test_mode":True})
+        raw_vp=p.get("viewports")
+        if raw_vp is None:
+            viewports=((375,812),(768,1024),(1280,800))
+        else:
+            if not isinstance(raw_vp,list) or not 1<=len(raw_vp)<=6:raise Fault("INVALID_PARAMS","viewports 必须是 1-6 个视口尺寸")
+            parsed=[]
+            for item in raw_vp:
+                if not isinstance(item,(list,tuple)) or len(item)!=2 or any(type(v) is not int or not 200<=v<=2560 for v in item):
+                    raise Fault("INVALID_PARAMS","视口宽高必须是 200-2560 的整数")
+                parsed.append((item[0],item[1]))
+            viewports=tuple(parsed)
+        return await asyncio.to_thread(capture_responsive,info["files"],entry=info["entry"],viewports=viewports)
+    if m=="preview.storage_verify":
+        params_only(p,["project_id","entry","test_mode","actions"])
+        test_mode=p.get("test_mode",False)
+        if type(test_mode) is not bool:raise Fault("INVALID_PARAMS","test_mode 必须是布尔值")
+        actions=p.get("actions")
+        if actions is not None and (not isinstance(actions,list) or len(actions)>20):raise Fault("INVALID_PARAMS","actions 必须是限长列表")
+        info=work.preview_data({"project_id":p.get("project_id",""),"entry":p.get("entry","index.html"),"test_mode":test_mode})
+        result=await asyncio.to_thread(verify_storage_isolation,info["files"],entry=info["entry"],storage_state=info["storage_state"],test_mode=test_mode,actions=actions)
+        if not test_mode:
+            return work.preview_finish(info,result)
+        result.pop("_storage_state",None)
+        return result
+    if m=="logic.run_cases":
+        params_only(p,["project_id","path","cases"])
+        pid=text_param(p,"project_id",limit=128)
+        rel=text_param(p,"path",limit=240)
+        cases=p.get("cases")
+        if not pid or not rel or not isinstance(cases,list) or not 1<=len(cases)<=50:
+            raise Fault("INVALID_PARAMS","logic.run_cases 需要 project_id、path 与 1-50 条 cases")
+        if not rel.lower().endswith(".js"):raise Fault("INVALID_PARAMS","logic.run_cases 仅支持 .js 文件")
+        file_data=work.read({"project_id":pid,"path":rel})
+        return await asyncio.to_thread(run_logic_cases,file_data["text"],cases)
     if m=="provider.probe":
         workspace_only(p,{"_api_key","_host_nonce"})
         if not work.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")),work.host_nonce):raise Fault("AUTHORIZATION_REQUIRED","模型密钥仅由系统凭据临时注入")
@@ -34,13 +124,14 @@ async def dispatch(req,tasks,work):
         result=await probe(config.get("base_url",""),config.get("model",""),p.get("_api_key",""),config.get("native_schema",True))
         if result.get("status")=="ok":work.db.execute("UPDATE providers SET verified=? WHERE id='primary'",(json.dumps(result["capabilities"]),));work.db.commit()
         return result
+    if m in TASK_METHODS:return task_dispatch(m,p,work)
     if m in WORKSPACE_METHODS:return work.dispatch(m,p)
     if m=="system.health":
         params_only(p,[])
         db=sqlite3.connect(":memory:")
         try:db.execute("CREATE VIRTUAL TABLE f USING fts5(text)");fts=True
         finally:db.close()
-        return {"protocol_version":1,"app_version":"0.3.0","backend_version":"0.3.0","python":sys.version.split()[0],"pid":os.getpid(),"sqlite":sqlite3.sqlite_version,"fts5":fts,"versions":{n:importlib.metadata.version(n) for n in ["langgraph","pydantic","playwright","html5lib","tinycss2","esprima"]},"index_version":INDEX_VERSION,"capabilities":sorted(METHODS-{"system.shutdown"}),"provider":work.provider_get()["status"],"phase":"P2","schema_version":SCHEMA_VERSION}
+        return {"protocol_version":1,"app_version":"0.3.0","backend_version":"0.3.0","python":sys.version.split()[0],"pid":os.getpid(),"sqlite":sqlite3.sqlite_version,"fts5":fts,"versions":{n:importlib.metadata.version(n) for n in ["langgraph","pydantic","playwright","html5lib","tinycss2","esprima"]},"index_version":INDEX_VERSION,"capabilities":sorted(METHODS-{"system.shutdown"}),"provider":work.provider_get()["status"],"phase":"P3","schema_version":SCHEMA_VERSION}
     if m=="probe.echo":
         params_only(p,["message"])
         return build_probe_graph().invoke({"message":text_param(p,"message",limit=4000),"result":""})
@@ -69,6 +160,8 @@ async def serve():
     tasks={};seen=set();graph=build_probe_graph()
     data_dir=os.environ.get("FLA_DATA_DIR") or str(Path(os.environ.get("LOCALAPPDATA",str(Path.home()/".local/share")))/"FrontendLearningAgent"/"agent")
     work=Workspace(data_dir,os.environ.get("FLA_HOST_NONCE",""))
+    # 单例编排服务：构造时会把残留的 running/validating 收敛为 interrupted，不重放副作用。
+    work.task_service=TaskService(work)
     def send(value):
         encoded=json.dumps(value,ensure_ascii=False,separators=(",",":"))
         if len(encoded.encode())>MAX_LINE:encoded=json.dumps({"v":1,"id":value.get("id"),"error":{"code":"SIZE_LIMIT","message":"结果超过协议上限","details":{},"retryable":False}})
@@ -100,10 +193,15 @@ async def serve():
         remaining=list(tasks.values())
         for task in remaining:task.cancel()
         await asyncio.gather(*remaining,return_exceptions=True)
+        # 模型客户端持有连接，先关闭再关数据库；密钥不在日志或数据库中。
+        model=getattr(getattr(work,"task_service",None),"model",None)
+        if model is not None and hasattr(model,"close"):model.close()
         work.close()
 def main():
     if hasattr(sys.stdout,"reconfigure"):sys.stdout.reconfigure(encoding="utf-8",errors="strict")
-    if "--browser-worker" in sys.argv:
+    if "--p5-worker" in sys.argv:
+        p5_worker_main()
+    elif "--browser-worker" in sys.argv:
         try:worker()
         except BaseException as exc:
             from playwright.sync_api import TimeoutError as BrowserTimeout

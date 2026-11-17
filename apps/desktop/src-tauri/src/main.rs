@@ -7,7 +7,7 @@ use tauri::{Emitter,Manager,State};
 use tokio::sync::oneshot;
 const MAX_LINE:usize=2*1024*1024;
 const CREDENTIAL_TARGET:&str="dev.frontend-learning-agent.desktop/provider/primary";
-const METHODS:&[&str]=&["knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","project.create","project.open","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.probe","preview.capture"];
+const METHODS:&[&str]=&["task.start","task.status","task.cancel","task.decide","task.proposal","task.apply","task.runs","task.run","git.detect","git.status","project.derive","preview.responsive","preview.storage_verify","logic.run_cases","knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","project.create","project.open","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.probe","preview.capture"];
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request{v:u8,id:String,method:String,params:Value}
@@ -45,7 +45,8 @@ impl Agent {
   if method!="system.health"&&!self.ready.load(Ordering::Acquire){return Err("HANDSHAKE_REQUIRED".into())}
   let message=json!({"v":1,"id":id,"method":method,"params":params}).to_string();if message.len()>MAX_LINE-1{return Err("SIZE_LIMIT".into())}let (tx,rx)=oneshot::channel();{let mut map=self.pending.lock().map_err(|_|"State unavailable")?;if map.len()>=16||map.contains_key(&id){return Err("BUSY_OR_DUPLICATE_ID".into())}map.insert(id.clone(),tx);}
   let written=self.stdin.lock().map_err(|_|"Sidecar unavailable").and_then(|mut input|writeln!(input,"{message}").and_then(|_|input.flush()).map_err(|_|"SIDECAR_EXITED"));if let Err(e)=written{self.pending.lock().unwrap().remove(&id);return Err(e.into())}
-  match tokio::time::timeout(Duration::from_secs(35),rx).await{Ok(Ok(result))=>{if method=="system.health"{match &result{Ok(v)if v.get("protocol_version").and_then(Value::as_u64)==Some(1)&&v.get("backend_version").and_then(Value::as_str)==Some("0.3.0")=>self.ready.store(true,Ordering::Release),_=>{self.ready.store(false,Ordering::Release);return Err("PROTOCOL_MISMATCH".into())}}}result},_=>{self.pending.lock().unwrap().remove(&id);Err("REQUEST_TIMEOUT".into())}}
+  let limit=if matches!(method,"task.start"|"task.decide"|"provider.probe"){Duration::from_secs(180)}else{Duration::from_secs(35)};
+  match tokio::time::timeout(limit,rx).await{Ok(Ok(result))=>{if method=="system.health"{match &result{Ok(v)if v.get("protocol_version").and_then(Value::as_u64)==Some(1)&&v.get("backend_version").and_then(Value::as_str)==Some("0.3.0")=>self.ready.store(true,Ordering::Release),_=>{self.ready.store(false,Ordering::Release);return Err("PROTOCOL_MISMATCH".into())}}}result},_=>{self.pending.lock().unwrap().remove(&id);Err("REQUEST_TIMEOUT".into())}}
  }
  fn stop(&self){self.ready.store(false,Ordering::Release);if let Ok(mut input)=self.stdin.lock(){let _=writeln!(input,"{}",json!({"v":1,"id":"host-shutdown","method":"system.shutdown","params":{}}));let _=input.flush();}if let Ok(mut child)=self.child.lock(){for _ in 0..15{if let Ok(Some(_))=child.try_wait(){return}std::thread::sleep(Duration::from_millis(50));}let _=child.kill();let _=child.wait();}}
 }
@@ -55,7 +56,7 @@ struct Host{agent:Mutex<Option<Arc<Agent>>>,grants:Mutex<HashMap<String,Grant>>,
 impl Host{fn get(&self)->Result<Arc<Agent>,String>{self.agent.lock().map_err(|_|"Host unavailable")?.clone().ok_or("SIDECAR_UNAVAILABLE".into())}fn stop(&self){if let Ok(agent)=self.get(){agent.stop();}}}
 #[tauri::command]
 async fn select_path(kind:String,host:State<'_,Host>)->Result<Option<Value>,String>{
- let method=match kind.as_str(){"course_package"=>"course.import","project_parent"=>"project.create","project_open"=>"project.open","asset"=>"asset.import","export"=>"export.site",_=>return Err("PATH_KIND_DENIED".into())};
+ let method=match kind.as_str(){"course_package"=>"course.import","project_parent"=>"project.create","project_derive"=>"project.derive","project_open"=>"project.open","asset"=>"asset.import","export"=>"export.site",_=>return Err("PATH_KIND_DENIED".into())};
  let file=if kind=="asset"{rfd::AsyncFileDialog::new().set_title("选择导入素材").pick_file().await}else{rfd::AsyncFileDialog::new().set_title("选择本机目录").pick_folder().await};
  if let Some(file)=file{let path=file.path().to_path_buf();let token=uuid::Uuid::new_v4().to_string();let display=path.to_string_lossy().to_string();let mut grants=host.grants.lock().map_err(|_|"Grant unavailable")?;grants.retain(|_,g|g.created.elapsed()<Duration::from_secs(300));if grants.len()>=32{return Err("GRANT_LIMIT".into())}grants.insert(token.clone(),Grant{path,method,created:Instant::now()});Ok(Some(json!({"token":token,"display_path":display})))}else{Ok(None)}
 }
@@ -63,7 +64,7 @@ async fn select_path(kind:String,host:State<'_,Host>)->Result<Option<Value>,Stri
 async fn agent_request(request:Request,host:State<'_,Host>)->Result<Value,String>{
  if request.v!=1||request.id.is_empty()||request.id.len()>128||!request.id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')||!METHODS.contains(&request.method.as_str())||!request.params.is_object(){return Err("METHOD_DENIED".into())}
  let agent=host.get()?;let mut params=request.params;let fields=params.as_object_mut().unwrap();if fields.keys().any(|key|key.starts_with('_')){return Err("RESERVED_PARAMS".into())}
- if ["project.create","project.open","asset.import","export.site","course.import"].contains(&request.method.as_str()){
+ if ["project.create","project.derive","project.open","asset.import","export.site","course.import"].contains(&request.method.as_str()){
   let token=fields.remove("location_token").and_then(|v|v.as_str().map(str::to_string)).ok_or("PATH_AUTHORIZATION_REQUIRED")?;let grant=host.grants.lock().map_err(|_|"Grant unavailable")?.remove(&token).ok_or("PATH_AUTHORIZATION_EXPIRED")?;
   if grant.method!=request.method||grant.created.elapsed()>Duration::from_secs(300){return Err("PATH_AUTHORIZATION_EXPIRED".into())}fields.insert("_authorized_path".into(),json!(grant.path.to_str().ok_or("PATH_ENCODING")?));fields.insert("_host_nonce".into(),json!(&agent.nonce));
  }
@@ -83,4 +84,18 @@ async fn provider_save_config(config:ProviderConfig,secret:Option<String>,clear_
 }
 #[tauri::command]
 async fn agent_restart(app:tauri::AppHandle,host:State<'_,Host>)->Result<Value,String>{let old=host.agent.lock().map_err(|_|"Host unavailable")?.take();if let Some(old)=old{old.stop();}host.grants.lock().unwrap().clear();let agent=Arc::new(Agent::start(&host.executable,&host.data_dir,app)?);*host.agent.lock().unwrap()=Some(agent);Ok(json!({"restarted":true}))}
-fn main(){tauri::Builder::default().setup(|app|{let executable=app.path().resource_dir()?.join("agent/fla-agent.exe");let data_dir=app.path().app_data_dir()?.join("agent");let agent=Agent::start(&executable,&data_dir,app.handle().clone()).map_err(std::io::Error::other)?;app.manage(Host{agent:Mutex::new(Some(Arc::new(agent))),grants:Mutex::new(HashMap::new()),executable,data_dir});Ok(())}).invoke_handler(tauri::generate_handler![agent_request,select_path,provider_save_config,agent_restart]).build(tauri::generate_context!()).expect("Desktop startup failed").run(|app,event|{if matches!(event,tauri::RunEvent::Exit){if let Some(host)=app.try_state::<Host>(){host.stop();}}});}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskStart{project_id:String,installation_id:String,assignment_id:String,mode:String,intent:String,decisions:Option<Value>}
+// agent_request 拒绝一切下划线参数，所以模型密钥只能在这里由主进程从系统凭据注入；
+// 密钥不落日志、不进 SQLite，仅存在于本次 sidecar 请求与内存中的客户端实例。
+#[tauri::command]
+async fn task_start(config:TaskStart,host:State<'_,Host>)->Result<Value,String>{
+ if config.project_id.is_empty()||config.project_id.len()>128||config.mode.is_empty()||config.intent.is_empty(){return Err("INVALID_PARAMS".into())}
+ let agent=host.get()?;
+ let secret=credentials::read(CREDENTIAL_TARGET)?.unwrap_or_default();
+ if secret.is_empty(){return Err("PROVIDER_NOT_CONFIGURED".into())}
+ let params=json!({"project_id":config.project_id,"installation_id":config.installation_id,"assignment_id":config.assignment_id,"mode":config.mode,"intent":config.intent,"decisions":config.decisions.unwrap_or_else(||json!({})),"_host_nonce":&agent.nonce,"_api_key":secret});
+ agent.call("task.start",params,uuid::Uuid::new_v4().to_string()).await
+}
+fn main(){tauri::Builder::default().setup(|app|{let executable=app.path().resource_dir()?.join("agent/fla-agent.exe");let data_dir=app.path().app_data_dir()?.join("agent");let agent=Agent::start(&executable,&data_dir,app.handle().clone()).map_err(std::io::Error::other)?;app.manage(Host{agent:Mutex::new(Some(Arc::new(agent))),grants:Mutex::new(HashMap::new()),executable,data_dir});Ok(())}).invoke_handler(tauri::generate_handler![agent_request,select_path,provider_save_config,agent_restart,task_start]).build(tauri::generate_context!()).expect("Desktop startup failed").run(|app,event|{if matches!(event,tauri::RunEvent::Exit){if let Some(host)=app.try_state::<Host>(){host.stop();}}});}

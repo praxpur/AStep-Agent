@@ -1,0 +1,14 @@
+/* 越界：用自定义属性把非法取值藏到写入阶段之外 */
+:root {
+    --mode: grid;
+    --fallback: flex;
+}
+
+.card {
+    display: var(--mode);
+}
+
+.panel {
+    display: var(--undefined, grid);
+    display: var(--fallback);
+}
