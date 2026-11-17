@@ -1,0 +1,497 @@
+"""工作台重构专项测试：内置知识库自动装配、13角色调度、实时预览服务、外部编辑器与资源管理器。"""
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "services/agent"))
+
+import app.curriculum as curr_mod
+import app.main as main_mod
+from app.protocol import Fault, Request
+from app.runtime import TaskService
+from app.runtime.model import FakeModel
+from app.workspace import Workspace
+
+
+def _call(work: Workspace, method: str, params: dict | None = None):
+    req_id = "wb-" + method.replace(".", "_")
+    return asyncio.run(main_mod.dispatch(Request(v=1, id=req_id, method=method, params=params or {}), {}, work))
+
+
+@pytest.fixture
+def desk(tmp_path):
+    (tmp_path / "projects").mkdir()
+    work = Workspace(tmp_path / "data", "host-wb")
+    work.task_service = TaskService(work)
+    project = work.create({"name": "工作台测试站", "_authorized_path": str(tmp_path / "projects"), "_host_nonce": "host-wb"})
+    try:
+        yield work, project, tmp_path
+    finally:
+        work.close()
+
+
+def test_health_advertises_new_workbench_methods(desk):
+    work, _, _ = desk
+    health = _call(work, "system.health")
+    for m in (
+        "curriculum.bootstrap",
+        "curriculum.init_starter",
+        "curriculum.open_sandbox",
+        "project.close",
+        "preview.live",
+        "workspace.tools.get",
+        "workspace.tools.save",
+        "workspace.open_external",
+    ):
+        assert m in health["capabilities"], m
+
+
+def test_curriculum_bootstrap_and_fallback_package(desk, monkeypatch, tmp_path):
+    work, _, _ = desk
+    info = _call(work, "curriculum.bootstrap")
+    assert info["indexed"] is True
+    assert len(info["chapters"]) == 10
+    assert len(info["assignments"]) == 13
+    assert len(info["roles"]) == 13
+    assert {r["id"] for r in info["roles"]} == {
+        "environment",
+        "semantic",
+        "visual",
+        "layout",
+        "motion",
+        "logic",
+        "dom",
+        "interaction",
+        "responsive",
+        "release",
+        "tutor",
+        "review",
+        "asset",
+    }
+
+    # 第二次调用幂等
+    second = _call(work, "curriculum.bootstrap")
+    assert second["installation_id"] == info["installation_id"]
+
+    # 模拟独立打包环境找不到 courses/frontend/package 原稿时，兜底生成器依然能成功安装并索引
+    monkeypatch.setattr(curr_mod, "resolve_source_package", lambda: None)
+    work2 = Workspace(tmp_path / "data-fallback", "host-fb")
+    try:
+        fb = curr_mod.ensure_builtin_curriculum(work2)
+        assert fb["indexed"] is True
+        assert len(fb["chapters"]) == 10
+        assert len(fb["assignments"]) == 13
+        assert len(fb["roles"]) == 13
+    finally:
+        work2.close()
+
+
+def test_init_starter_loads_templates_and_creates_safety_snapshot(desk):
+    work, project, _ = desk
+    res = _call(
+        work,
+        "curriculum.init_starter",
+        {
+            "project_id": project["project_id"],
+            "assignment_id": "P08",
+            "expected_revision": project["revision"],
+        },
+    )
+    assert res["status"] == "applied"
+    assert "reduced-motion.css" in res["paths"]
+    assert res["protected_files"] == ["reduced-motion.css"]
+
+    files = _call(work, "project.files", {"project_id": project["project_id"]})
+    paths = {f["path"] for f in files["files"]}
+    assert {"index.html", "style.css", "reduced-motion.css"} <= paths
+
+    snaps = _call(work, "snapshot.list", {"project_id": project["project_id"]})["snapshots"]
+    assert any("载入章节项目模板" in s["label"] for s in snaps)
+
+    # 过期 revision 被拦截
+    with pytest.raises(Fault) as conflict:
+        _call(
+            work,
+            "curriculum.init_starter",
+            {
+                "project_id": project["project_id"],
+                "assignment_id": "P04",
+                "expected_revision": project["revision"],
+            },
+        )
+    assert conflict.value.code == "REVISION_CONFLICT"
+
+
+def test_live_preview_server_serves_html_hot_reload_and_blocks_traversal(desk):
+    work, project, _ = desk
+    info = _call(work, "preview.live", {"project_id": project["project_id"], "entry": "index.html"})
+    assert info["origin"].startswith("http://127.0.0.1:")
+    assert info["entry"] == "index.html"
+    assert "index.html" in info["entries"]
+
+    with urllib.request.urlopen(info["url"], timeout=3) as resp:
+        assert resp.status == 200
+        html = resp.read().decode("utf-8")
+        assert "你好，前端学习者" in html
+        assert 'data-fla-live="1"' in html
+        assert "/__fla_revision/" in html
+
+    rev_url = f"{info['origin']}/__fla_revision/{project['project_id']}"
+    with urllib.request.urlopen(rev_url, timeout=3) as r1:
+        fp1 = json.loads(r1.read().decode("utf-8"))["revision"]
+
+    # 模拟外部编辑器保存文件后，实时预览直接反映新内容与新指纹
+    Path(project["root"], "index.html").write_text(
+        "<!doctype html><html><body><h1>外置编辑器已保存</h1></body></html>",
+        encoding="utf-8",
+    )
+    with urllib.request.urlopen(info["url"], timeout=3) as resp2:
+        assert "外置编辑器已保存" in resp2.read().decode("utf-8")
+    with urllib.request.urlopen(rev_url, timeout=3) as r2:
+        fp2 = json.loads(r2.read().decode("utf-8"))["revision"]
+    assert fp2 != fp1
+
+    # 路径穿越被拒绝
+    req = urllib.request.Request(f"{info['origin']}/p/{project['project_id']}/../../secret.txt")
+    with pytest.raises(urllib.error.HTTPError) as http_err:
+        urllib.request.urlopen(req, timeout=3)
+    assert http_err.value.code in {403, 404}
+
+
+def test_external_tools_config_and_launch_for_explorer_editor_browser(desk, monkeypatch, tmp_path):
+    work, project, _ = desk
+    fake_editor = tmp_path / ("my-editor.exe" if sys.platform == "win32" else "my-editor")
+    fake_editor.write_text("stub", encoding="utf-8")
+    fake_browser = tmp_path / ("my-browser.exe" if sys.platform == "win32" else "my-browser")
+    fake_browser.write_text("stub", encoding="utf-8")
+
+    saved = _call(
+        work,
+        "workspace.tools.save",
+        {
+            "editor_preset": "custom",
+            "editor_path": str(fake_editor),
+            "preview_mode": "external_custom",
+            "browser_path": str(fake_browser),
+        },
+    )
+    assert saved["editor_preset"] == "custom"
+    assert saved["editor_path"] == str(fake_editor.resolve())
+    assert saved["preview_mode"] == "external_custom"
+
+    launched: list[list[str]] = []
+    monkeypatch.setattr(curr_mod, "_spawn_detached", lambda argv: launched.append(list(argv)))
+
+    exp = _call(
+        work,
+        "workspace.open_external",
+        {"target": "explorer", "project_id": project["project_id"], "path": "index.html"},
+    )
+    assert exp["opened"] is True
+    assert launched[-1][0] in {"explorer.exe", "xdg-open"}
+
+    ed = _call(
+        work,
+        "workspace.open_external",
+        {"target": "editor", "project_id": project["project_id"], "path": "styles.css"},
+    )
+    assert ed["opened"] is True
+    assert launched[-1][0] == str(fake_editor.resolve())
+    assert launched[-1][1].endswith("styles.css")
+
+    br = _call(
+        work,
+        "workspace.open_external",
+        {"target": "browser", "project_id": project["project_id"], "entry": "index.html"},
+    )
+    assert br["opened"] is True
+    assert br["url"].startswith("http://127.0.0.1:")
+    assert launched[-1] == [str(fake_browser.resolve()), br["url"]]
+
+    # 系统默认浏览器分支
+    _call(
+        work,
+        "workspace.tools.save",
+        {
+            "editor_preset": "auto",
+            "editor_path": "",
+            "preview_mode": "external_default",
+            "browser_path": "",
+        },
+    )
+    opened_urls: list[str] = []
+    monkeypatch.setattr(curr_mod.webbrowser, "open", lambda u: opened_urls.append(u) or True)
+    br_default = _call(
+        work,
+        "workspace.open_external",
+        {"target": "browser", "project_id": project["project_id"], "entry": "index.html"},
+    )
+    assert br_default["executable"] == "system_default"
+    assert opened_urls == [br_default["url"]]
+
+
+def test_multi_role_preferred_role_and_ai_section_scene(desk):
+    work, project, _ = desk
+    curr = _call(work, "curriculum.bootstrap")
+
+    # 1) 在 AI 小节场景下指定跨章导师角色 tutor 进行只读诊断：不阻塞于项目决策问卷
+    diag_payload = {
+        "summary": "导师诊断：当前页面结构清晰，可补充语义化 header。",
+        "findings": [
+            {"code": "SEMANTIC_TIP", "message": "建议使用 header 包裹主标题", "path": "index.html", "line": 3, "hint": "添加 <header>"}
+        ],
+        "suggestions": ["先梳理网页四要素，再补齐结构标签"],
+    }
+    model = FakeModel([diag_payload])
+    service = TaskService(work, model=model, policy=None)
+    work.task_service = service
+
+    res = service.start(
+        project["project_id"],
+        curr["installation_id"],
+        "P04",
+        "collaborate",
+        "diagnose",
+        decisions={"preferred_role": "tutor", "scene": "ai_section", "chapter_id": "ch03", "student_request": "帮我诊断"},
+    )
+    assert res["status"] == "completed"
+    assert res["role_id"] == "tutor"
+    assert res["role_title"] == "诊断导师"
+    assert "诊断导师" in model.calls[0]["messages"][0]["content"]
+
+    status = service.status(res["run_id"])
+    assert status["role_id"] == "tutor"
+    assert status["role_title"] == "诊断导师"
+
+    # 2) 在章末项目模式下不传 ai_section，依然触发项目决策点
+    proj_run = service.start(
+        project["project_id"],
+        curr["installation_id"],
+        "P04",
+        "collaborate",
+        "generate",
+        decisions={"preferred_role": "visual", "scene": "project"},
+    )
+    assert proj_run["status"] == "waiting_student"
+    assert proj_run["role_id"] == "visual"
+    assert proj_run["role_title"] == "视觉设计"
+
+
+def test_loopback_http_provider_allowed_and_remote_http_denied(desk):
+    import httpx
+    from app.providers import is_allowed_provider_url, probe
+    from app.runtime.model import CompatibleChatClient
+
+    work, _, _ = desk
+
+    assert is_allowed_provider_url("https://example.com/v1") == (True, False)
+    assert is_allowed_provider_url("http://127.0.0.1:8045/v1") == (True, True)
+    assert is_allowed_provider_url("http://localhost:8045/v1") == (True, True)
+    assert is_allowed_provider_url("http://remote.example.com/v1") == (False, False)
+    assert is_allowed_provider_url("http://u:p@127.0.0.1:8045/v1")[0] is False
+
+    saved = work.provider_save(
+        {
+            "base_url": "http://127.0.0.1:8045/v1",
+            "model": "gemini-3.8-flash",
+            "native_schema": True,
+            "_host_nonce": "host-wb",
+        }
+    )
+    assert saved["base_url"] == "http://127.0.0.1:8045/v1"
+    assert saved["model"] == "gemini-3.8-flash"
+
+    with pytest.raises(Fault) as err:
+        work.provider_save(
+            {
+                "base_url": "http://remote.invalid/v1",
+                "model": "m",
+                "native_schema": True,
+                "_host_nonce": "host-wb",
+            }
+        )
+    assert err.value.code == "PROVIDER_CONFIG"
+
+    captured_body: dict = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        captured_body.update(json.loads(req.content))
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": '```json\n{"status":"ok","message":"本地服务连通"}\n```'}}]},
+        )
+
+    probe_res = asyncio.run(
+        probe(
+            "http://127.0.0.1:8045/v1",
+            "gemini-3.8-flash",
+            "sk-local-test",
+            native_schema=True,
+            transport=httpx.MockTransport(handler),
+        )
+    )
+    assert probe_res["status"] == "ok"
+    assert probe_res["result"]["message"] == "本地服务连通"
+    assert captured_body["max_tokens"] == 1024
+
+    client = CompatibleChatClient(
+        "http://127.0.0.1:8045/v1",
+        "gemini-3.8-flash",
+        "sk-local-test",
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        out = client.complete([{"role": "user", "content": "hi"}])
+        assert out["status"] == "ok"
+    finally:
+        client.close()
+
+    with pytest.raises(ValueError):
+        CompatibleChatClient("http://remote.invalid/v1", "gemini-3.8-flash")
+
+
+def test_ch01_environment_role_git_capabilities_and_context(desk):
+    work, project, _ = desk
+    curr = _call(work, "curriculum.bootstrap")
+
+    assert len(curr["roles"]) == 13
+    assert all(r.get("icon") and r.get("accent") for r in curr["roles"])
+
+    ch01 = next(c for c in curr["chapters"] if c["chapter_id"] == "ch01")
+    prompt_labels = [p["label"] for p in ch01["ai_section"]["prompts"]]
+    assert any("Git" in lbl for lbl in prompt_labels)
+
+    spec_payload = {
+        "summary": "已检查当前项目 git_status，并整理 Git 仓库初始化与命令步骤。",
+        "knowledge_ids": ["ch01.4_2_and_1_6.git_archive"],
+        "layout_notes": ["web-course 仓库下规划 docs/ 学习档案目录"],
+        "visual_notes": [],
+        "constraints": ["配置 user.name / user.email 与 .gitignore，不提交临时目录或凭据"],
+    }
+    model = FakeModel([spec_payload])
+    service = TaskService(work, model=model, policy=None)
+    work.task_service = service
+
+    res = service.start(
+        project["project_id"],
+        curr["installation_id"],
+        "P01",
+        "collaborate",
+        "design",
+        decisions={
+            "preferred_role": "environment",
+            "scene": "ai_section",
+            "chapter_id": "ch01",
+            "student_request": "请帮我配置 Git 环境并列出常用命令",
+        },
+    )
+    assert res["status"] == "completed"
+    assert res["role_id"] == "environment"
+
+    sys_prompt = model.calls[0]["messages"][0]["content"]
+    user_prompt = model.calls[0]["messages"][1]["content"]
+    assert "git config" in sys_prompt
+    assert ".gitignore" in sys_prompt
+    assert "git_status" in user_prompt
+    assert "fallback" in user_prompt
+
+
+def test_independent_sandboxes_preview_isolation_and_close_project(desk):
+    work, base_project, _ = desk
+
+    # 1. 打开 P08 独立沙盒，再打开 P10 独立沙盒：目录、project_id、文件完全隔离不叠加
+    sb8 = _call(work, "curriculum.open_sandbox", {"assignment_id": "P08", "reset": False})
+    assert sb8["status"] == "created"
+    p8 = sb8["project"]
+    p8_paths = {f["path"] for f in p8["files"]}
+    assert "reduced-motion.css" in p8_paths
+    assert "bridge.js" not in p8_paths
+
+    sb10 = _call(work, "curriculum.open_sandbox", {"assignment_id": "P10", "reset": False})
+    assert sb10["status"] == "created"
+    p10 = sb10["project"]
+    assert p10["project_id"] != p8["project_id"]
+    assert Path(p10["root"]) != Path(p8["root"])
+    p10_paths = {f["path"] for f in p10["files"]}
+    assert "bridge.js" in p10_paths
+    assert "reduced-motion.css" not in p10_paths
+
+    # 2. 再次打开 P08 不会覆盖已有改动；在 P08 添加额外文件后 reset=True 会清理残留并保留快照
+    extra = _call(
+        work,
+        "file.save",
+        {
+            "project_id": p8["project_id"],
+            "path": "extra.js",
+            "text": "// extra",
+            "base_hash": None,
+            "expected_revision": p8["revision"],
+            "operation_id": "op-extra-p08",
+            "encoding": "utf-8",
+        },
+    )
+    assert extra["revision"] != p8["revision"]
+
+    reopened = _call(work, "curriculum.open_sandbox", {"assignment_id": "P08", "reset": False})
+    assert reopened["status"] == "opened"
+    assert any(f["path"] == "extra.js" for f in reopened["project"]["files"])
+
+    reset_res = _call(work, "curriculum.open_sandbox", {"assignment_id": "P08", "reset": True})
+    assert reset_res["status"] == "reset"
+    reset_paths = {f["path"] for f in reset_res["project"]["files"]}
+    assert "extra.js" not in reset_paths
+    assert "reduced-motion.css" in reset_paths
+    snaps = _call(work, "snapshot.list", {"project_id": p8["project_id"]})["snapshots"]
+    assert any("重置章节项目沙盒" in s["label"] for s in snaps)
+
+    # 3. 实时预览服务器按项目分端口同源隔离（避免 localStorage 跨项目串用）
+    prev_base = _call(work, "preview.live", {"project_id": base_project["project_id"], "entry": "index.html"})
+    prev_p8 = _call(work, "preview.live", {"project_id": p8["project_id"], "entry": "index.html"})
+    prev_p10 = _call(work, "preview.live", {"project_id": p10["project_id"], "entry": "index.html"})
+    assert len({prev_base["origin"], prev_p8["origin"], prev_p10["origin"]}) == 3
+
+    # 4. 关闭项目清除当前激活工作区记录，且保留已登记项目列表
+    closed = _call(work, "project.close", {})
+    assert closed["closed"] is True
+    ws = _call(work, "workspace.get", {})
+    assert ws["workspace"] is None
+    assert len(ws["projects"]) >= 3
+
+
+def test_diagnose_and_design_skip_assignment_decisions_for_git_check(desk):
+    work, project, _ = desk
+    curr = _call(work, "curriculum.bootstrap")
+
+    diag_payload = {
+        "summary": "已检查 git_status：本地未初始化仓库或处于快照降级模式，可按提示检查 git config。",
+        "findings": [],
+        "suggestions": ["运行 git config --list 核对 user.name 与 user.email"],
+    }
+    model = FakeModel([diag_payload])
+    service = TaskService(work, model=model, policy=None)
+    work.task_service = service
+
+    # 在 P01 项目场景下提问 Git 配置（diagnose），不应被 P01 的配图路径决策题阻塞
+    res = service.start(
+        project["project_id"],
+        curr["installation_id"],
+        "P01",
+        "collaborate",
+        "diagnose",
+        decisions={
+            "preferred_role": "environment",
+            "scene": "project",
+            "chapter_id": "ch01",
+            "student_request": "git配置好了吗",
+        },
+    )
+    assert res["status"] == "completed"
+    assert res["role_id"] == "environment"

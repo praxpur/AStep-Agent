@@ -150,7 +150,33 @@ Rust `agent_request`白名单与`packages/contracts/request.schema.json`已补�
 | Rust 测试 | `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline` | **1 passed**（`windows_credential_roundtrip`，0.02s） |
 | P1 / P2-E / P3 / P6 无窗口 UI 验证 | `scripts/verify-p1-ui.py`、`verify-p2e-ui.py`、`verify-p3-ui.py`、`verify-p6-ui.py` | **全部通过**（`artifacts/p6-ui-report.json`、`artifacts/p6-ui-view.png`，`page_errors=[]`） |
 
-> 仍待最终阶段 **P7（Windows 干净环境交付与教学验收）** 与真实云端 API/原生窗口重打包实测。
+> 阶段 P6 已完成；以下为 **P7（Windows 交付与教学验收）** 实施与实测状态。
+
+## P7（Windows 交付、无障碍/降级加固与发布打包，代码/文档/随包验收完成；待外部干净机与真实 API 联调）
+
+- **版本一致性与安装配置**：统一根 `package.json`、`package-lock.json`、`apps/desktop/package.json`、`Cargo.toml`、`tauri.conf.json`、`pyproject.toml` 与 `system.health` 为 `0.3.0`；更新窗口标题（`apps/desktop/index.html`）与 `Cargo.toml` 描述；核实 NSIS `currentUser` 配置无任何删除 AppData 或用户项目目录的卸载钩子。
+- **前端无障碍、键盘操作、缩放与长文本体验**（`apps/desktop/src/main.tsx`、`course.tsx`、`agent.tsx`、`memory.tsx`、`errors.ts`、`style.css`）：
+  - 补齐 `role="tablist"` / `tab` / `tabpanel` 语义关联及 `ArrowLeft`/`ArrowRight`/`Home`/`End` 键盘切换、顶部跳过链接、弹窗 `Escape` 关闭与焦点恢复、`aria-labelledby` 与实时播报区（`role="status"`/`aria-live`）；
+  - 统一 `:focus-visible` 高对比焦点环，抽取公共 `formatRpcError` 友好中文错误格式化；
+  - 修复 `min-width: 0` 与响应式断点（含 `1024×700`、`900×650` 及 `680px` 150%+ 缩放），确保长中文项目名/长路径不触发横向滚动条且不裁剪操作按钮。
+- **降级环境与组件故障加固**（`services/agent/app/browser.py`、`p5_browser_tools.py`、`main.py`、`storage.py`、`apps/desktop/src-tauri/src/main.rs`）：
+  - `check_browser_installation` / `ensure_browser_ready` 预检及 worker 异常拦截：缺失或损坏内置 Chromium 时输出结构化中文提示（`BROWSER_UNAVAILABLE`，不泄原始 traceback），非浏览器功能保持完全可用；
+  - `storage.py` 迁移失败自动关闭句柄并支持 `Database.restore_backup` 回滚；`main.rs` 记录 sidecar 启动异常而非直接 panic 退出。
+- **P7 文档与验收产物**：交付 [USER_GUIDE.md](USER_GUIDE.md)、[BUILD_AND_DEV.md](BUILD_AND_DEV.md)、[COURSE_MAINTENANCE.md](COURSE_MAINTENANCE.md)、[CHANGELOG.md](CHANGELOG.md)、[KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) 与 32 项矩阵验收报告 [P7_ACCEPTANCE_REPORT.md](P7_ACCEPTANCE_REPORT.md)，刷新 `324` 条第三方许可调查。
+
+### P7 整合后全量实测结果（本轮实测）
+
+| 层 | 命令 | 结果 |
+|---|---|---|
+| 前端构建与类型检查 | `npm.cmd run build`（`tsc --noEmit && vite build`） | **通过**（`2.39s`） |
+| Rust 离线单测 | `cargo.exe test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline` | **1 passed**（`windows_credential_roundtrip`，`0.02s`） |
+| npm 安全审计 | `npm.cmd audit --json` | **0 vulnerabilities** |
+| Python 全量回归（P0–P7 + Chromium） | `PLAYWRIGHT_BROWSERS_PATH="$PWD/.tools/browsers"` `.venv\Scripts\python.exe -m pytest -q --junitxml=artifacts/p7-tests.xml` | **468 passed, 1 skipped**（`188.50s`；skipped 为仅打包 exe 用例） |
+| P1 / P2-E / P3 / P6 / P7 无窗口 UI 验证 | `verify-p1-ui.py`、`verify-p2e-ui.py`、`verify-p3-ui.py`、`verify-p6-ui.py`、`verify-p7-ui.py` | **5 项全部通过**（`artifacts/p7-ui-report.json`、`artifacts/p7-ui-view.png`，`page_errors=[]`） |
+| Windows Sidecar + Tauri NSIS 完整构建 | `scripts/build-windows.ps1` | **通过**（`artifacts/FrontendLearningAgent-P7-0.3.0-x64-setup.exe`，`279.27 MiB`，SHA-256 `9f14d63d030f9bbf0b60bba7c591c845f477ab073d5f169fc6fdb54657617a79`） |
+| 随包 `fla-agent.exe` 分层与冒烟测试 | `FLA_TEST_SIDECAR=...fla-agent.exe` 运行 `pytest -q tests/test_stdio.py tests/test_p1_stdio.py` 与 `scripts/verify-packaged-sidecar.py` | **3 passed（14.03s）** + 随包正常/降级冒烟通过（`artifacts/p7-packaged-smoke.json`、`artifacts/p7-release-manifest.json`） |
+
+> 仍待外部环境人工验收：独立干净 Windows 机器（无开发工具/缺 WebView2）安装升级卸载实测、真实云端大模型 API 全 10 章联调、原生窗口与物理中文 IME 操作、以及安装包数字签名。
 
 ## 后续依赖
 

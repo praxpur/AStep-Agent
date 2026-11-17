@@ -9,23 +9,25 @@ from .browser import capture, worker
 from .graph import build_probe_graph
 from .knowledge import demo_query, INDEX_VERSION
 from .validators import validate
-from .git_assist import detect_git, git_status_summary
+from .git_assist import detect_git, exec_project_terminal, git_status_summary, setup_git_environment
 from .p5_browser_tools import capture_responsive, run_logic_cases, verify_storage_isolation, worker_main as p5_worker_main
 from .p5_policies import derive_project_copy
 from .p6_release import export_release_bundle, external_adapters_status, release_preflight_check
+from .curriculum import ensure_builtin_curriculum, get_external_tools, init_assignment_starter, live_preview_info, open_assignment_sandbox, open_external_tool, save_external_tools
 from .providers import probe
 from .runtime.model import CompatibleChatClient
 from .runtime.service import TaskService
 from .workspace import Workspace,only as workspace_only
 import secrets
 from .storage import SCHEMA_VERSION
-WORKSPACE_METHODS={"knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","project.create","project.open","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.config.save","provider.probe","preview.capture"}
+WORKSPACE_METHODS={"knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","project.create","project.open","project.close","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.config.save","provider.probe","preview.capture"}
 # P3–P6 任务编排与章节工具：模型密钥仍只由主进程临时注入，UI 不能自带凭据。
 TASK_PARAMS={"task.start":{"project_id","installation_id","assignment_id","mode","intent","decisions","_api_key","_host_nonce"},"task.status":{"run_id"},"task.cancel":{"run_id"},"task.decide":{"run_id","decision_id","value"},"task.proposal":{"run_id"},"task.apply":{"run_id","proposal_id","confirm_token"},"task.runs":{"project_id"},"task.run":{"run_id"}}
 P4_P5_METHODS={"git.detect","git.status","project.derive","preview.responsive","preview.storage_verify","logic.run_cases"}
 P6_METHODS={"memory.list","memory.toggle","memory.record","memory.confirm","memory.reject","memory.edit","memory.state.set","memory.delete","memory.reset","release.check","release.adapters","release.export"}
+WORKBENCH_METHODS={"curriculum.bootstrap","curriculum.init_starter","curriculum.open_sandbox","preview.live","workspace.tools.get","workspace.tools.save","workspace.open_external","git.setup","terminal.exec"}
 TASK_METHODS=set(TASK_PARAMS)
-METHODS=WORKSPACE_METHODS|TASK_METHODS|P4_P5_METHODS|P6_METHODS|{"system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","system.shutdown"}
+METHODS=WORKSPACE_METHODS|TASK_METHODS|P4_P5_METHODS|P6_METHODS|WORKBENCH_METHODS|{"system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","system.shutdown"}
 def task_dispatch(method,p,work):
     params_only(p,TASK_PARAMS[method])
     service=work.task_service
@@ -74,6 +76,23 @@ async def dispatch(req,tasks,work):
         if not pid:raise Fault("INVALID_PARAMS","project_id 不能为空")
         _,root=work.project(pid,True)
         return git_status_summary(root)
+    if m=="git.setup":
+        params_only(p,["project_id","user_name","user_email","init_archive","initial_commit"])
+        pid=text_param(p,"project_id",limit=128)
+        if not pid:raise Fault("INVALID_PARAMS","project_id 不能为空")
+        uname=text_param(p,"user_name",default="",limit=120)
+        uemail=text_param(p,"user_email",default="",limit=120)
+        init_arch=p.get("init_archive",True)
+        init_commit=p.get("initial_commit",True)
+        if type(init_arch) is not bool or type(init_commit) is not bool:
+            raise Fault("INVALID_PARAMS","init_archive 和 initial_commit 必须是布尔值")
+        return setup_git_environment(work,pid,user_name=uname,user_email=uemail,init_archive=init_arch,initial_commit=init_commit)
+    if m=="terminal.exec":
+        params_only(p,["project_id","command","cwd_rel"])
+        pid=text_param(p,"project_id",default="",limit=128)
+        cmd=text_param(p,"command",limit=2000)
+        cwd_rel=text_param(p,"cwd_rel",default="",limit=240)
+        return exec_project_terminal(work,pid,cmd,cwd_rel)
     if m=="project.derive":
         params_only(p,["source_project_id","target_assignment_id","name","snapshot_id","_authorized_path","_host_nonce"])
         source_id=text_param(p,"source_project_id",limit=128)
@@ -171,6 +190,40 @@ async def dispatch(req,tasks,work):
         rev=text_param(p,"expected_revision",limit=128)
         if not pid or not rev:raise Fault("INVALID_PARAMS","project_id 和 expected_revision 不能为空")
         return export_release_bundle(work,pid,expected_revision=rev,authorized_path=p.get("_authorized_path",""),host_nonce=str(p.get("_host_nonce","")))
+    if m=="curriculum.bootstrap":
+        params_only(p,[])
+        return ensure_builtin_curriculum(work)
+    if m=="curriculum.init_starter":
+        params_only(p,["project_id","assignment_id","expected_revision","replace"])
+        pid=text_param(p,"project_id",limit=128)
+        aid=text_param(p,"assignment_id",limit=32)
+        rev=text_param(p,"expected_revision",default="",limit=128)
+        replace=p.get("replace",False)
+        if type(replace) is not bool:raise Fault("INVALID_PARAMS","replace 必须是布尔值")
+        if not pid or not aid:raise Fault("INVALID_PARAMS","project_id 和 assignment_id 不能为空")
+        return init_assignment_starter(work,pid,aid,expected_revision=rev,replace=replace)
+    if m=="curriculum.open_sandbox":
+        params_only(p,["assignment_id","reset"])
+        aid=text_param(p,"assignment_id",limit=32)
+        reset=p.get("reset",False)
+        if type(reset) is not bool:raise Fault("INVALID_PARAMS","reset 必须是布尔值")
+        if not aid:raise Fault("INVALID_PARAMS","assignment_id 不能为空")
+        return open_assignment_sandbox(work,aid,reset=reset)
+    if m=="preview.live":
+        params_only(p,["project_id","entry"])
+        pid=text_param(p,"project_id",limit=128)
+        entry=text_param(p,"entry",default="index.html",limit=240)
+        if not pid:raise Fault("INVALID_PARAMS","project_id 不能为空")
+        return live_preview_info(work,pid,entry or "index.html")
+    if m=="workspace.tools.get":
+        params_only(p,[])
+        return get_external_tools(work)
+    if m=="workspace.tools.save":
+        params_only(p,["editor_preset","editor_path","preview_mode","browser_path"])
+        return save_external_tools(work,p)
+    if m=="workspace.open_external":
+        params_only(p,["target","project_id","path","entry"])
+        return open_external_tool(work,p)
     if m=="provider.probe":
         workspace_only(p,{"_api_key","_host_nonce"})
         if not work.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")),work.host_nonce):raise Fault("AUTHORIZATION_REQUIRED","模型密钥仅由系统凭据临时注入")
@@ -260,5 +313,5 @@ def main():
         except BaseException as exc:
             from playwright.sync_api import TimeoutError as BrowserTimeout
             timed_out=isinstance(exc,BrowserTimeout)
-            sys.stdout.write(json.dumps({"error_code":"TOOL_TIMEOUT" if timed_out else "BROWSER_UNAVAILABLE","error":"浏览器页面超时，已关闭工作进程树" if timed_out else "Chromium组件启动或预览失败"}))
+            sys.stdout.write(json.dumps({"error_code":"TOOL_TIMEOUT" if timed_out else "BROWSER_UNAVAILABLE","error":"浏览器页面超时，已关闭工作进程树" if timed_out else "内置浏览器组件启动失败或已损坏，独立预览暂不可用；本地编辑、快照、课程阅读与静态导出仍可使用。","details":{"non_browser_features_available":True}},ensure_ascii=False))
     else:asyncio.run(serve())

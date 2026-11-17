@@ -1,5 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { formatRpcError } from './errors';
+import { RoleAvatar, getRoleTheme } from './role_icons';
+import { rpc, type Project } from './types';
+
+export type TaskRunSummary = {
+  run_id: string;
+  assignment_id: string;
+  mode: string;
+  intent: string;
+  status: string;
+  step: string;
+  reason?: string | null;
+  error_code?: string | null;
+  role_id?: string;
+  role_title?: string;
+  handoff_log?: { from: string; to: string; reason: string }[];
+  created_at: number;
+};
 
 type EvidenceItem = {
   id: string;
@@ -34,13 +52,6 @@ type MemoryPayload = {
   evidence: EvidenceItem[];
   candidates: CandidateItem[];
   learning_state: StateItem[];
-};
-
-type ProjectSummary = {
-  project_id: string;
-  name: string;
-  revision: string;
-  blocked?: boolean;
 };
 
 type AdapterItem = {
@@ -90,50 +101,98 @@ const ASSIST_LABEL: Record<string, string> = {
   full_generation: '完整生成',
 };
 
-async function rpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-  return invoke<T>('agent_request', { request: { v: 1, id: crypto.randomUUID(), method, params } });
+const STATUS_LABEL: Record<string, string> = {
+  queued: '排队中',
+  running: '运行中',
+  waiting_student: '待决策',
+  waiting_apply: '待确认',
+  validating: '校验中',
+  applying: '应用中',
+  completed: '已完成',
+  failed: '已阻断',
+  cancelled: '已取消',
+  interrupted: '已中断',
+};
+
+const INTENT_LABEL: Record<string, string> = {
+  generate: '代码提案',
+  diagnose: '只读诊断',
+  design: '设计方案',
+};
+
+type Props = {
+  active: boolean;
+  project: Project | null;
+  runs: TaskRunSummary[];
+  activeRunId: string | null;
+  disabled: boolean;
+  onSelectRun: (runId: string) => void;
+  onNotice: (text: string, error?: boolean) => void;
+};
+
+function Pager({
+  page,
+  totalPages,
+  onChange,
+}: {
+  page: number;
+  totalPages: number;
+  onChange: (next: number) => void;
+}) {
+  if (totalPages <= 1) return null;
+  return (
+    <div className="compact-pager">
+      <button type="button" className="mini-btn" disabled={page <= 0} onClick={() => onChange(Math.max(0, page - 1))}>
+        ‹
+      </button>
+      <span>
+        {page + 1}/{totalPages}
+      </span>
+      <button
+        type="button"
+        className="mini-btn"
+        disabled={page >= totalPages - 1}
+        onClick={() => onChange(Math.min(totalPages - 1, page + 1))}
+      >
+        ›
+      </button>
+    </div>
+  );
 }
 
-function errMsg(error: unknown): string {
-  const text = String(error);
-  try {
-    const parsed = JSON.parse(text);
-    return `${parsed.code}: ${parsed.message}`;
-  } catch {
-    return text;
-  }
-}
+export default function RecordsMemoryRelease({
+  active,
+  project,
+  runs,
+  activeRunId,
+  disabled,
+  onSelectRun,
+  onNotice,
+}: Props) {
+  const [subTab, setSubTab] = useState<'runs' | 'memory' | 'release'>('runs');
+  const [memSection, setMemSection] = useState<'candidates' | 'state' | 'evidence'>('candidates');
+  const [runPage, setRunPage] = useState(0);
+  const [memPage, setMemPage] = useState(0);
+  const [issuePage, setIssuePage] = useState(0);
 
-export default function MemoryReleaseView({ active }: { active: boolean }) {
   const [memory, setMemory] = useState<MemoryPayload | null>(null);
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [projectId, setProjectId] = useState('');
   const [adapters, setAdapters] = useState<Record<string, AdapterItem>>({});
   const [release, setRelease] = useState<ReleaseCheck | null>(null);
-  const [exportNote, setExportNote] = useState('');
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editClaim, setEditClaim] = useState('');
 
   async function refresh() {
     setBusy(true);
-    setError('');
     try {
-      const [mem, proj, adp] = await Promise.all([
+      const [mem, adp] = await Promise.all([
         rpc<MemoryPayload>('memory.list'),
-        rpc<{ projects: ProjectSummary[] }>('project.list'),
         rpc<Record<string, AdapterItem>>('release.adapters'),
       ]);
       setMemory(mem);
-      setProjects(proj.projects);
       setAdapters(adp);
-      if (proj.projects.length && !proj.projects.some((p) => p.project_id === projectId)) {
-        setProjectId(proj.projects[0].project_id);
-      }
     } catch (e) {
-      setError(errMsg(e));
+      onNotice(formatRpcError(e), true);
     } finally {
       setBusy(false);
     }
@@ -143,309 +202,407 @@ export default function MemoryReleaseView({ active }: { active: boolean }) {
     if (active) void refresh();
   }, [active]);
 
+  useEffect(() => {
+    setRunPage(0);
+    setRelease(null);
+    setIssuePage(0);
+  }, [project?.project_id]);
+
+  useEffect(() => {
+    setMemPage(0);
+  }, [memSection]);
+
   async function runAction(fn: () => Promise<void>) {
     setBusy(true);
-    setError('');
-    setNotice('');
     try {
       await fn();
       await refresh();
     } catch (e) {
-      setError(errMsg(e));
+      onNotice(formatRpcError(e), true);
     } finally {
       setBusy(false);
     }
   }
 
+  const RUN_PAGE_SIZE = 4;
+  const runTotalPages = Math.max(1, Math.ceil(runs.length / RUN_PAGE_SIZE));
+  const safeRunPage = Math.min(runPage, runTotalPages - 1);
+  const pagedRuns = runs.slice(safeRunPage * RUN_PAGE_SIZE, (safeRunPage + 1) * RUN_PAGE_SIZE);
+
+  const candidates = memory?.candidates || [];
+  const states = memory?.learning_state || [];
+  const evidence = memory?.evidence || [];
+
+  const memItems = memSection === 'candidates' ? candidates : memSection === 'state' ? states : evidence;
+  const MEM_PAGE_SIZE = memSection === 'state' ? 4 : 2;
+  const memTotalPages = Math.max(1, Math.ceil(memItems.length / MEM_PAGE_SIZE));
+  const safeMemPage = Math.min(memPage, memTotalPages - 1);
+
+  const releaseIssues = release
+    ? [
+        ...release.broken_links.map((b) => `断链 ${b.from} → ${b.reference}`),
+        ...release.external_refs.map((r) => `外网引用 ${r.from} → ${r.reference}`),
+        ...release.sensitive_files.map((s) => `敏感内容 ${s.path} (${s.kinds.join(',')})`),
+        ...release.unknown_license_assets.map((a) => `未知许可素材 ${a}`),
+      ]
+    : [];
+  const ISSUE_PAGE_SIZE = 2;
+  const issueTotalPages = Math.max(1, Math.ceil(releaseIssues.length / ISSUE_PAGE_SIZE));
+  const safeIssuePage = Math.min(issuePage, issueTotalPages - 1);
+
+  const allBusy = busy || disabled;
+
   return (
-    <div className="memory-view">
-      <div className="course-bar">
-        <div>
-          <h1>学习记忆与发布审查（P6 · 第 10 章）</h1>
-          <p className="muted">
-            AI 或环境错误绝不记为学生薄弱点；AI 完整生成成功不直接标为独立掌握；所有记忆可查看、修改与彻底删除。
-          </p>
-        </div>
-        <button type="button" disabled={busy} onClick={() => void refresh()}>
-          刷新状态
+    <div className="records-pane">
+      <div className="sub-pills" role="tablist" aria-label="记录与发布子视图">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'runs'}
+          className={subTab === 'runs' ? 'active' : ''}
+          onClick={() => setSubTab('runs')}
+        >
+          协同记录 ({runs.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'memory'}
+          className={subTab === 'memory' ? 'active' : ''}
+          onClick={() => setSubTab('memory')}
+        >
+          学习画像
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'release'}
+          className={subTab === 'release' ? 'active' : ''}
+          onClick={() => setSubTab('release')}
+        >
+          全站发布
         </button>
       </div>
 
-      {notice && <div className="banner ok">{notice}</div>}
-      {error && <div className="banner warn">{error}</div>}
-
-      <div className="memory-grid">
-        <section className="memory-card">
-          <div className="panel-title">
-            <div>
-              <h2>学习证据与画像记忆</h2>
-              <small>{memory?.retention_notice || '支持查看、修正与彻底清除'}</small>
+      {subTab === 'runs' && (
+        <div className="sub-body">
+          <div className="sub-head">
+            <span className="muted">点击记录在「当前响应」查看多角色细节</span>
+            <Pager page={safeRunPage} totalPages={runTotalPages} onChange={setRunPage} />
+          </div>
+          {!runs.length ? (
+            <div className="compact-empty">暂无运行记录。在「角色协同」发起任务后显示于此。</div>
+          ) : (
+            <div className="compact-list">
+              {pagedRuns.map((item) => (
+                <button
+                  key={item.run_id}
+                  type="button"
+                  disabled={allBusy}
+                  className={`run-card${activeRunId === item.run_id ? ' selected' : ''}`}
+                  onClick={() => onSelectRun(item.run_id)}
+                >
+                  <div className="run-card-top">
+                    <span
+                      className="role-pill-sm"
+                      style={{
+                        background: getRoleTheme(item.role_id).bg,
+                        color: getRoleTheme(item.role_id).color,
+                        borderColor: getRoleTheme(item.role_id).border,
+                      }}
+                    >
+                      <RoleAvatar roleId={item.role_id} size="xs" />
+                      <span>{item.role_title || item.role_id || '智能体'}</span>
+                    </span>
+                    <strong>
+                      {item.assignment_id} · {INTENT_LABEL[item.intent] || item.intent}
+                    </strong>
+                    <span className={`status-tag st-${item.status}`}>{STATUS_LABEL[item.status] || item.status}</span>
+                  </div>
+                  <small className="muted">
+                    节点：{item.step}
+                    {item.handoff_log?.length ? ` · 接力 ${item.handoff_log.length} 次` : ''}
+                  </small>
+                </button>
+              ))}
             </div>
-            <div className="row">
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={!!memory?.memory_enabled}
-                  disabled={busy || !memory}
-                  onChange={(e) => {
-                    const next = e.target.checked;
-                    setMemory((old) => (old ? { ...old, memory_enabled: next } : old));
-                    void runAction(async () => {
-                      await rpc('memory.toggle', { enabled: next });
-                      setNotice(
-                        next
-                          ? '已开启跨任务学习记忆。'
-                          : '已关闭跨任务学习记忆；新任务不再积累画像候选，本地项目与快照不受影响。'
-                      );
-                    });
-                  }}
-                />
-                启用学习记忆
-              </label>
-              <button
-                type="button"
-                disabled={busy || !memory}
-                onClick={() => {
-                  if (!window.confirm('确认清空全部学习证据、候选记忆与掌握状态？项目文件与密钥将保留。')) return;
+          )}
+        </div>
+      )}
+
+      {subTab === 'memory' && (
+        <div className="sub-body">
+          <div className="mem-toolbar">
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                checked={!!memory?.memory_enabled}
+                disabled={allBusy || !memory}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setMemory((old) => (old ? { ...old, memory_enabled: next } : old));
                   void runAction(async () => {
-                    const res = await rpc<{ purged_runs: number }>('memory.reset');
-                    setNotice(`已彻底清空学习记忆（同步清理 ${res.purged_runs} 条运行缓存，不会复活）。`);
+                    await rpc('memory.toggle', { enabled: next });
+                    onNotice(next ? '已开启跨任务学习画像。' : '已关闭跨任务学习画像，新任务不再积累候选。');
                   });
                 }}
-              >
-                清空全部记忆
-              </button>
-            </div>
+              />
+              <span>启用画像记忆</span>
+            </label>
+            <button
+              type="button"
+              className="mini-btn danger"
+              disabled={allBusy || !memory}
+              onClick={() => {
+                if (!window.confirm('确认清空全部学习证据、候选记忆与掌握状态？项目文件与密钥保留。')) return;
+                void runAction(async () => {
+                  const res = await rpc<{ purged_runs: number }>('memory.reset');
+                  onNotice(`已彻底清空学习记忆（同步清理 ${res.purged_runs} 条运行缓存）。`);
+                });
+              }}
+            >
+              清空全部
+            </button>
           </div>
 
-          <h3>记忆候选（{memory?.candidates.length || 0}）</h3>
-          {!memory?.candidates.length ? (
-            <p className="muted">暂无画像候选（仅同一知识点在至少两次独立任务出错时才会生成候选）。</p>
-          ) : (
-            <ul className="memory-list">
-              {memory.candidates.map((c) => (
-                <li key={c.id}>
-                  <div className="unit-head">
-                    <span className="badge">{c.status}</span>
-                    <span className="badge kind">{c.confidence}</span>
-                    <code>{c.knowledge_id}</code>
-                  </div>
-                  {editingId === c.id ? (
-                    <div className="row">
-                      <input value={editClaim} onChange={(e) => setEditClaim(e.target.value)} />
+          <div className="sub-head">
+            <div className="tiny-tabs">
+              <button
+                type="button"
+                className={memSection === 'candidates' ? 'active' : ''}
+                onClick={() => setMemSection('candidates')}
+              >
+                提示候选({candidates.length})
+              </button>
+              <button type="button" className={memSection === 'state' ? 'active' : ''} onClick={() => setMemSection('state')}>
+                掌握度({states.length})
+              </button>
+              <button
+                type="button"
+                className={memSection === 'evidence' ? 'active' : ''}
+                onClick={() => setMemSection('evidence')}
+              >
+                证据({evidence.length})
+              </button>
+            </div>
+            <Pager page={safeMemPage} totalPages={memTotalPages} onChange={setMemPage} />
+          </div>
+
+          {memSection === 'candidates' && (
+            <div className="compact-list">
+              {!candidates.length ? (
+                <div className="compact-empty">暂无待确认候选（AI 错误绝不会记为学生薄弱点）。</div>
+              ) : (
+                candidates.slice(safeMemPage * MEM_PAGE_SIZE, (safeMemPage + 1) * MEM_PAGE_SIZE).map((c) => (
+                  <div key={c.id} className="mem-item">
+                    <div className="mem-item-head">
+                      <span className="badge">{c.status}</span>
+                      <code>{c.knowledge_id}</code>
+                    </div>
+                    {editingId === c.id ? (
+                      <div className="row-tight">
+                        <input
+                          aria-label="编辑学习提示"
+                          value={editClaim}
+                          onChange={(e) => setEditClaim(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="mini-btn primary"
+                          disabled={allBusy || !editClaim.trim()}
+                          onClick={() =>
+                            void runAction(async () => {
+                              await rpc('memory.edit', { candidate_id: c.id, claim: editClaim });
+                              setEditingId(null);
+                              onNotice('已修改学习提示说明。');
+                            })
+                          }
+                        >
+                          保存
+                        </button>
+                        <button type="button" className="mini-btn" onClick={() => setEditingId(null)}>
+                          取消
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="mem-claim">{c.claim}</p>
+                    )}
+                    <div className="row-tight">
                       <button
                         type="button"
-                        className="primary"
-                        disabled={busy || !editClaim.trim()}
+                        className="mini-btn"
+                        disabled={allBusy}
                         onClick={() =>
                           void runAction(async () => {
-                            await rpc('memory.edit', { candidate_id: c.id, claim: editClaim });
-                            setEditingId(null);
-                            setNotice('已修改学习记忆说明。');
+                            await rpc('memory.confirm', { candidate_id: c.id });
+                            onNotice('已确认学习提示。');
                           })
                         }
                       >
-                        保存
+                        确认
                       </button>
-                      <button type="button" onClick={() => setEditingId(null)}>
-                        取消
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        disabled={allBusy}
+                        onClick={() => {
+                          setEditingId(c.id);
+                          setEditClaim(c.claim);
+                        }}
+                      >
+                        修改
+                      </button>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        disabled={allBusy}
+                        onClick={() =>
+                          void runAction(async () => {
+                            await rpc('memory.reject', { candidate_id: c.id });
+                            onNotice('已拒绝该候选。');
+                          })
+                        }
+                      >
+                        拒绝
+                      </button>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        disabled={allBusy}
+                        onClick={() =>
+                          void runAction(async () => {
+                            await rpc('memory.delete', { kind: 'candidate', id: c.id });
+                            onNotice('已彻底删除该候选。');
+                          })
+                        }
+                      >
+                        删除
                       </button>
                     </div>
-                  ) : (
-                    <p>{c.claim}</p>
-                  )}
-                  <div className="row">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void runAction(async () => {
-                          await rpc('memory.confirm', { candidate_id: c.id });
-                          setNotice('已确认该条学习提示。');
-                        })
-                      }
-                    >
-                      确认
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        setEditingId(c.id);
-                        setEditClaim(c.claim);
-                      }}
-                    >
-                      修改
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void runAction(async () => {
-                          await rpc('memory.reject', { candidate_id: c.id });
-                          setNotice('已拒绝该条候选记忆。');
-                        })
-                      }
-                    >
-                      拒绝
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void runAction(async () => {
-                          await rpc('memory.delete', { kind: 'candidate', id: c.id });
-                          setNotice('已彻底删除该候选记忆。');
-                        })
-                      }
-                    >
-                      删除
-                    </button>
                   </div>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <h3>知识点掌握假设（{memory?.learning_state.length || 0}）</h3>
-          {!memory?.learning_state.length ? (
-            <p className="muted">尚无记录的知识点状态。本状态仅供学习参考，不作为成绩评定。</p>
-          ) : (
-            <ul className="memory-list">
-              {memory.learning_state.map((st) => (
-                <li key={st.knowledge_id} className="row">
-                  <code>{st.knowledge_id}</code>
-                  <select
-                    aria-label={`调整 ${st.knowledge_id} 状态`}
-                    disabled={busy}
-                    value={st.status}
-                    onChange={(e) =>
-                      void runAction(async () => {
-                        await rpc('memory.state.set', { knowledge_id: st.knowledge_id, status: e.target.value });
-                        setNotice(`已更新 ${st.knowledge_id} 状态。`);
-                      })
-                    }
-                  >
-                    {Object.entries(STATE_LABEL).map(([k, label]) => (
-                      <option key={k} value={k}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void runAction(async () => {
-                        await rpc('memory.delete', { kind: 'state', id: st.knowledge_id });
-                        setNotice('已删除该知识点掌握记录。');
-                      })
-                    }
-                  >
-                    删除
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <h3>学习证据日志（{memory?.evidence.length || 0}）</h3>
-          {!memory?.evidence.length ? (
-            <p className="muted">暂无证据记录。</p>
-          ) : (
-            <ul className="memory-list evidence-scroll">
-              {memory.evidence.map((ev) => (
-                <li key={ev.id}>
-                  <div className="unit-head">
-                    <span className="badge">{ACTOR_LABEL[ev.actor] || ev.actor}</span>
-                    <span className="badge kind">{ASSIST_LABEL[ev.assistance_level] || ev.assistance_level}</span>
-                    <code>{ev.knowledge_id}</code>
-                    <button
-                      type="button"
-                      className="text"
-                      disabled={busy}
-                      onClick={() =>
-                        void runAction(async () => {
-                          await rpc('memory.delete', { kind: 'evidence', id: ev.id });
-                          setNotice('已删除该条学习证据。');
-                        })
-                      }
-                    >
-                      删除
-                    </button>
-                  </div>
-                  <p>{ev.observation}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="memory-card">
-          <div className="panel-title">
-            <div>
-              <h2>第 10 章全站检查与静态导出（P13）</h2>
-              <small>导出产物绝不含密钥、学习证据或个人画像；未配置远程部署时仅提供静态包与手工指引。</small>
+                ))
+              )}
             </div>
-          </div>
+          )}
 
-          <label>
-            选择检查与导出项目
-            <select
-              aria-label="发布检查项目"
-              disabled={busy}
-              value={projectId}
-              onChange={(e) => {
-                setProjectId(e.target.value);
-                setRelease(null);
-              }}
-            >
-              <option value="">请选择项目</option>
-              {projects.map((p) => (
-                <option key={p.project_id} value={p.project_id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          {memSection === 'state' && (
+            <div className="compact-list">
+              {!states.length ? (
+                <div className="compact-empty">暂无掌握记录（AI 完整生成不会直接标为独立掌握）。</div>
+              ) : (
+                states.slice(safeMemPage * MEM_PAGE_SIZE, (safeMemPage + 1) * MEM_PAGE_SIZE).map((st) => (
+                  <div key={st.knowledge_id} className="mem-state-row">
+                    <code>{st.knowledge_id}</code>
+                    <select
+                      aria-label={`调整 ${st.knowledge_id} 状态`}
+                      disabled={allBusy}
+                      value={st.status}
+                      onChange={(e) =>
+                        void runAction(async () => {
+                          await rpc('memory.state.set', { knowledge_id: st.knowledge_id, status: e.target.value });
+                          onNotice('已更新知识点状态。');
+                        })
+                      }
+                    >
+                      {Object.entries(STATE_LABEL).map(([k, label]) => (
+                        <option key={k} value={k}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      disabled={allBusy}
+                      onClick={() =>
+                        void runAction(async () => {
+                          await rpc('memory.delete', { kind: 'state', id: st.knowledge_id });
+                          onNotice('已删除该记录。');
+                        })
+                      }
+                    >
+                      删除
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
 
-          <div className="row">
+          {memSection === 'evidence' && (
+            <div className="compact-list">
+              {!evidence.length ? (
+                <div className="compact-empty">暂无学习证据记录。</div>
+              ) : (
+                evidence.slice(safeMemPage * MEM_PAGE_SIZE, (safeMemPage + 1) * MEM_PAGE_SIZE).map((ev) => (
+                  <div key={ev.id} className="mem-item">
+                    <div className="mem-item-head">
+                      <span className="badge">{ACTOR_LABEL[ev.actor] || ev.actor}</span>
+                      <span className="badge kind">{ASSIST_LABEL[ev.assistance_level] || ev.assistance_level}</span>
+                      <code>{ev.knowledge_id}</code>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        disabled={allBusy}
+                        onClick={() =>
+                          void runAction(async () => {
+                            await rpc('memory.delete', { kind: 'evidence', id: ev.id });
+                            onNotice('已删除证据条目。');
+                          })
+                        }
+                      >
+                        删除
+                      </button>
+                    </div>
+                    <p className="mem-claim">{ev.observation}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {subTab === 'release' && (
+        <div className="sub-body">
+          <div className="row-tight">
             <button
               type="button"
-              className="primary"
-              disabled={busy || !projectId}
+              className="primary mini-wide"
+              disabled={allBusy || !project}
               onClick={() =>
                 void runAction(async () => {
-                  const res = await rpc<ReleaseCheck>('release.check', { project_id: projectId });
+                  const res = await rpc<ReleaseCheck>('release.check', { project_id: project!.project_id });
                   setRelease(res);
-                  setNotice(
+                  setIssuePage(0);
+                  onNotice(
                     res.status === 'pass'
-                      ? '发布前全站检查通过（链接与敏感扫描 pass）。'
-                      : '发布前检查发现问题，请先修复后再导出。'
+                      ? '第 10 章全站检查通过（链接与敏感扫描均 pass）。'
+                      : '发布前检查发现问题，请先按提示修复。',
+                    res.status !== 'pass'
                   );
                 })
               }
             >
-              运行全站检查
+              运行全站发布检查
             </button>
             <button
               type="button"
-              disabled={busy || !projectId}
+              className="mini-wide"
+              disabled={allBusy || !project}
               onClick={() =>
                 void runAction(async () => {
                   const selected = await invoke<{ token: string; display_path: string } | null>('select_path', {
                     kind: 'release_export',
                   });
                   if (!selected) return;
-                  const proj = projects.find((p) => p.project_id === projectId);
                   const res = await rpc<{ destination: string; preflight: ReleaseCheck }>('release.export', {
-                    project_id: projectId,
-                    expected_revision: proj?.revision || '',
+                    project_id: project!.project_id,
+                    expected_revision: project!.revision,
                     location_token: selected.token,
                   });
                   setRelease(res.preflight);
-                  setExportNote(`已导出离线静态站点：${res.destination}（不含密钥与学习画像，远程部署未配置）。`);
-                  setNotice('第 10 章静态站点已导出。');
+                  onNotice(`静态站点已导出：${res.destination}（绝不含密钥与画像数据）。`);
                 })
               }
             >
@@ -453,59 +610,43 @@ export default function MemoryReleaseView({ active }: { active: boolean }) {
             </button>
           </div>
 
-          {exportNote && <div className="banner ok">{exportNote}</div>}
-
-          {release && (
-            <div className="agent-card">
-              <h3>
-                检查结果：{release.status === 'pass' ? '通过' : '未通过'} · 链接 {release.link_check} · 敏感扫描{' '}
-                {release.sensitive_scan}
-              </h3>
-              <p className="muted">
-                文件 {release.file_count} 个 · index.html {release.has_index ? '存在' : '缺失'} · 远程部署状态{' '}
-                <code>{release.deployment}</code>
-              </p>
-              {release.broken_links.length > 0 && (
-                <ul className="issue-list">
-                  {release.broken_links.map((b, i) => (
-                    <li key={i}>
-                      断链 {b.from} → {b.reference}
-                    </li>
+          {release ? (
+            <div className="agent-card compact-card">
+              <div className="sub-head">
+                <strong>
+                  全站状态：{release.status === 'pass' ? '通过' : '需修复'} · 链接 {release.link_check} · 敏感{' '}
+                  {release.sensitive_scan}
+                </strong>
+                <Pager page={safeIssuePage} totalPages={issueTotalPages} onChange={setIssuePage} />
+              </div>
+              <small className="muted">
+                文件 {release.file_count} 个 · index.html {release.has_index ? '存在' : '缺失'} · 远程部署{' '}
+                {release.deployment}
+              </small>
+              {releaseIssues.length > 0 ? (
+                <ul className="compact-issues">
+                  {releaseIssues.slice(safeIssuePage * ISSUE_PAGE_SIZE, (safeIssuePage + 1) * ISSUE_PAGE_SIZE).map((txt, idx) => (
+                    <li key={idx}>{txt}</li>
                   ))}
                 </ul>
+              ) : (
+                <p className="muted">全部站内链接与敏感检查项均通过，可安全导出并按手工指引上线。</p>
               )}
-              {release.external_refs.length > 0 && (
-                <ul className="issue-list">
-                  {release.external_refs.map((r, i) => (
-                    <li key={i}>
-                      外部引用 {r.from} → {r.reference}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <h4>手工发布指引</h4>
-              <ol className="issue-list">
-                {release.manual_publish_guide.map((step, i) => (
-                  <li key={i}>{step}</li>
-                ))}
-              </ol>
             </div>
+          ) : (
+            <div className="compact-empty">先运行全站检查或直接导出静态包（绝不含密钥与学习画像）。</div>
           )}
 
-          <h3>外部扩展服务适配器状态</h3>
-          <div className="adapter-list">
+          <div className="adapter-compact-list">
             {Object.entries(adapters).map(([key, item]) => (
-              <div key={key} className="adapter-row">
-                <div>
-                  <strong>{item.adapter}</strong>
-                  <p className="muted">{item.message}</p>
-                </div>
+              <div key={key} className="adapter-pill">
+                <span>{item.adapter}</span>
                 <span className="badge warn">{item.status}</span>
               </div>
             ))}
           </div>
-        </section>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

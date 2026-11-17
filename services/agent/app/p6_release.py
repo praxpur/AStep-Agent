@@ -11,6 +11,7 @@ import hashlib
 import json
 import posixpath
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
@@ -26,6 +27,20 @@ from .protocol import Fault
 
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE_PACKAGE = ROOT / "courses" / "frontend" / "package"
+
+
+def resolve_source_package() -> Path | None:
+    """按源码目录、可执行文件旁资源与当前工作目录依次查找原始课程包。"""
+    candidates = [
+        SOURCE_PACKAGE,
+        Path(sys.executable).resolve().parent / "courses" / "frontend" / "package",
+        Path(sys.executable).resolve().parent.parent / "courses" / "frontend" / "package",
+        Path.cwd() / "courses" / "frontend" / "package",
+    ]
+    for candidate in candidates:
+        if (candidate / "manifest.json").is_file():
+            return candidate
+    return None
 
 MANUAL_PUBLISH_GUIDE = [
     "1. 确认静态导出目录中的 index.html、样式表、脚本与媒体资源齐全，且 SOURCE_MANIFEST.json 状态为 pass。",
@@ -248,7 +263,8 @@ def build_p6_course_package(
     dest = Path(destination)
     if dest.exists():
         shutil.rmtree(dest)
-    shutil.copytree(SOURCE_PACKAGE, dest)
+    src = resolve_source_package() or SOURCE_PACKAGE
+    shutil.copytree(src, dest)
 
     for ch in ("ch01", "ch02", "ch03", "ch04", "ch05"):
         pol = p4_policy_for(ch, include_electives=include_electives)

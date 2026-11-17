@@ -16,11 +16,13 @@
         "width": 1280,
         "height": 900,
         "minWidth": 900,
-        "minHeight": 650
+        "minHeight": 650,
+        "decorations": false,
+        "shadow": true
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src 'self' blob:; connect-src ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; base-uri 'none'",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src 'self' blob:; connect-src ipc: http://ipc.localhost http://127.0.0.1:*; object-src 'none'; frame-src 'self' http://127.0.0.1:* http://localhost:* data: blob:; base-uri 'none'",
       "capabilities": [
         "workbench"
       ]

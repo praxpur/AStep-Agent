@@ -20,6 +20,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from ..git_assist import git_status_summary
 from ..paths import inside
 from ..policy import PASS, Verdict
 from ..protocol import Fault
@@ -133,6 +134,9 @@ class TaskService:
         )
         self._budgets[run_id] = budget
         self._cancels[run_id] = threading.Event()
+        preferred_role = decisions.get("preferred_role")
+        default_role = getattr(policy, "role_id", "visual") if policy is not None else "visual"
+        initial_role = preferred_role if isinstance(preferred_role, str) and preferred_role in ROLES else default_role
         state: RunState = {
             "run_id": run_id,
             "project_id": project_id,
@@ -145,7 +149,7 @@ class TaskService:
             "node": "queued",
             "step": "queued",
             "entry": "load_context",
-            "role_id": getattr(policy, "role_id", "visual") if policy is not None else "visual",
+            "role_id": initial_role,
             "policy_snapshot": policy.snapshot() if policy is not None else {},
             "policy_hash": policy_hash,
             "course_version": course_version,
@@ -203,6 +207,7 @@ class TaskService:
     def status(self, run_id: str) -> dict[str, Any]:
         row = self._run_row(run_id)
         state = self._state_from_row(row)
+        role_id, role_title = self._role_meta(state)
         return {
             "run_id": row["run_id"],
             "project_id": row["project_id"],
@@ -220,6 +225,9 @@ class TaskService:
             "waiting": state.get("waiting_reason"),
             "error": state.get("error"),
             "proposal_id": state.get("proposal_id"),
+            "role_id": role_id,
+            "role_title": role_title,
+            "handoff_log": list(state.get("handoff_log") or []),
             "repairs": state.get("repairs", 0),
             "handoffs": state.get("handoffs", 0),
             "result": state.get("output"),
@@ -383,6 +391,14 @@ class TaskService:
         context["assignment"] = self._assignment_context(
             state.get("installation_id", ""), state.get("assignment_id", "")
         )
+        try:
+            context["git_status"] = git_status_summary(root)
+        except Exception:
+            context["git_status"] = {
+                "git_available": False,
+                "is_repo": False,
+                "fallback": "local_snapshots",
+            }
         tools = self._policy_tools(state)
         if tools is None or "read_project" in tools:
             context["file_excerpts"] = self._read_excerpts(root, manifest)
@@ -546,7 +562,12 @@ class TaskService:
         assignment = (state.get("context") or {}).get("assignment", {})
         required = assignment.get("required_decisions", []) if isinstance(assignment, dict) else []
         decisions = state.get("decisions") or {}
-        missing = [item for item in required if item.get("id") not in decisions]
+        intent = state.get("intent")
+        missing = (
+            []
+            if decisions.get("scene") == "ai_section" or intent in {"diagnose", "design"}
+            else [item for item in required if item.get("id") not in decisions]
+        )
         if missing:
             state["status"] = "waiting_student"
             state["waiting_reason"] = {
@@ -569,7 +590,11 @@ class TaskService:
         output = output_for_intent(state["intent"])
         role_id = state.get("role_id") or "visual"
         if not get_role(role_id).outputs or output not in get_role(role_id).outputs:
-            role_id = role_for(state["intent"], role_id).id
+            policy_role = (state.get("policy_snapshot") or {}).get("role_id", "")
+            if isinstance(policy_role, str) and policy_role in ROLES and output in get_role(policy_role).outputs:
+                role_id = policy_role
+            else:
+                role_id = role_for(state["intent"], role_id).id
         state["role_id"] = role_id
         state["repair_pending"] = False
         budget = self._budget(state)
@@ -1269,11 +1294,25 @@ class TaskService:
             state["context"] = {}
         return state  # type: ignore[return-value]
 
+    @staticmethod
+    def _role_meta(state: dict[str, Any]) -> tuple[str, str]:
+        role_id = state.get("role_id") or (state.get("policy_snapshot") or {}).get("role_id") or "visual"
+        if not isinstance(role_id, str) or role_id not in ROLES:
+            role_id = "visual"
+        return role_id, get_role(role_id).title
+
     def _row_public(self, row) -> dict[str, Any]:
         try:
             result = json.loads(row["result"]) if row["result"] else {}
         except (TypeError, ValueError):
             result = {}
+        inner_state = result.get("state") if isinstance(result.get("state"), dict) else {}
+        if not inner_state.get("policy_snapshot") and row["policy_snapshot"]:
+            try:
+                inner_state = {**inner_state, "policy_snapshot": json.loads(row["policy_snapshot"])}
+            except (TypeError, ValueError):
+                pass
+        role_id, role_title = self._role_meta(inner_state)
         return {
             "run_id": row["run_id"],
             "project_id": row["project_id"],
@@ -1288,6 +1327,9 @@ class TaskService:
             "policy_hash": row["policy_hash"],
             "course_version": row["course_version"],
             "base_revision": row["base_revision"],
+            "role_id": role_id,
+            "role_title": role_title,
+            "handoff_log": list(inner_state.get("handoff_log") or []),
             "budget": json.loads(row["budget"]) if row["budget"] else {},
             "output": result.get("output"),
             "created_at": row["created_at"],
@@ -1299,12 +1341,16 @@ class TaskService:
         row = self._run_row(run_id)
         state = self._state_from_row(row)
         output = state.get("output") or {}
+        role_id, role_title = self._role_meta(state)
         return {
             "run_id": run_id,
             "status": row["status"],
             "step": row["step"],
             "reason": row["reason"],
             "proposal_id": state.get("proposal_id"),
+            "role_id": role_id,
+            "role_title": role_title,
+            "handoff_log": list(state.get("handoff_log") or []),
             "revision": output.get("revision"),
             "operation_id": output.get("operation_id"),
             "idempotent": bool(output.get("idempotent")),
@@ -1317,6 +1363,7 @@ class TaskService:
     def _start_result(self, run_id: str) -> dict[str, Any]:
         row = self._run_row(run_id)
         state = self._state_from_row(row)
+        role_id, role_title = self._role_meta(state)
         return {
             "run_id": run_id,
             "status": row["status"],
@@ -1324,6 +1371,9 @@ class TaskService:
             "step": row["step"],
             "reason": row["reason"],
             "proposal_id": state.get("proposal_id"),
+            "role_id": role_id,
+            "role_title": role_title,
+            "handoff_log": list(state.get("handoff_log") or []),
             "budget": json.loads(row["budget"]) if row["budget"] else {},
         }
 

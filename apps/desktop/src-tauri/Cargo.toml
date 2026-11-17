@@ -1,7 +1,7 @@
 [package]
 name = "frontend-learning-agent"
 version = "0.3.0"
-description = "Frontend Learning Agent P2"
+description = "Frontend Learning Agent Desktop Workbench"
 edition = "2021"
 [build-dependencies]
 tauri-build = { version = "=2.7.5", features = [] }

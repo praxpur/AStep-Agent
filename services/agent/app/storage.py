@@ -50,13 +50,30 @@ class Database:
   self.path=Path(path);self.path.parent.mkdir(parents=True,exist_ok=True);self.db=sqlite3.connect(self.path);self.db.row_factory=sqlite3.Row
   self.db.execute("PRAGMA foreign_keys=ON");self.db.execute("PRAGMA synchronous=FULL")
   version=self.db.execute("PRAGMA user_version").fetchone()[0]
-  if version>SCHEMA_VERSION:raise Fault("SCHEMA_TOO_NEW","数据库来自更新版本，已停止写入")
-  if version<SCHEMA_VERSION and self.path.stat().st_size:
-   backup=sqlite3.connect(self.path.with_suffix(f".before-v{version}.sqlite"));self.db.backup(backup);backup.close()
+  if version>SCHEMA_VERSION:
+   self.db.close()
+   raise Fault("SCHEMA_TOO_NEW","数据库来自更新版本，已停止写入",{"current_version":version,"supported_version":SCHEMA_VERSION})
+  backup_path=None
+  if version<SCHEMA_VERSION and self.path.exists() and self.path.stat().st_size:
+   backup_path=self.path.with_suffix(f".before-v{version}.sqlite")
+   backup=sqlite3.connect(backup_path);self.db.backup(backup);backup.close()
   for number in range(version+1,SCHEMA_VERSION+1):
    try:self.db.executescript("BEGIN IMMEDIATE;\n"+MIGRATIONS[number]+f"\nPRAGMA user_version={number};\nCOMMIT;")
-   except BaseException:self.db.rollback();raise
+   except BaseException as exc:
+    try:self.db.rollback()
+    except Exception:pass
+    self.db.close()
+    if isinstance(exc,Fault):raise
+    raise Fault("MIGRATION_FAILED",f"数据库从 v{version} 升级至 v{number} 失败，已保留原备份",{"from_version":version,"failed_version":number,"backup_path":str(backup_path) if backup_path else None}) from None
   self.db.execute("PRAGMA journal_mode=WAL")
+ @staticmethod
+ def restore_backup(db_path,backup_path):
+  target=Path(db_path);source=Path(backup_path)
+  if not source.is_file():raise Fault("BACKUP_NOT_FOUND","数据库回退备份不存在")
+  src=sqlite3.connect(source);dst=sqlite3.connect(target)
+  try:src.backup(dst)
+  finally:dst.close();src.close()
+  return {"restored":True,"db_path":str(target),"backup_path":str(source),"schema_version":sqlite3.connect(target).execute("PRAGMA user_version").fetchone()[0]}
  def close(self):self.db.close()
  def event(self,project_id,kind,data):
   now=time.time();cursor=self.db.execute("INSERT INTO events(project_id,kind,data,created_at) VALUES(?,?,?,?)",(project_id,kind,json.dumps(data,ensure_ascii=False),now));self.db.commit()

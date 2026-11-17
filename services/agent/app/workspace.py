@@ -6,6 +6,7 @@ from .paths import ALLOWED_EXT,TEXT_EXT,MEDIA_EXT,PRIVATE,selected_local,inside,
 from .storage import Database,SCHEMA_VERSION
 from .courses import CourseStore
 from .memory import MemoryStore
+from .providers import is_allowed_provider_url
 MAX_FILE=25*1024*1024;MAX_TEXT=256*1024;MAX_PROJECT=100*1024*1024;MAX_FILES=1000
 STARTER={"index.html":'<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>我的前端项目</title><link rel="stylesheet" href="styles.css"></head>\n<body><main><h1>你好，前端学习者</h1><p>编辑文件，保存后查看独立浏览器截图。</p></main><script src="main.js"></script></body></html>\n',"styles.css":'body { font-family: "Microsoft YaHei", sans-serif; color: #173d4c; background: #edf5f5; margin: 40px; }\nmain { background: white; padding: 32px; border-radius: 16px; }\n',"main.js":'// 在这里编写自己的 JavaScript。\n'}
 def compact(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(",",":"))
@@ -21,10 +22,14 @@ class Workspace:
  def __init__(self,data_dir,host_nonce=""):
   self.data_dir=selected_local(str(Path(data_dir).absolute()));self.data_dir.mkdir(parents=True,exist_ok=True);no_links(self.data_dir/"app.sqlite")
   self.storage=Database(self.data_dir/"app.sqlite");self.db=self.storage.db;self.blobs=self.data_dir/"blobs";self.blobs.mkdir(exist_ok=True);no_links(self.blobs)
-  self.host_nonce=host_nonce;self.tickets={};self.on_event=None;self.fault_hook=None
+  self.host_nonce=host_nonce;self.tickets={};self.on_event=None;self.fault_hook=None;self.live_preview_server=None
   self.database_id=self.setting("database_id") or self.setting("database_id",str(uuid.uuid4()))
   self.recover();self.courses=CourseStore(self);self.memory=MemoryStore(self);self.emit(None,"backend.started",{"schema_version":SCHEMA_VERSION})
- def close(self):self.storage.close()
+ def close(self):
+  if self.live_preview_server is not None:
+   try:self.live_preview_server.close()
+   except Exception:pass
+  self.storage.close()
  def emit(self,project_id,kind,data):
   event=self.storage.event(project_id,kind,data)
   if self.on_event:self.on_event(event)
@@ -119,7 +124,7 @@ class Workspace:
     after[name]=self.put_blob(data)
   total=sum(len(changes[n]) if n in changes and changes[n] is not None else inside(root,n).stat().st_size for n in after)
   if len(after)>MAX_FILES or total>MAX_PROJECT:raise Fault("SIZE_LIMIT","项目超过容量限制")
-  safety=self.snapshot(id,{"file.save":"自动：保存文件前","asset.import":"自动：导入素材前","snapshot.restore":"自动：恢复快照前"}.get(kind,"自动安全快照"),before,root)
+  safety=self.snapshot(id,{"file.save":"自动：保存文件前","asset.import":"自动：导入素材前","snapshot.restore":"自动：恢复快照前","curriculum.init_starter":"自动：载入章节项目模板前","curriculum.open_sandbox":"自动：重置章节项目沙盒前"}.get(kind,"自动安全快照"),before,root)
   self.db.execute("INSERT INTO operations VALUES(?,?,?,?,?,?,?,?,?)",(operation_id,id,kind,fingerprint,"prepared",compact(before),compact(after),None,time.time()));self.db.commit()
   try:
    for index,(name,data) in enumerate(changes.items()):
@@ -152,6 +157,11 @@ class Workspace:
   else:
    manifest=self.scan(root);id=str(uuid.uuid4());self.db.execute("INSERT INTO projects(id,root,name,created_at,revision) VALUES(?,?,?,?,?)",(id,str(root),root.name,time.time(),revision(manifest)));self.db.commit();self.snapshot(id,"打开时的安全快照",manifest,root)
   self.setting("workspace",{"project_id":id,"path":"index.html"});self.emit(id,"project.opened",{"project_id":id});return self.files(id)
+ def close_project(self,p):
+  only(p,set());prev=self.setting("workspace");closed_id=prev.get("project_id") if isinstance(prev,dict) else None
+  self.db.execute("DELETE FROM settings WHERE key='workspace'");self.db.commit()
+  if closed_id:self.emit(closed_id,"project.closed",{"project_id":closed_id})
+  return {"closed":True,"project_id":closed_id}
  def read(self,p):
   only(p,{"project_id","path"});id=string(p,"project_id");name=string(p,"path",limit=240);_,root,manifest,rev=self.current(id,True)
   if name not in manifest:raise Fault("FILE_NOT_FOUND","项目文件不存在")
@@ -255,8 +265,9 @@ class Workspace:
  def provider_save(self,p):
   only(p,{"base_url","model","native_schema","secret_reference","_host_nonce"})
   if not self.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")),self.host_nonce):raise Fault("AUTHORIZATION_REQUIRED","配置仅由主进程设置")
-  base=string(p,"base_url",limit=2000);url=urlparse(base);model=string(p,"model",limit=256)
-  if url.scheme!="https" or not url.netloc or url.username or url.password or url.query or url.fragment:raise Fault("PROVIDER_CONFIG","必须是无凭据HTTPS地址")
+  base=string(p,"base_url",limit=2000);model=string(p,"model",limit=256)
+  allowed,_=is_allowed_provider_url(base)
+  if not allowed:raise Fault("PROVIDER_CONFIG","必须是无凭据HTTPS地址或本机回环HTTP地址")
   native=p.get("native_schema",True)
   if type(native) is not bool:raise Fault("INVALID_PARAMS","native_schema必须为布尔值")
   ref=string(p,"secret_reference",default="windows-credential:primary",limit=200)
@@ -274,6 +285,7 @@ class Workspace:
   if method=="course.get":return self.courses.get(p)
   if method=="project.create":return self.create(p)
   if method=="project.open":return self.open(p)
+  if method=="project.close":return self.close_project(p)
   if method=="project.list":only(p,[]);return {"projects":self.list_projects()}
   if method=="project.files":only(p,{"project_id"});return self.files(string(p,"project_id"))
   if method=="file.read":return self.read(p)

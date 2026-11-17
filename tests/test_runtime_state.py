@@ -140,3 +140,22 @@ def test_budget_counts_and_hard_caps():
         budget.spend_step()
     assert Budget(model_calls=999).model_limit == 12
     assert Budget(tool_calls=999).tool_limit == 30
+
+
+def test_build_messages_includes_conversation_context():
+    from app.roles.prompts import build_messages
+
+    msgs = build_messages(
+        "visual",
+        intent="diagnose",
+        policy_snapshot={"chapter_id": "ch03"},
+        context={
+            "decisions": {
+                "student_request": "为什么字号没生效？",
+                "conversation_context": "第1轮[视觉设计] 问：调整字体 => 答：已建议设置 body font-size",
+            }
+        },
+    )
+    assert len(msgs) == 2
+    assert "此前多轮对话上下文" in msgs[1]["content"]
+    assert "第1轮[视觉设计]" in msgs[1]["content"]

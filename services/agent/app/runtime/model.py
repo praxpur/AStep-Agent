@@ -13,7 +13,9 @@ from typing import Any, Callable, Iterable, Protocol, runtime_checkable
 
 import httpx
 
-DEFAULT_TIMEOUT = 45.0
+from ..providers import is_allowed_provider_url
+
+DEFAULT_TIMEOUT = 90.0
 DEFAULT_MAX_RESPONSE_BYTES = 1_000_000
 
 
@@ -115,20 +117,27 @@ class CompatibleChatClient:
         transport: httpx.BaseTransport | None = None,
         client: httpx.Client | None = None,
     ):
-        if not isinstance(base_url, str) or not base_url.startswith("https://"):
-            raise ValueError("模型地址必须是无凭据 HTTPS 地址")
+        allowed, is_loopback = is_allowed_provider_url(base_url)
+        if not allowed:
+            raise ValueError("模型地址必须是无凭据 HTTPS 地址或本机回环 HTTP 地址")
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
         self.native_schema = bool(native_schema)
         self.max_response_bytes = int(max_response_bytes)
         self._owned = client is None
-        self._client = client or httpx.Client(
-            timeout=httpx.Timeout(timeout),
-            transport=transport,
-            follow_redirects=False,
-            headers={"Accept": "application/json"},
-        )
+        if client is not None:
+            self._client = client
+        else:
+            client_kwargs: dict[str, Any] = {
+                "timeout": httpx.Timeout(timeout),
+                "transport": transport,
+                "follow_redirects": False,
+                "headers": {"Accept": "application/json"},
+            }
+            if transport is None and is_loopback:
+                client_kwargs["trust_env"] = False
+            self._client = httpx.Client(**client_kwargs)
 
     def close(self) -> None:
         if self._owned:

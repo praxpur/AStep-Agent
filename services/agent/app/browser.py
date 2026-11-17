@@ -9,21 +9,43 @@ def browser_path():
  if os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):return Path(os.environ["PLAYWRIGHT_BROWSERS_PATH"])
  if getattr(sys,"frozen",False):return Path(sys.executable).parent.parent/"browsers"
  return Path(__file__).resolve().parents[3]/".tools"/"browsers"
+def check_browser_installation(browsers_dir=None):
+ root=Path(browsers_dir) if browsers_dir is not None else browser_path()
+ if not root.is_dir():
+  return {"ready":False,"reason":"missing_directory","browsers_path":str(root),"message":"内置浏览器组件目录缺失，独立预览、多视口检查与逻辑沙箱暂不可用；本地文件编辑、快照恢复、课程阅读与静态导出不受影响。请重新运行安装包修复或检查内置浏览器目录。"}
+ candidates=[
+  *(sorted(root.glob("chromium-*/chrome-win64/chrome.exe"))),
+  *(sorted(root.glob("chromium-*/chrome-linux*/chrome"))),
+  *(sorted(root.glob("chromium-*/chrome-mac*/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"))),
+  *(sorted(root.glob("chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe"))),
+  *(sorted(root.glob("chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell"))),
+ ]
+ valid=[p for p in candidates if p.is_file() and p.stat().st_size>0]
+ if not valid:
+  return {"ready":False,"reason":"missing_or_corrupt_executable","browsers_path":str(root),"message":"内置浏览器可执行组件缺失或已损坏，独立预览、多视口检查与逻辑沙箱暂不可用；本地文件编辑、快照恢复、课程阅读与静态导出不受影响。请重新运行安装包修复或检查内置浏览器目录。"}
+ return {"ready":True,"browsers_path":str(root),"executable":str(valid[0])}
+def ensure_browser_ready(browsers_dir=None):
+ info=check_browser_installation(browsers_dir)
+ if not info["ready"]:
+  raise Fault("BROWSER_UNAVAILABLE",info["message"],{"browsers_path":info["browsers_path"],"reason":info["reason"],"non_browser_features_available":True})
+ return Path(info["browsers_path"])
 async def capture(html=DEMO_HTML,timeout=10,*,files=None,entry="index.html",storage_state=None):
  if files is None:
   if len(html)>128000:raise Fault("SIZE_LIMIT","预览代码超过限制")
   files={"index.html":html.encode()}
  if sum(len(data) for data in files.values())>32*1024*1024:raise Fault("SIZE_LIMIT","预览revision超过32MiB限制")
+ browsers_dir=ensure_browser_ready()
  command=[sys.executable,"--browser-worker"] if getattr(sys,"frozen",False) else [sys.executable,str(Path(__file__).resolve().parents[1]/"main.py"),"--browser-worker"]
  proc=await asyncio.create_subprocess_exec(*command,stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,creationflags=0x08000000 if os.name=="nt" else 0);job=None
  try:
   job=WindowsJob(proc.pid)
-  payload={"files":{n:base64.b64encode(d).decode() for n,d in files.items()},"entry":entry,"browsers":str(browser_path()),"storage_state":storage_state or {}}
+  payload={"files":{n:base64.b64encode(d).decode() for n,d in files.items()},"entry":entry,"browsers":str(browsers_dir),"storage_state":storage_state or {}}
   out,_=await asyncio.wait_for(proc.communicate(json.dumps(payload,ensure_ascii=False).encode()),timeout)
-  if proc.returncode:raise Fault("BROWSER_UNAVAILABLE","独立浏览器工作进程失败")
+  if proc.returncode:raise Fault("BROWSER_UNAVAILABLE","内置浏览器工作进程异常退出；本地文件编辑、快照恢复、课程阅读与静态导出仍可正常使用。",{"browsers_path":str(browsers_dir),"non_browser_features_available":True})
   if len(out)>1800000:raise Fault("SIZE_LIMIT","浏览器结果超过限制")
-  result=json.loads(out)
-  if "error" in result:raise Fault(result.get("error_code","BROWSER_UNAVAILABLE"),result["error"])
+  try:result=json.loads(out)
+  except ValueError:raise Fault("BROWSER_UNAVAILABLE","内置浏览器组件返回异常输出，可能已损坏；非浏览器功能仍可正常使用。",{"browsers_path":str(browsers_dir),"non_browser_features_available":True}) from None
+  if "error" in result:raise Fault(result.get("error_code","BROWSER_UNAVAILABLE"),result["error"],result.get("details") or {"browsers_path":str(browsers_dir),"non_browser_features_available":True})
   return result
  except asyncio.TimeoutError:raise Fault("TOOL_TIMEOUT","浏览器超时，已关闭整个工作进程树") from None
  finally:

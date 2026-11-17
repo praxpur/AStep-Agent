@@ -112,6 +112,8 @@ class CourseStore:
  def import_directory(self,params):
   from .workspace import only
   only(params,{"_authorized_path","_host_nonce"});root=self.work.grant(params)
+  return self.install_package_dir(root)
+ def install_package_dir(self,root):
   if overlaps(root,self.work.data_dir):fail("COURSE_PATH_DENIED","课程目录不能与应用数据重叠")
   files=capture_directory(root);manifest,payload=validate_package(files);hash=sha(files["manifest.json"])
   existing=self.db.execute("SELECT installation_id,manifest_hash FROM courses WHERE course_id=? AND course_version=?",(manifest.course_id,manifest.course_version)).fetchone()

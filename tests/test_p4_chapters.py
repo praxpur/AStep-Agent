@@ -767,3 +767,61 @@ def test_p01_to_p08_all_assignments_resolve_from_p4_package(desk):
         decisions={"p05.priority": "class 选择器权重大于元素选择器"},
     )
     assert res_p05["status"] == "completed"
+
+
+def test_git_setup_and_project_terminal_dispatch(desk, monkeypatch):
+    import asyncio
+    import app.main as main_mod
+    from app.protocol import Request
+
+    work, tmp_path = desk
+    proj = _create_project(work, tmp_path, "Git部署与终端实测")
+    pid = proj["project_id"]
+    root = Path(proj["root"])
+
+    def rpc_call(method: str, params: dict):
+        return asyncio.run(main_mod.dispatch(Request(v=1, id="t-" + method.replace(".", "_"), method=method, params=params), {}, work))
+
+    # 1) git.setup 一键部署
+    setup_res = rpc_call(
+        "git.setup",
+        {
+            "project_id": pid,
+            "user_name": "LiBai Learner",
+            "user_email": "libai@web-course.local",
+            "init_archive": True,
+            "initial_commit": True,
+        },
+    )
+    assert (root / ".gitignore").is_file()
+    assert (root / "docs" / "learning-log.md").is_file()
+    files_after = work.files(pid)["files"]
+    assert any(f["path"] == "docs/learning-log.md" for f in files_after)
+    if shutil.which("git"):
+        assert setup_res["status"] == "ok"
+        assert setup_res["git_info"]["is_repo"] is True
+        assert setup_res["git_info"]["recent_commit"] is not None
+
+    # 2) terminal.exec 内建导航、真实命令与路径边界拦截
+    cd_res = rpc_call("terminal.exec", {"project_id": pid, "command": "cd docs", "cwd_rel": ""})
+    assert cd_res["exit_code"] == 0
+    assert cd_res["cwd_rel"] == "docs"
+
+    pwd_res = rpc_call("terminal.exec", {"project_id": pid, "command": "pwd", "cwd_rel": "docs"})
+    assert pwd_res["exit_code"] == 0
+    assert "docs" in pwd_res["stdout"]
+
+    with pytest.raises(Fault) as escape_err:
+        rpc_call("terminal.exec", {"project_id": pid, "command": "cd ../..", "cwd_rel": "docs"})
+    assert escape_err.value.code == "PATH_DENIED"
+
+    echo_res = rpc_call("terminal.exec", {"project_id": pid, "command": 'Write-Output "terminal-ready"', "cwd_rel": ""})
+    assert echo_res["exit_code"] == 0
+    assert "terminal-ready" in echo_res["stdout"]
+
+    # 3) 模拟未安装 Git 时优雅降级仍生成学习档案
+    proj2 = _create_project(work, tmp_path, "无Git一键档案")
+    monkeypatch.setattr(shutil, "which", lambda _cmd: None)
+    deg_res = rpc_call("git.setup", {"project_id": proj2["project_id"]})
+    assert deg_res["status"] == "degraded_no_git"
+    assert (Path(proj2["root"]) / "docs" / "learning-log.md").is_file()

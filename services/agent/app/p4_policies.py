@@ -14,6 +14,7 @@ import copy
 import hashlib
 import json
 import shutil
+import sys
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -278,13 +279,156 @@ _CH05_ELECTIVE_PROPERTIES: dict[str, list[str]] = {
 }
 
 
+_CH03_CANDIDATE_FALLBACK: dict[str, Any] = {
+    "schema_version": 1,
+    "id": "ch03.policy.candidate",
+    "chapter_id": "ch03",
+    "role_id": "visual",
+    "knowledge_ids": [
+        "ch03.1.css_overview",
+        "ch03.2.creation_and_selectors",
+        "ch03.3.typography_color",
+        "ch03.4.box_display_cascade",
+    ],
+    "output_types": ["design_spec", "patch_proposal", "diagnostic_report"],
+    "tool_ids": [
+        "read_project",
+        "retrieve_course",
+        "propose_patch",
+        "validate_patch",
+        "capture_preview",
+        "snapshot",
+    ],
+    "write_scopes": ["index.html", "*.html", "*.css"],
+    "html_rules": {
+        "tags": [
+            "html", "head", "meta", "title", "link", "style", "body", "div", "p", "span", "a", "img",
+            "br", "hr", "em", "strong", "pre", "blockquote", "h1", "h2", "h3", "h4", "h5", "ul", "ol",
+            "li", "table", "thead", "tbody", "tr", "th", "td", "section", "article", "header", "nav",
+            "main", "footer", "address",
+        ],
+        "attributes": [
+            "charset", "name", "content", "lang", "id", "class", "style", "title", "href", "src", "alt", "rel",
+        ],
+        "url_kinds": ["relative", "fragment"],
+    },
+    "css_rules": {
+        "properties": {
+            "color": [],
+            "background": [],
+            "background-color": [],
+            "background-image": [],
+            "background-repeat": ["repeat", "repeat-x", "repeat-y", "no-repeat", "no-repeat,repeat"],
+            "background-position": [],
+            "background-attachment": ["scroll", "fixed", "inherit"],
+            "background-size": [],
+            "background-clip": ["border-box", "padding-box", "content-box"],
+            "background-origin": ["padding-box", "border-box", "content-box"],
+            "background-blend-mode": [
+                "normal", "multiply", "screen", "overlay", "darken", "lighten",
+                "color-dodge", "saturation", "color", "luminosity",
+            ],
+            "font": [],
+            "font-family": [],
+            "font-size": [],
+            "font-weight": [],
+            "font-style": ["normal", "italic", "oblique"],
+            "font-variant": ["normal", "small-caps"],
+            "text-align": ["left", "center", "right", "justify"],
+            "text-indent": [],
+            "line-height": [],
+            "word-spacing": [],
+            "letter-spacing": [],
+            "text-decoration": ["none", "underline", "overline", "line-through"],
+            "text-transform": ["none", "uppercase", "lowercase", "capitalize"],
+            "white-space": ["normal", "pre", "nowrap", "pre-wrap", "pre-line"],
+            "text-overflow": ["clip", "ellipsis"],
+            "text-shadow": [],
+            "vertical-align": ["top", "middle", "bottom"],
+            "display": ["none", "block", "inline", "inline-block"],
+            "visibility": ["hidden"],
+            "width": [],
+            "height": [],
+            "margin": [],
+            "padding": [],
+            "padding-top": [],
+            "padding-bottom": [],
+            "border": [],
+            "border-style": [
+                "none", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset",
+            ],
+            "border-width": [],
+            "border-color": [],
+            "border-top": [],
+            "border-right": [],
+            "border-bottom": [],
+            "border-left": [],
+            "border-top-style": [
+                "none", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset",
+            ],
+            "border-right-style": [
+                "none", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset",
+            ],
+            "border-bottom-style": [
+                "none", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset",
+            ],
+            "border-left-style": [
+                "none", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset",
+            ],
+            "border-top-width": [],
+            "border-right-width": [],
+            "border-bottom-width": [],
+            "border-left-width": [],
+            "border-top-color": [],
+            "border-right-color": [],
+            "border-bottom-color": [],
+            "border-left-color": [],
+            "border-collapse": ["separate", "collapse"],
+            "border-radius": [],
+            "border-top-left-radius": [],
+            "border-top-right-radius": [],
+            "border-bottom-right-radius": [],
+            "border-bottom-left-radius": [],
+            "box-shadow": [],
+            "border-image": [],
+            "border-image-source": [],
+            "border-image-slice": [],
+            "border-image-width": [],
+            "border-image-outset": [],
+            "border-image-repeat": ["stretch", "repeat", "round", "space"],
+            "list-style-type": [
+                "none", "disc", "circle", "square", "decimal", "decimal-leading-zero",
+                "lower-alpha", "upper-alpha", "lower-latin", "upper-latin", "lower-roman", "upper-roman",
+            ],
+            "list-style-position": ["inside", "outside"],
+            "list-style-image": [],
+            "content": [],
+        },
+        "at_rules": ["import"],
+    },
+    "js_rules": {"node_types": [], "globals": [], "member_access": "deny", "allowed_members": []},
+    "external_network": False,
+    "dependency_changes": False,
+    "review_state": "needs_review",
+    "model_call_limit": 12,
+    "tool_call_limit": 30,
+}
+
+
 def _repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
 def _load_ch03_candidate() -> dict[str, Any]:
-    candidate_path = _repo_root() / "tests" / "fixtures" / "p3-corpus" / "ch03.policy.candidate.json"
-    return json.loads(candidate_path.read_text(encoding="utf-8"))
+    candidates = [
+        _repo_root() / "tests" / "fixtures" / "p3-corpus" / "ch03.policy.candidate.json",
+        Path.cwd() / "tests" / "fixtures" / "p3-corpus" / "ch03.policy.candidate.json",
+        Path(sys.executable).resolve().parent / "courses" / "ch03.policy.candidate.json",
+    ]
+    for candidate_path in candidates:
+        if candidate_path.is_file():
+            return json.loads(candidate_path.read_text(encoding="utf-8"))
+    return copy.deepcopy(_CH03_CANDIDATE_FALLBACK)
 
 
 def _dedup_list(items: list[str]) -> list[str]:
@@ -308,7 +452,7 @@ def _ch01_policy() -> dict[str, Any]:
             "snapshot",
             "export_site",
         ],
-        "write_scopes": ["index.html"],
+        "write_scopes": ["index.html", "docs/*.md", "*.md", "*.txt"],
         "html_rules": {
             "tags": [
                 "html",

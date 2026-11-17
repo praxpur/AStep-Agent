@@ -16,3 +16,13 @@ if ($LASTEXITCODE -ne 0) { throw "Cargo metadata failed" }
 & "$PSScriptRoot/package-sidecar.ps1"
 & npm.cmd run desktop -- build
 if ($LASTEXITCODE -ne 0) { throw "Tauri build failed" }
+
+$Pkg = Get-Content -LiteralPath "$Repo/package.json" -Raw | ConvertFrom-Json
+$Version = $Pkg.version
+$BundleNsis = "$Repo/apps/desktop/src-tauri/target/release/bundle/nsis/Frontend Learning Agent_${Version}_x64-setup.exe"
+$UnifiedInstaller = "$Repo/artifacts/FrontendLearningAgent-${Version}-x64-setup.exe"
+if (-not (Test-Path -LiteralPath $BundleNsis)) { throw "Expected NSIS installer not found: $BundleNsis" }
+Move-Item -LiteralPath $BundleNsis -Destination $UnifiedInstaller -Force
+$Hash = (Get-FileHash -LiteralPath $UnifiedInstaller -Algorithm SHA256).Hash.ToLower()
+"$Hash  FrontendLearningAgent-${Version}-x64-setup.exe" | Set-Content -LiteralPath "$Repo/artifacts/SHA256SUMS.txt" -Encoding utf8
+Write-Host "Unified installer: $UnifiedInstaller (SHA256: $Hash)"

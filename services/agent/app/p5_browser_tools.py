@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
-from .browser import browser_path
+from .browser import ensure_browser_ready
 from .protocol import Fault
 from .winjob import WindowsJob
 
@@ -104,12 +104,27 @@ def _run_worker(payload: dict[str, Any], timeout: float) -> dict[str, Any]:
             proc.wait()
 
     if proc.returncode:
-        raise Fault("BROWSER_UNAVAILABLE", "独立浏览器工作进程失败")
+        raise Fault(
+            "BROWSER_UNAVAILABLE",
+            "内置浏览器工作进程异常退出，逻辑/多视口/存储验证暂不可用；本地文件编辑、快照恢复、课程阅读与静态导出不受影响。",
+            {"browsers_path": payload.get("browsers"), "non_browser_features_available": True},
+        )
     if len(out) > MAX_OUTPUT_BYTES:
         raise Fault("SIZE_LIMIT", "浏览器工具返回结果超过限制")
-    result = json.loads(out.decode("utf-8"))
+    try:
+        result = json.loads(out.decode("utf-8"))
+    except ValueError:
+        raise Fault(
+            "BROWSER_UNAVAILABLE",
+            "内置浏览器组件返回异常输出，可能已损坏；非浏览器功能仍可正常使用。",
+            {"browsers_path": payload.get("browsers"), "non_browser_features_available": True},
+        ) from None
     if "error" in result:
-        raise Fault(result.get("error_code", "BROWSER_UNAVAILABLE"), result["error"])
+        raise Fault(
+            result.get("error_code", "BROWSER_UNAVAILABLE"),
+            result["error"],
+            result.get("details") or {"browsers_path": payload.get("browsers"), "non_browser_features_available": True},
+        )
     return result
 
 
@@ -130,13 +145,14 @@ def run_logic_cases(js_source: str, cases: list[dict[str, Any]], *, timeout: int
         "index.html": base64.b64encode(html.encode("utf-8")).decode("ascii"),
         "student.js": base64.b64encode(js_source.encode("utf-8")).decode("ascii"),
     }
+    browsers_dir = ensure_browser_ready()
     payload = {
         "task": "logic_cases",
         "files": files,
         "entry": "index.html",
         "cases": cases,
         "timeout_ms": max(int(timeout * 1000) + 5000, 15000),
-        "browsers": str(browser_path()),
+        "browsers": str(browsers_dir),
     }
     raw = _run_worker(payload, timeout=float(timeout))
     results: list[dict[str, Any]] = []
@@ -197,13 +213,14 @@ def capture_responsive(
     if not vp_list or any(w <= 0 or h <= 0 for w, h in vp_list):
         raise Fault("INVALID_PARAMS", "视口尺寸必须是正整数")
 
+    browsers_dir = ensure_browser_ready()
     payload = {
         "task": "responsive",
         "files": {name: base64.b64encode(data).decode("ascii") for name, data in files.items()},
         "entry": entry,
         "viewports": vp_list,
         "timeout_ms": max(int(timeout * 1000) + 5000, 15000),
-        "browsers": str(browser_path()),
+        "browsers": str(browsers_dir),
     }
     return _run_worker(payload, timeout=float(timeout))
 
@@ -225,6 +242,7 @@ def verify_storage_isolation(
     if entry not in files:
         raise Fault("FILE_NOT_FOUND", f"入口文件 {entry} 不存在")
 
+    browsers_dir = ensure_browser_ready()
     preserved_input_state = copy.deepcopy(storage_state) if storage_state else {}
     payload = {
         "task": "storage_isolation",
@@ -234,7 +252,7 @@ def verify_storage_isolation(
         "test_mode": bool(test_mode),
         "actions": list(actions or ()),
         "timeout_ms": max(int(timeout * 1000) + 5000, 15000),
-        "browsers": str(browser_path()),
+        "browsers": str(browsers_dir),
     }
     result = _run_worker(payload, timeout=float(timeout))
     if test_mode:
@@ -576,7 +594,26 @@ def worker_main() -> None:
                 result = {"error_code": "INVALID_PARAMS", "error": f"未知浏览器任务: {task}"}
         sys.stdout.write(json.dumps(result, ensure_ascii=False))
     except Exception as exc:
-        sys.stdout.write(json.dumps({"error_code": "BROWSER_UNAVAILABLE", "error": str(exc)}, ensure_ascii=False))
+        from playwright.sync_api import TimeoutError as BrowserTimeout
+
+        timed_out = isinstance(exc, BrowserTimeout)
+        sys.stdout.write(
+            json.dumps(
+                {
+                    "error_code": "TOOL_TIMEOUT" if timed_out else "BROWSER_UNAVAILABLE",
+                    "error": (
+                        "浏览器页面超时，已关闭工作进程树"
+                        if timed_out
+                        else "内置浏览器组件启动失败或已损坏，逻辑/多视口/存储验证暂不可用；本地编辑、快照、课程阅读与静态导出仍可使用。"
+                    ),
+                    "details": {
+                        "browsers_path": str(request.get("browsers", "")),
+                        "non_browser_features_available": True,
+                    },
+                },
+                ensure_ascii=False,
+            )
+        )
     finally:
         server.shutdown()
         server.server_close()

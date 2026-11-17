@@ -24,22 +24,22 @@ ROLES: dict[str, RoleDefinition] = {
     "visual": RoleDefinition(
         id="visual",
         title="视觉设计",
-        description="颜色、字号、间距、边框与可读性；产物以 CSS 提案为主。",
-        outputs=("patch_proposal", "design_spec"),
+        description="颜色、字号、间距、边框与可读性；产物以 CSS 提案、设计方案或诊断为主。",
+        outputs=("patch_proposal", "design_spec", "diagnostic_report"),
         default_output="patch_proposal",
     ),
     "semantic": RoleDefinition(
         id="semantic",
         title="语义结构",
-        description="HTML 结构、标题层级与正文可读性；可提交结构提案或诊断。",
-        outputs=("patch_proposal", "diagnostic_report"),
+        description="HTML 结构、标题层级与正文可读性；可提交结构提案、设计说明或诊断。",
+        outputs=("patch_proposal", "diagnostic_report", "design_spec"),
         default_output="patch_proposal",
     ),
     "layout": RoleDefinition(
         id="layout",
         title="布局",
-        description="文档流、盒模型、内外边距与对齐；产物为提案或设计说明。",
-        outputs=("patch_proposal", "design_spec"),
+        description="文档流、盒模型、内外边距与对齐；产物为提案、设计说明或诊断。",
+        outputs=("patch_proposal", "design_spec", "diagnostic_report"),
         default_output="patch_proposal",
     ),
     "tutor": RoleDefinition(

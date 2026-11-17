@@ -7,7 +7,7 @@ use tauri::{Emitter,Manager,State};
 use tokio::sync::oneshot;
 const MAX_LINE:usize=2*1024*1024;
 const CREDENTIAL_TARGET:&str="dev.frontend-learning-agent.desktop/provider/primary";
-const METHODS:&[&str]=&["task.start","task.status","task.cancel","task.decide","task.proposal","task.apply","task.runs","task.run","git.detect","git.status","project.derive","preview.responsive","preview.storage_verify","logic.run_cases","memory.list","memory.toggle","memory.record","memory.confirm","memory.reject","memory.edit","memory.state.set","memory.delete","memory.reset","release.check","release.adapters","release.export","knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","project.create","project.open","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.probe","preview.capture"];
+const METHODS:&[&str]=&["curriculum.bootstrap","curriculum.init_starter","curriculum.open_sandbox","preview.live","workspace.tools.get","workspace.tools.save","workspace.open_external","task.start","task.status","task.cancel","task.decide","task.proposal","task.apply","task.runs","task.run","git.detect","git.status","git.setup","terminal.exec","project.derive","preview.responsive","preview.storage_verify","logic.run_cases","memory.list","memory.toggle","memory.record","memory.confirm","memory.reject","memory.edit","memory.state.set","memory.delete","memory.reset","release.check","release.adapters","release.export","knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","project.create","project.open","project.close","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.probe","preview.capture"];
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request{v:u8,id:String,method:String,params:Value}
@@ -52,10 +52,22 @@ impl Agent {
 }
 impl Drop for Agent{fn drop(&mut self){self.stop();}}
 struct Grant{path:PathBuf,method:&'static str,created:Instant}
-struct Host{agent:Mutex<Option<Arc<Agent>>>,grants:Mutex<HashMap<String,Grant>>,executable:PathBuf,data_dir:PathBuf}
-impl Host{fn get(&self)->Result<Arc<Agent>,String>{self.agent.lock().map_err(|_|"Host unavailable")?.clone().ok_or("SIDECAR_UNAVAILABLE".into())}fn stop(&self){if let Ok(agent)=self.get(){agent.stop();}}}
+struct Host{agent:Mutex<Option<Arc<Agent>>>,startup_error:Mutex<Option<String>>,grants:Mutex<HashMap<String,Grant>>,executable:PathBuf,data_dir:PathBuf}
+impl Host{
+ fn get(&self)->Result<Arc<Agent>,String>{
+  if let Some(agent)=self.agent.lock().map_err(|_|"Host unavailable")?.clone(){return Ok(agent)}
+  let reason=self.startup_error.lock().ok().and_then(|e|e.clone()).unwrap_or_else(||"SIDECAR_UNAVAILABLE: 打包后台未启动或组件缺失，请检查应用安装目录并点击“重连后台”或重新安装修复。".into());
+  Err(reason)
+ }
+ fn stop(&self){if let Ok(agent)=self.get(){agent.stop();}}
+}
 #[tauri::command]
 async fn select_path(kind:String,host:State<'_,Host>)->Result<Option<Value>,String>{
+ if kind=="custom_editor"||kind=="custom_browser"{
+  let title=if kind=="custom_editor"{"选择自定义编辑器程序"}else{"选择外置浏览器程序"};
+  let file=rfd::AsyncFileDialog::new().set_title(title).add_filter("可执行程序",&["exe","cmd","bat"]).pick_file().await;
+  return Ok(file.map(|f|json!({"token":"","display_path":f.path().to_string_lossy().to_string()})));
+ }
  let method=match kind.as_str(){"course_package"=>"course.import","project_parent"=>"project.create","project_derive"=>"project.derive","project_open"=>"project.open","asset"=>"asset.import","export"=>"export.site","release_export"=>"release.export",_=>return Err("PATH_KIND_DENIED".into())};
  let file=if kind=="asset"{rfd::AsyncFileDialog::new().set_title("选择导入素材").pick_file().await}else{rfd::AsyncFileDialog::new().set_title("选择本机目录").pick_folder().await};
  if let Some(file)=file{let path=file.path().to_path_buf();let token=uuid::Uuid::new_v4().to_string();let display=path.to_string_lossy().to_string();let mut grants=host.grants.lock().map_err(|_|"Grant unavailable")?;grants.retain(|_,g|g.created.elapsed()<Duration::from_secs(300));if grants.len()>=32{return Err("GRANT_LIMIT".into())}grants.insert(token.clone(),Grant{path,method,created:Instant::now()});Ok(Some(json!({"token":token,"display_path":display})))}else{Ok(None)}
@@ -76,14 +88,33 @@ async fn agent_request(request:Request,host:State<'_,Host>)->Result<Value,String
 struct ProviderConfig{base_url:String,model:String,native_schema:bool}
 #[tauri::command]
 async fn provider_save_config(config:ProviderConfig,secret:Option<String>,clear_secret:bool,host:State<'_,Host>)->Result<Value,String>{
- let url=url::Url::parse(&config.base_url).map_err(|_|"PROVIDER_CONFIG")?;if url.scheme()!="https"||url.host_str().is_none()||!url.username().is_empty()||url.password().is_some()||url.query().is_some()||url.fragment().is_some()||config.base_url.len()>2000||config.model.is_empty()||config.model.len()>256{return Err("PROVIDER_CONFIG".into())}
+ let url=url::Url::parse(&config.base_url).map_err(|_|"PROVIDER_CONFIG")?;
+ let is_loopback=matches!(url.host_str(),Some("127.0.0.1"|"localhost"|"[::1]"|"::1"));
+ let scheme_ok=url.scheme()=="https"||(url.scheme()=="http"&&is_loopback);
+ if !scheme_ok||url.host_str().is_none()||!url.username().is_empty()||url.password().is_some()||url.query().is_some()||url.fragment().is_some()||config.base_url.len()>2000||config.model.is_empty()||config.model.len()>256{return Err("PROVIDER_CONFIG".into())}
  let agent=host.get()?;if !agent.ready.load(Ordering::Acquire){return Err("HANDSHAKE_REQUIRED".into())}let before=credentials::read(CREDENTIAL_TARGET)?;let new_secret=secret.filter(|value|!value.is_empty());
  if clear_secret{credentials::delete(CREDENTIAL_TARGET)?;}else if let Some(value)=new_secret.as_ref(){credentials::write(CREDENTIAL_TARGET,value)?;}
  let present=credentials::read(CREDENTIAL_TARGET)?.is_some();let params=json!({"base_url":config.base_url,"model":config.model,"native_schema":config.native_schema,"secret_reference":if present{"windows-credential:primary"}else{"not_configured"},"_host_nonce":&agent.nonce});
  match agent.call("provider.config.save",params,uuid::Uuid::new_v4().to_string()).await{Ok(mut result)=>{result["secret_configured"]=json!(present);Ok(result)},Err(error)=>{if let Some(value)=before{let _=credentials::write(CREDENTIAL_TARGET,&value);}else{let _=credentials::delete(CREDENTIAL_TARGET);}Err(error)}}
 }
 #[tauri::command]
-async fn agent_restart(app:tauri::AppHandle,host:State<'_,Host>)->Result<Value,String>{let old=host.agent.lock().map_err(|_|"Host unavailable")?.take();if let Some(old)=old{old.stop();}host.grants.lock().unwrap().clear();let agent=Arc::new(Agent::start(&host.executable,&host.data_dir,app)?);*host.agent.lock().unwrap()=Some(agent);Ok(json!({"restarted":true}))}
+async fn agent_restart(app:tauri::AppHandle,host:State<'_,Host>)->Result<Value,String>{
+ let old=host.agent.lock().map_err(|_|"Host unavailable")?.take();
+ if let Some(old)=old{old.stop();}
+ host.grants.lock().unwrap().clear();
+ match Agent::start(&host.executable,&host.data_dir,app){
+  Ok(started)=>{
+   let agent=Arc::new(started);
+   *host.agent.lock().unwrap()=Some(agent);
+   *host.startup_error.lock().unwrap()=None;
+   Ok(json!({"restarted":true}))
+  }
+  Err(err)=>{
+   *host.startup_error.lock().unwrap()=Some(err.clone());
+   Err(err)
+  }
+ }
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TaskStart{project_id:String,installation_id:String,assignment_id:String,mode:String,intent:String,decisions:Option<Value>}
@@ -98,4 +129,18 @@ async fn task_start(config:TaskStart,host:State<'_,Host>)->Result<Value,String>{
  let params=json!({"project_id":config.project_id,"installation_id":config.installation_id,"assignment_id":config.assignment_id,"mode":config.mode,"intent":config.intent,"decisions":config.decisions.unwrap_or_else(||json!({})),"_host_nonce":&agent.nonce,"_api_key":secret});
  agent.call("task.start",params,uuid::Uuid::new_v4().to_string()).await
 }
-fn main(){tauri::Builder::default().setup(|app|{let executable=app.path().resource_dir()?.join("agent/fla-agent.exe");let data_dir=app.path().app_data_dir()?.join("agent");let agent=Agent::start(&executable,&data_dir,app.handle().clone()).map_err(std::io::Error::other)?;app.manage(Host{agent:Mutex::new(Some(Arc::new(agent))),grants:Mutex::new(HashMap::new()),executable,data_dir});Ok(())}).invoke_handler(tauri::generate_handler![agent_request,select_path,provider_save_config,agent_restart,task_start]).build(tauri::generate_context!()).expect("Desktop startup failed").run(|app,event|{if matches!(event,tauri::RunEvent::Exit){if let Some(host)=app.try_state::<Host>(){host.stop();}}});}
+#[tauri::command]
+fn window_control(action:String,window:tauri::WebviewWindow)->Result<bool,String>{
+ match action.as_str(){
+  "drag"=>{window.start_dragging().map_err(|e|e.to_string())?;Ok(true)}
+  "minimize"=>{window.minimize().map_err(|e|e.to_string())?;Ok(true)}
+  "toggle_maximize"=>{if window.is_maximized().map_err(|e|e.to_string())?{window.unmaximize().map_err(|e|e.to_string())?;Ok(false)}else{window.maximize().map_err(|e|e.to_string())?;Ok(true)}}
+  "is_maximized"=>window.is_maximized().map_err(|e|e.to_string()),
+  "close"=>{window.close().map_err(|e|e.to_string())?;Ok(true)}
+  "theme_light"=>{window.set_theme(Some(tauri::Theme::Light)).map_err(|e|e.to_string())?;Ok(true)}
+  "theme_dark"=>{window.set_theme(Some(tauri::Theme::Dark)).map_err(|e|e.to_string())?;Ok(true)}
+  "theme_system"=>{window.set_theme(None).map_err(|e|e.to_string())?;Ok(true)}
+  _=>Err("INVALID_WINDOW_ACTION".into()),
+ }
+}
+fn main(){tauri::Builder::default().setup(|app|{let executable=app.path().resource_dir()?.join("agent/fla-agent.exe");let data_dir=app.path().app_data_dir()?.join("agent");let (agent,startup_error)=match Agent::start(&executable,&data_dir,app.handle().clone()){Ok(a)=>(Some(Arc::new(a)),None),Err(e)=>(None,Some(e))};app.manage(Host{agent:Mutex::new(agent),startup_error:Mutex::new(startup_error),grants:Mutex::new(HashMap::new()),executable,data_dir});Ok(())}).invoke_handler(tauri::generate_handler![agent_request,select_path,provider_save_config,agent_restart,task_start,window_control]).build(tauri::generate_context!()).expect("Desktop startup failed").run(|app,event|{if matches!(event,tauri::RunEvent::Exit){if let Some(host)=app.try_state::<Host>(){host.stop();}}});}

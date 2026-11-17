@@ -31,6 +31,7 @@
         "system.shutdown",
         "project.create",
         "project.open",
+        "project.close",
         "project.list",
         "project.files",
         "file.read",
@@ -67,6 +68,8 @@
         "task.run",
         "git.detect",
         "git.status",
+        "git.setup",
+        "terminal.exec",
         "project.derive",
         "preview.responsive",
         "preview.storage_verify",
@@ -82,7 +85,14 @@
         "memory.reset",
         "release.check",
         "release.adapters",
-        "release.export"
+        "release.export",
+        "curriculum.bootstrap",
+        "curriculum.init_starter",
+        "curriculum.open_sandbox",
+        "preview.live",
+        "workspace.tools.get",
+        "workspace.tools.save",
+        "workspace.open_external"
       ]
     },
     "params": {
