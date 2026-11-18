@@ -6,9 +6,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .schemas import DesignSpec, DiagnosticReport, PatchProposal, schema_model, json_schema
+from .schemas import DesignSpec, DiagnosticReport, ExplainAnswer, PatchProposal, schema_model, json_schema
 
-OUTPUT_TYPES = ("design_spec", "patch_proposal", "diagnostic_report")
+OUTPUT_TYPES = ("design_spec", "patch_proposal", "diagnostic_report", "explain_answer")
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,30 +24,30 @@ ROLES: dict[str, RoleDefinition] = {
     "visual": RoleDefinition(
         id="visual",
         title="视觉设计",
-        description="颜色、字号、间距、边框与可读性；产物以 CSS 提案、设计方案或诊断为主。",
-        outputs=("patch_proposal", "design_spec", "diagnostic_report"),
+        description="颜色、字号、间距、边框与可读性；产物以 CSS 提案、设计方案、答疑或诊断为主。",
+        outputs=("patch_proposal", "design_spec", "diagnostic_report", "explain_answer"),
         default_output="patch_proposal",
     ),
     "semantic": RoleDefinition(
         id="semantic",
         title="语义结构",
-        description="HTML 结构、标题层级与正文可读性；可提交结构提案、设计说明或诊断。",
-        outputs=("patch_proposal", "diagnostic_report", "design_spec"),
+        description="HTML 结构、标题层级与正文可读性；可提交结构提案、设计说明、答疑或诊断。",
+        outputs=("patch_proposal", "diagnostic_report", "design_spec", "explain_answer"),
         default_output="patch_proposal",
     ),
     "layout": RoleDefinition(
         id="layout",
         title="布局",
-        description="文档流、盒模型、内外边距与对齐；产物为提案、设计说明或诊断。",
-        outputs=("patch_proposal", "design_spec", "diagnostic_report"),
+        description="文档流、盒模型、内外边距与对齐；产物为提案、设计说明、答疑或诊断。",
+        outputs=("patch_proposal", "design_spec", "diagnostic_report", "explain_answer"),
         default_output="patch_proposal",
     ),
     "tutor": RoleDefinition(
         id="tutor",
         title="诊断导师",
-        description="只读诊断，解释规则边界与下一步练习。",
-        outputs=("diagnostic_report",),
-        default_output="diagnostic_report",
+        description="全项目通用教学答疑与诊断伙伴，支持概念问答、代码诊断、设计规划并可转交生成。",
+        outputs=("explain_answer", "diagnostic_report", "design_spec"),
+        default_output="explain_answer",
     ),
 }
 
@@ -55,6 +55,7 @@ INTENT_OUTPUT = {
     "generate": "patch_proposal",
     "diagnose": "diagnostic_report",
     "design": "design_spec",
+    "explain": "explain_answer",
 }
 
 
@@ -111,4 +112,5 @@ __all__ = [
     "PatchProposal",
     "DesignSpec",
     "DiagnosticReport",
+    "ExplainAnswer",
 ]

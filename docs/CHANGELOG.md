@@ -3,6 +3,10 @@
 ## [0.3.0] — 2026-11-17 / 2026-11-18（P2–P7+ 完整三栏 IDE 教学工作台与交付候选版）
 
 ### P7+ 三栏 IDE 工作台重构、协同体验升级与全仓治理（2026-11-17 ~ 2026-11-18）
+- **移除模式选择、全项目答疑卡片与四大能力真实差异（2026-11-18）**：
+  - 移除 `apps/desktop/src/agent.tsx` 中无实质行为差异的「模式（协作/演示/审阅）」选择器与折叠策略微调栏，前端直接展示清晰任务入口；
+  - 将 `tutor` 开放至第 1–10 章全部项目（`P01–P13`），作为固定可见的 **「全项目答疑」** 卡片；所有卡片统一提供 **「答疑 / 诊断 / 生成 / 设计」** 四个可选功能按钮（并在 `当前响应` 卡片提供快捷转修复/转生成联动）；
+  - 后端新增 `explain` 意图与严格模型 `ExplainAnswer`（`explain_answer`）：`retrieve` 节点优先结合 `student_request` 检索全教材知识库，`load_context` 对纯概念答疑不强行注入空白模板源码摘录，`build_messages` 将学生提问置顶，使 **答疑 / 诊断 / 设计 / 生成** 在检索词、上下文构建、提示词、JSON Schema、图路径及 UI 渲染上具备明确且可验证的差异；只读/答疑卡片选择「生成」时保留原卡片视角并自动委派当前章节授权写角色通过 AST 裁决执行。
 - **三栏一体化 IDE 工作台（`cb7d373`）**：
   - 新增 `apps/desktop/src/explorer.tsx`（可折叠项目树、分页、外部工具快捷入口与沙盒加载）、`apps/desktop/src/role_icons.tsx`（13 个专属 SVG 角色头像与主题色板）、`apps/desktop/src/types.ts`；移除旧版独立课程标签视图，将左栏资源管理器、中栏编辑器/实时预览/内置终端、右栏多角色协同与记录画像整合为可拖拽、比例持久化到 `localStorage` 的三栏工作台。
   - 新增 `services/agent/app/curriculum.py`：支持启动时静默执行 `curriculum.bootstrap` 自动装配并索引内置知识库（`frontend.builtin@0.3.0-workbench`），并提供 `P01–P13` 互不叠加的独立项目沙盒（`curriculum.open_sandbox`）、项目模板载入（`curriculum.init_starter`）及 `project.close`。

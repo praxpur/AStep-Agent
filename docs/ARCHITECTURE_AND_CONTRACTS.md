@@ -159,21 +159,28 @@ specialist ◀──────────────────────
    │                                                                           │
    │                                                                           ▼
    │                                                                     validate_policy
-   │                                                                      ├─ (diagnose/design) ──▶ record_evidence ─▶ finish
-   │                                                                      └─ (generate) ─────────▶ stage ─▶ preview_test
+   │                                                                      ├─ (explain/diagnose/design) ─▶ record_evidence ─▶ finish
+   │                                                                      └─ (generate) ─────────────────▶ stage ─▶ preview_test
    │                                                                                                                 │
    └─(await_apply 暂停 waiting_apply ─▶ 用户确认 task.apply)─▶ transactional_apply ─▶ verify ─▶ record_evidence ─▶ finish
 ```
 
+- **四种真实分流意图（`INTENTS` & `INTENT_OUTPUT`）**：
+  - `explain` → `ExplainAnswer`（`explain_answer`）：全项目教学答疑，优先结合 `student_request` 检索全教材，非代码提问不强行注入 `file_excerpts`、跳过 `optional_student_choice` 与 `stage/apply`，前端渲染答疑卡片与示例命令；
+  - `diagnose` → `DiagnosticReport`（`diagnostic_report`）：只读代码与环境体检，注入 `file_excerpts` 与 `git_status`，强制 `findings` 引用真实相对路径与行号；
+  - `design` → `DesignSpec`（`design_spec`）：只读架构与方案规划，输出 `layout_notes` / `visual_notes` / `constraints` / `knowledge_ids`；
+  - `generate` → `PatchProposal`（`patch_proposal`）：唯一可写路径，经历 `optional_student_choice`、`validate_policy` AST 裁决、`stage → preview_test → present_proposal → await_apply` 与原子写入；若从只读/答疑卡片发起，自动保留原卡片视角并委派给本章主责写角色执行。
+- **去除 UI 模式选择**：前端工作台移除冗余的 `模式（协作/演示/审阅）` 选择器（底层 `task.start` 仍兼容接收 `mode` 字段并默认传入 `"collaborate"`）。
 - **条件入口点（`_entry`）**：`load_context`（新任务）、`optional_student_choice`（`task.decide` 提交学生决定后逐题续流）、`specialist`（恢复进入专家节点）、`transactional_apply`（`task.apply` 验证 `confirm_token` 后写入）。
 - **状态集合与迁移（`STATES` / `TRANSITIONS`）**：`queued`、`running`、`waiting_student`、`waiting_apply`、`validating`、`applying`、`completed`、`failed`、`cancelled`、`interrupted`。非法迁移直接抛出 `IllegalTransition`。
 - **可机读原因码（`REASONS`）**：契约核心 7 码为 `policy_denied`、`provider_unavailable`、`revision_conflict`、`budget_exceeded`、`schema_invalid`、`scope_denied`、`unknown_syntax`；运行控制补充 `cancelled_by_user`、`interrupted`、`internal_error`、`verify_failed`。
 - **硬预算上限（`Budget`）**：单次 run 默认且不可上调的硬上限为 `model_calls = 12`、`tool_calls = 30`、`repairs = 2`、`steps = 64`、`timeout_seconds = 900.0`；进入 `waiting_student` / `waiting_apply` 时调用 `budget.pause()` 冻结计时。
-- **节点级工具准入（`_policy_tools`）**：`load_context` 检查 `read_project` 后决定是否提供 `file_excerpts`；`enforce_scope` 在 `generate` 意图下强检 `write_scopes` 与 `propose_patch` + `validate_patch`；`retrieve` 检查 `retrieve_course`；`preview_test` 复检 `validate_patch`。
+- **节点级工具准入（`_policy_tools`）**：`load_context` 检查 `read_project` 后决定是否提供 `file_excerpts`（纯概念 `explain` 可按需省去模板摘录避免误批）；`enforce_scope` 在 `generate` 意图下强检 `write_scopes` 与 `propose_patch` + `validate_patch`；`retrieve` 检查 `retrieve_course` 并优先结合 `student_request` 与章节知识库检索；`preview_test` 复检 `validate_patch`。
 - **幂等应用与重启收敛（`apply.py` / `checkpoint.py`）**：
   - `perform_apply` 使用派生幂等键 `ai-{sha256(run_id:proposal_id)[:40]}`，验证 `confirm_token`（基于 `database_id` 的 HMAC）、`policy_hash`、`base_revision` 与实时二次 `policy.judge_change_set` 后方调用 `Workspace.mutate`；
   - `TaskService.__init__` 调用 `checkpoint.recover()`：未到 `applying` 的残留运行收敛为 `interrupted`；`applying` 状态仅当 `operations.state == 'committed'` 且磁盘 `after_manifest` 完全一致时收敛为 `completed`，绝不重放模型或写入副作用。
 - **多轮对话自动上下文（`load_context` + `roles/prompts.py`）**：
+  - `build_messages` 将 `decisions.student_request` 置顶展示，再附带策略快照与项目上下文；
   - 若 `decisions.conversation_context` 显式传入则截断至 3000 字符注入；
   - 否则只要 `decisions.fresh_conversation != "1"`，后端自动通过 `_recent_conversation_context` 读取同一项目最近最多 6 轮运行摘要（上限 2800 字符）拼入提示，实现跨角色连续追问接力；点击「新对话」传递 `fresh_conversation="1"` 即可清零重开。
 
@@ -181,21 +188,21 @@ specialist ◀──────────────────────
 
 | 角色 ID | 标题 | 主责范围 | 允许输出类型 |
 |---|---|---|---|
-| `environment` | 环境与版本辅助 | 第 1 章：Git 环境部署/命令查询、最小骨架与快照核对 | `patch_proposal`, `diagnostic_report`, `design_spec` |
-| `semantic` | 语义结构 | 第 2 章：HTML5 语义地标、链接、媒体、表格与表单 | `patch_proposal`, `diagnostic_report`, `design_spec` |
-| `visual` | 视觉设计 | 第 3 章：字体排版、配色背景、边框与选择器优先级 | `patch_proposal`, `design_spec`, `diagnostic_report` |
-| `layout` | 盒模型与布局 | 第 4 章：盒模型、浮动定位、Flex/Grid 与溢出防治 | `patch_proposal`, `design_spec`, `diagnostic_report` |
-| `motion` | 动效与特效 | 第 5 章：滤镜混合、过渡、变形、`@keyframes` 与减动效保护 | `patch_proposal`, `design_spec`, `diagnostic_report` |
-| `logic` | 程序逻辑 | 第 6 章：纯函数 JS 逻辑、数组对象统计与边界用例 | `patch_proposal`, `diagnostic_report`, `design_spec` |
-| `dom` | DOM 操控 | 第 7 章：安全 DOM 读取/更新/创建，禁 `innerHTML` | `patch_proposal`, `diagnostic_report`, `design_spec` |
-| `interaction` | 事件与交互 | 第 8 章：事件委托、状态模型、`localStorage` 与动态可访问性 | `patch_proposal`, `diagnostic_report`, `design_spec` |
-| `responsive` | 响应式适配 | 第 9 章：多视口断点、`@media` 与本地 Bootstrap 对照 | `patch_proposal`, `design_spec`, `diagnostic_report` |
-| `release` | 整合发布 | 第 10 章：多页整合、全站检查与手工上线指引 | `diagnostic_report`, `design_spec`, `patch_proposal` |
-| `tutor` | 诊断导师 | 跨章：只读分步启发与原理排查 | `diagnostic_report` |
-| `review` | 独立审查 | 跨章：只读质量、语义与越界体检 | `diagnostic_report` |
-| `asset` | 素材管家 | 跨章：媒体路径、`alt` 与许可清单核查 | `diagnostic_report`, `design_spec` |
+| `environment` | 环境与版本辅助 | 第 1 章：Git 环境部署/命令查询、最小骨架与快照核对 | `patch_proposal`, `diagnostic_report`, `design_spec`, `explain_answer` |
+| `semantic` | 语义结构 | 第 2 章：HTML5 语义地标、链接、媒体、表格与表单 | `patch_proposal`, `diagnostic_report`, `design_spec`, `explain_answer` |
+| `visual` | 视觉设计 | 第 3 章：字体排版、配色背景、边框与选择器优先级 | `patch_proposal`, `design_spec`, `diagnostic_report`, `explain_answer` |
+| `layout` | 盒模型与布局 | 第 4 章：盒模型、浮动定位、Flex/Grid 与溢出防治 | `patch_proposal`, `design_spec`, `diagnostic_report`, `explain_answer` |
+| `motion` | 动效与特效 | 第 5 章：滤镜混合、过渡、变形、`@keyframes` 与减动效保护 | `patch_proposal`, `design_spec`, `diagnostic_report`, `explain_answer` |
+| `logic` | 程序逻辑 | 第 6 章：纯函数 JS 逻辑、数组对象统计与边界用例 | `patch_proposal`, `diagnostic_report`, `design_spec`, `explain_answer` |
+| `dom` | DOM 操控 | 第 7 章：安全 DOM 读取/更新/创建，禁 `innerHTML` | `patch_proposal`, `diagnostic_report`, `design_spec`, `explain_answer` |
+| `interaction` | 事件与交互 | 第 8 章：事件委托、状态模型、`localStorage` 与动态可访问性 | `patch_proposal`, `diagnostic_report`, `design_spec`, `explain_answer` |
+| `responsive` | 响应式适配 | 第 9 章：多视口断点、`@media` 与本地 Bootstrap 对照 | `patch_proposal`, `design_spec`, `diagnostic_report`, `explain_answer` |
+| `release` | 整合发布 | 第 10 章：多页整合、全站检查与手工上线指引 | `diagnostic_report`, `design_spec`, `patch_proposal`, `explain_answer` |
+| `tutor` | 诊断导师（全项目答疑） | 第 1–10 章全项目可用：概念问答、原理拆解与跨能力切换入口 | `explain_answer`, `diagnostic_report`, `design_spec` |
+| `review` | 独立审查 | 第 2–10 章跨章：只读质量、语义与越界体检 | `diagnostic_report` |
+| `asset` | 素材管家 | 第 2/10 章跨章：媒体路径、`alt` 与许可清单核查 | `diagnostic_report`, `design_spec`, `explain_answer` |
 
-所有角色产物均通过 Pydantic 严格模型（`extra="forbid"`, `strict=True`）：`PatchProposal`、`DesignSpec`、`DiagnosticReport`。**角色转交（`Handoff`，单 run 最多 2 次）只切换提示角色，绝不扩大该 run 锁定的 `CompiledPolicy` 权限。**
+所有角色产物均通过 Pydantic 严格模型（`extra="forbid"`, `strict=True`）：`ExplainAnswer`、`DiagnosticReport`、`DesignSpec`、`PatchProposal`。**所有协同卡片在前端均开放「答疑 / 诊断 / 生成 / 设计」四项功能选择；当从只读卡片（如 `tutor`、`review`、`asset`）发起 `generate` 时，系统保留原卡片视角说明并由当前章节授权写角色在 `CompiledPolicy` 边界内生成提案。角色转交（`Handoff`，单 run 最多 2 次）只切换提示角色，绝不扩大该 run 锁定的 `CompiledPolicy` 权限。**
 
 ---
 

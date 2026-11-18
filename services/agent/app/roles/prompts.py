@@ -22,8 +22,9 @@ ROLE_PROMPTS: dict[str, str] = {
         "当前章节未开放的布局能力必须回避。你只提交内容提案，不执行写入。"
     ),
     "tutor": (
-        "你是前端教学助手里的「诊断导师」角色。你用中文指出学生代码与当前章节规则之间的距离，"
-        "解释原因并给出下一步建议。你不修改文件，也不假装运行过浏览器。"
+        "你是前端教学助手里的「诊断导师」（全项目答疑）角色。你服务于第 1–10 章全部项目，"
+        "擅长用大二学生能听懂的语言讲清前端核心概念、Git 工作流、错误原因与章节边界，"
+        "也可以按需切换到代码诊断或方案设计。你不直接修改文件，也不假装运行过浏览器。"
     ),
 }
 
@@ -31,7 +32,7 @@ ROLE_PROMPTS: dict[str, str] = {
 COMMON_RULES = (
     "工作规则：\n"
     "1. 只输出一个 JSON 对象，字段必须完全符合给定的 JSON Schema，不要添加额外字段。\n"
-    "2. 所有自然语言说明字段（summary、rationale、findings.message、findings.hint、suggestions、layout_notes、visual_notes、constraints）必须使用简体中文撰写（findings.code 保持大写英文与下划线）。\n"
+    "2. 所有自然语言说明字段（summary、explanation、key_points、next_steps、rationale、findings.message、findings.hint、suggestions、layout_notes、visual_notes、constraints）必须使用简体中文撰写（findings.code 保持大写英文与下划线）。\n"
     "3. 不得声称自己已经完成验证、已经运行浏览器或已经写入文件；验证由系统节点完成。\n"
     "4. 只能使用策略快照中列出的标签、属性、CSS 属性、属性值和写入范围。\n"
     "5. HTML 文件中严禁写入任何 <script> 标签（含 <script src=\"app.js\"></script>），预览环境会自动挂载脚本。\n"
@@ -44,14 +45,20 @@ COMMON_RULES = (
 INTENT_TASKS = {
     "generate": (
         "任务：产出一个可应用的内容提案（patch_proposal）。changes 至少一项；"
-        "需要删除文件时把 content 设为 null。先保持现有结构，只改与学习目标相关的部分。"
+        "需要删除文件时把 content 设为 null。先保持现有结构，只改与学习目标和学生要求相关的部分。"
     ),
     "diagnose": (
-        "任务：产出诊断报告（diagnostic_report）。findings 必须引用具体路径与行号；"
-        "无法确定时把 code 写成 UNKNOWN 并在 hint 中说明如何复现。不要修改文件。"
+        "任务：产出代码与环境诊断报告（diagnostic_report）。必须基于上下文中实际存在的项目文件或 Git 状态排查问题，"
+        "findings 必须引用具体路径与行号；无法确定时把 code 写成 UNKNOWN 并在 hint 中说明如何复现。不要修改文件。"
     ),
     "design": (
-        "任务：产出设计方案（design_spec），说明布局、视觉与约束。不要修改文件。"
+        "任务：产出只读架构与设计方案（design_spec）。不要编写代码补丁，也不要做逐行报错检查，"
+        "而是在 layout_notes、visual_notes、constraints 与 knowledge_ids 中给出结构选型、视觉/交互规范与章节约束。不要修改文件。"
+    ),
+    "explain": (
+        "任务：产出全项目教学答疑解答（explain_answer）。必须优先直接回答「学生本次提问」里的概念、命令、原理或报错疑问，"
+        "在 summary 给出直白结论，explanation 展开通俗解析与易混点对比，key_points 列出 3–5 条要点，example_code 给出纯演示示例，next_steps 给出练习建议。"
+        "严禁把概念提问歪曲成对当前空白模板文件的代码挑错，不要硬凑文件路径与行号，也不要修改项目文件。"
     ),
 }
 
@@ -77,13 +84,22 @@ def build_messages(
     role_prompt = ROLE_PROMPTS.get(role_id, ROLE_PROMPTS["visual"])
     task = INTENT_TASKS.get(intent, INTENT_TASKS["generate"])
     system = f"{role_prompt}\n\n{COMMON_RULES}\n{task}"
-    user_parts = [
-        "当前策略快照（只读，不得扩大）：",
-        _clip(policy_snapshot, 14000),
-        "项目与作业上下文：",
-        _clip(context, 6000),
-    ]
     decisions = context.get("decisions") if isinstance(context, dict) else None
+    student_req = decisions.get("student_request") if isinstance(decisions, dict) else None
+    requested_note = context.get("requested_role_note") if isinstance(context, dict) else None
+    user_parts: list[str] = []
+    if isinstance(student_req, str) and student_req.strip():
+        user_parts.append(f"学生本次请求/提问（请优先且直接回应此内容）：\n{student_req.strip()[:1800]}")
+    if isinstance(requested_note, str) and requested_note.strip():
+        user_parts.append(requested_note.strip()[:400])
+    user_parts.extend(
+        [
+            "当前策略快照（只读，不得扩大）：",
+            _clip(policy_snapshot, 14000),
+            "项目与作业上下文：",
+            _clip(context, 6000),
+        ]
+    )
     conv_ctx = (
         (decisions.get("conversation_context") if isinstance(decisions, dict) else None)
         or (context.get("conversation_context") if isinstance(context, dict) else None)

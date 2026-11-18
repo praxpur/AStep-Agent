@@ -453,8 +453,21 @@ def main() -> None:
                 expect(page.get_by_role("status")).to_contain_text("已确认学习提示")
                 expect(page.locator(".mem-item").first).to_contain_text("confirmed")
 
-                # Switch back to 角色协同 for clean screenshot & layout check
+                # Switch back to 角色协同 for card/intent & layout checks
                 agent_tabs.get_by_role("tab", name="角色协同").click()
+                assert page.locator('select[aria-label="学习模式"]').count() == 0
+                role_strip = page.locator(".role-strip").first
+                expect(role_strip.get_by_role("button", name="全项目答疑")).to_be_visible()
+                intent_bar = page.locator(".card-intent-bar")
+                for fn_name in ("答疑", "诊断", "生成", "设计"):
+                    btn = intent_bar.get_by_role("button", name=fn_name, exact=True)
+                    expect(btn).to_be_visible()
+                    expect(btn).to_be_enabled()
+                role_strip.get_by_role("button", name="全项目答疑").click()
+                expect(intent_bar.get_by_role("button", name="答疑", exact=True)).to_have_attribute("aria-pressed", "true")
+                intent_bar.get_by_role("button", name="生成", exact=True).click()
+                expect(intent_bar.get_by_role("button", name="生成", exact=True)).to_have_attribute("aria-pressed", "true")
+                role_strip.get_by_role("button", name="环境助手").click()
 
                 # g) Model & Tools Settings -> loopback HTTP save without leaking secret to SQLite
                 secret_token = "sk-workbench-loopback-secret-never-leak"

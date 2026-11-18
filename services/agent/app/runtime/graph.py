@@ -50,7 +50,7 @@ def _after_policy(state: RunState) -> str:
         return "end"
     if state.get("repair_pending"):
         return "specialist"
-    if state.get("intent") in {"diagnose", "design"}:
+    if state.get("intent") in {"diagnose", "design", "explain"}:
         return "record_evidence"
     return "stage"
 

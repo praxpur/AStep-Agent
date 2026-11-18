@@ -8,7 +8,7 @@ P6_ROLES: dict[str, RoleDefinition] = {
         id="release",
         title="整合发布",
         description="第 10 章站点整合、链接与素材来源审查、静态导出检查与手工发布指引；未接通远程部署时绝不宣称上线。",
-        outputs=("diagnostic_report", "design_spec", "patch_proposal"),
+        outputs=("diagnostic_report", "design_spec", "patch_proposal", "explain_answer"),
         default_output="diagnostic_report",
     ),
     "review": RoleDefinition(

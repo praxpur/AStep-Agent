@@ -87,10 +87,19 @@ class DiagnosticReport(StrictModel):
     suggestions: list[str] = Field(default_factory=list, max_length=30)
 
 
+class ExplainAnswer(StrictModel):
+    summary: str = Field(min_length=1, max_length=2000)
+    explanation: str = Field(min_length=1, max_length=6000)
+    key_points: list[str] = Field(default_factory=list, max_length=12)
+    example_code: str = Field(default="", max_length=3000)
+    next_steps: list[str] = Field(default_factory=list, max_length=8)
+
+
 SCHEMAS: dict[str, type[StrictModel]] = {
     "patch_proposal": PatchProposal,
     "design_spec": DesignSpec,
     "diagnostic_report": DiagnosticReport,
+    "explain_answer": ExplainAnswer,
 }
 
 

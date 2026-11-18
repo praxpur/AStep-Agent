@@ -744,18 +744,19 @@ def test_fallback_starters_pass_policy_and_policy_self_repair(desk, monkeypatch,
     assert detail["state"]["repairs"] == 1
 
 
-def test_chapter_role_gating_and_ch01_no_collaborators(desk):
+def test_chapter_role_gating_and_ch01_includes_global_tutor(desk):
     work, project, _ = desk
     curr = _call(work, "curriculum.bootstrap")
 
     chapters = {c["chapter_id"]: c for c in curr["chapters"]}
     assert chapters["ch01"]["lead_role"] == "environment"
-    assert chapters["ch01"]["collaborators"] == []
+    assert chapters["ch01"]["collaborators"] == ["tutor"]
 
     lead_roles = {c["lead_role"] for c in curr["chapters"]}
     for c in curr["chapters"]:
         allowed = [c["lead_role"], *c["collaborators"]]
         allowed_set = set(allowed)
+        assert "tutor" in allowed_set, c["chapter_id"]
         assert curr_mod.allowed_roles_for_chapter(c["chapter_id"]) == tuple(allowed)
         for p in c["ai_section"]["prompts"]:
             assert p["role_id"] in allowed_set, (c["chapter_id"], p)
@@ -763,17 +764,18 @@ def test_chapter_role_gating_and_ch01_no_collaborators(desk):
             for p in prompts:
                 assert p["role_id"] in allowed_set, (c["chapter_id"], p)
 
-    for cid in (f"ch{i:02d}" for i in range(2, 11)):
+    for cid in (f"ch{i:02d}" for i in range(1, 11)):
         collabs = set(chapters[cid]["collaborators"])
+        assert "tutor" in collabs, (cid, collabs)
         assert collabs <= {"asset", "tutor", "review"}, (cid, collabs)
         assert not (collabs & lead_roles), (cid, collabs & lead_roles)
 
     badges = {r["id"]: r["badge"] for r in curr["roles"]}
-    assert badges["tutor"] == "第2–10章启发"
+    assert badges["tutor"] == "全项目可用"
     assert badges["review"] == "第2–10章审查"
     assert badges["asset"] == "第2/10章素材"
 
-    # 在 P01（ch01）强制传入跨章角色 tutor：TaskService 应自动约束回 environment
+    # 在 P01（ch01）强制传入跨章未开放角色 review：TaskService 应自动约束回 environment
     diag_payload = {
         "summary": "已按第1章规范检查 index.html 结构与路径。",
         "findings": [],
@@ -789,7 +791,7 @@ def test_chapter_role_gating_and_ch01_no_collaborators(desk):
         "P01",
         "collaborate",
         "diagnose",
-        decisions={"preferred_role": "tutor", "scene": "ai_section"},
+        decisions={"preferred_role": "review", "scene": "ai_section"},
     )
     assert res["status"] == "completed"
     assert res["role_id"] == "environment"
@@ -797,7 +799,7 @@ def test_chapter_role_gating_and_ch01_no_collaborators(desk):
     assert service.status(res["run_id"])["role_id"] == "environment"
     assert "环境与版本辅助" in model.calls[0]["messages"][0]["content"]
 
-    # 若模型在 ch01 尝试 handoff 到未授权角色 tutor，specialist 也应忽略转交并保持 environment
+    # 若模型在 ch01 尝试 handoff 到未授权角色 layout，specialist 也应忽略转交并保持 environment
     patch_payload = {
         "summary": "更新第1章最小网页骨架",
         "changes": [
@@ -807,7 +809,7 @@ def test_chapter_role_gating_and_ch01_no_collaborators(desk):
                 "rationale": "符合第1章基础标签规范",
             }
         ],
-        "handoff": {"role": "tutor", "reason": "尝试转交未开放角色"},
+        "handoff": {"role": "layout", "reason": "尝试转交未开放角色"},
     }
     handoff_model = FakeModel([patch_payload])
     handoff_service = TaskService(work, model=handoff_model, policy=None)
@@ -825,5 +827,135 @@ def test_chapter_role_gating_and_ch01_no_collaborators(desk):
     gen_detail = handoff_service.run(gen_res["run_id"])
     assert gen_detail["state"]["handoffs"] == 0
     assert gen_detail["state"]["handoff_log"] == []
+
+
+def test_explain_diagnose_design_generate_have_real_differences_and_no_mode_ui(desk):
+    work, project, _ = desk
+    curr = _call(work, "curriculum.bootstrap")
+    pid = project["project_id"]
+
+    explain_payload = {
+        "summary": "Git 是本地分布式版本控制工具，用来记录每次主动存档的代码快照。",
+        "explanation": "编辑器 Ctrl+S 只会覆盖当前文件；Git 通过工作区 -> git add -> git commit 保存历史版本，方便随时对比与回退。",
+        "key_points": ["Ctrl+S 覆盖当前文件", "git add 放入暂存区", "git commit 生成版本记录"],
+        "example_code": "git status\ngit add .\ngit commit -m \"init\"",
+        "next_steps": ["先在项目终端运行 git status 查看仓库状态"],
+    }
+    diag_payload = {
+        "summary": "已完成第1章文件与环境体检。",
+        "findings": [{"code": "EMPTY_BODY", "message": "缺少简介段落", "path": "index.html", "line": 8, "hint": "添加 p 标签"}],
+        "suggestions": ["补充李白生平 p 段落"],
+    }
+    design_payload = {
+        "summary": "第1章李白简介结构规划。",
+        "knowledge_ids": ["ch01.p01_practice.minimal_page"],
+        "layout_notes": ["使用 h1 主标题 + h2 子标题 + p 段落 + ul/li 作品列表"],
+        "visual_notes": ["纯 HTML 结构，不引入 CSS/JS"],
+        "constraints": ["仅使用第1章白名单基础标签"],
+    }
+    patch_payload = {
+        "summary": "从全项目答疑卡片视角生成第1章最小网页骨架",
+        "changes": [
+            {
+                "path": "index.html",
+                "content": "<!doctype html>\n<html lang=\"zh-CN\">\n<head><meta charset=\"utf-8\"><title>李白简介</title></head>\n<body><h1>李白简介</h1><p>唐代浪漫主义诗人。</p></body>\n</html>\n",
+                "rationale": "结合答疑讲解生成合规第1章最小骨架",
+            }
+        ],
+        "handoff": None,
+    }
+
+    model = FakeModel([explain_payload, diag_payload, design_payload, patch_payload])
+    service = TaskService(work, model=model, policy=None)
+    work.task_service = service
+
+    # 1. 全项目答疑（tutor + explain）在 P01 可直接运行：优先检索用户问题，不注入 starter file_excerpts，且使用 ExplainAnswer schema
+    r_explain = service.start(
+        pid,
+        curr["installation_id"],
+        "P01",
+        "collaborate",
+        "explain",
+        decisions={
+            "preferred_role": "tutor",
+            "scene": "project",
+            "chapter_id": "ch01",
+            "student_request": "git是啥，我上课没听",
+        },
+    )
+    assert r_explain["status"] == "completed"
+    assert r_explain["role_id"] == "tutor"
+    explain_detail = service.run(r_explain["run_id"])
+    assert explain_detail["state"]["context"]["retrieval"]["terms"].startswith("git是啥")
+    assert explain_detail["state"]["context"]["file_excerpts"] == {}
+    assert explain_detail["state"]["output"]["output_type"] == "explain_answer"
+    assert "学生本次请求/提问" in model.calls[0]["messages"][1]["content"]
+    assert "explanation" in (model.calls[0]["schema"].get("properties") or {})
+
+    # 2. 诊断（diagnose）：注入真实文件摘录 file_excerpts 并要求路径行号 schema
+    r_diag = service.start(
+        pid,
+        curr["installation_id"],
+        "P01",
+        "collaborate",
+        "diagnose",
+        decisions={
+            "preferred_role": "tutor",
+            "scene": "project",
+            "chapter_id": "ch01",
+            "student_request": "帮我检查 index.html 的问题",
+        },
+    )
+    assert r_diag["status"] == "completed"
+    diag_detail = service.run(r_diag["run_id"])
+    assert "index.html" in diag_detail["state"]["context"]["file_excerpts"]
+    assert diag_detail["state"]["output"]["output_type"] == "diagnostic_report"
+    assert "findings" in (model.calls[1]["schema"].get("properties") or {})
+
+    # 3. 设计（design）：输出 DesignSpec 蓝图，不修改文件
+    r_design = service.start(
+        pid,
+        curr["installation_id"],
+        "P01",
+        "collaborate",
+        "design",
+        decisions={
+            "preferred_role": "tutor",
+            "scene": "project",
+            "chapter_id": "ch01",
+            "student_request": "规划一下李白简介的网页结构",
+        },
+    )
+    assert r_design["status"] == "completed"
+    design_detail = service.run(r_design["run_id"])
+    assert design_detail["state"]["output"]["output_type"] == "design_spec"
+    assert "layout_notes" in (model.calls[2]["schema"].get("properties") or {})
+
+    # 4. 在答疑卡片（tutor）上选择「生成（generate）」：自动委派给本章主责 environment 执行，保留视角并进入 waiting_apply
+    r_gen = service.start(
+        pid,
+        curr["installation_id"],
+        "P01",
+        "collaborate",
+        "generate",
+        decisions={
+            "preferred_role": "tutor",
+            "scene": "ai_section",
+            "chapter_id": "ch01",
+            "student_request": "帮我生成李白简介最小骨架",
+        },
+    )
+    assert r_gen["status"] == "waiting_apply"
+    assert r_gen["role_id"] == "environment"
+    assert "协作视角提示" in model.calls[3]["messages"][1]["content"]
+    assert "changes" in (model.calls[3]["schema"].get("properties") or {})
+
+    # 5. 前端静态校验：已去除模式选择，且每个卡片直接展示 答疑 / 诊断 / 生成 / 设计 四个可选功能
+    agent_tsx = (ROOT / "apps/desktop/src/agent.tsx").read_text(encoding="utf-8")
+    assert "MODE_LABEL" not in agent_tsx
+    assert 'aria-label="学习模式"' not in agent_tsx
+    assert "card-intent-bar" in agent_tsx
+    assert "'explain', 'diagnose', 'generate', 'design'" in agent_tsx
+
 
 

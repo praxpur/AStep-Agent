@@ -15,7 +15,7 @@ from app.runtime.state import (
 )
 from app.roles import ROLES
 from app.roles.prompts import ROLE_PROMPTS
-from app.roles.schemas import DesignSpec, DiagnosticReport, PatchProposal
+from app.roles.schemas import DesignSpec, DiagnosticReport, ExplainAnswer, PatchProposal
 
 from test_runtime_support import make_desk, make_policy
 
@@ -115,6 +115,11 @@ def test_role_schemas_are_strict():
     assert report.suggestions == []
     spec = DesignSpec.model_validate({"summary": "x"})
     assert spec.layout_notes == []
+    with pytest.raises(ValidationError):
+        ExplainAnswer.model_validate({"summary": "x", "explanation": "ok", "extra": True})
+    explain = ExplainAnswer.model_validate({"summary": "Git 是版本控制工具", "explanation": "可记录每次快照"})
+    assert explain.key_points == []
+    assert explain.example_code == ""
 
 
 def test_prompts_do_not_contain_permission_bypass_phrases():

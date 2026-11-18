@@ -49,7 +49,7 @@ from .state import (
     assert_transition,
 )
 
-INTENTS = frozenset({"generate", "diagnose", "design"})
+INTENTS = frozenset({"generate", "diagnose", "design", "explain"})
 MODES = frozenset({"demonstrate", "collaborate", "review"})
 MAX_DECISIONS = 50
 FAULT_REASONS = {
@@ -109,7 +109,7 @@ class TaskService:
         if mode not in MODES:
             raise Fault("INVALID_PARAMS", "mode 必须是 demonstrate/collaborate/review")
         if intent not in INTENTS:
-            raise Fault("INVALID_PARAMS", "intent 必须是 generate/diagnose/design")
+            raise Fault("INVALID_PARAMS", "intent 必须是 generate/diagnose/design/explain")
         decisions = self._decisions(decisions)
 
         _, root, manifest, revision = self.work.current(project_id)
@@ -410,7 +410,13 @@ class TaskService:
                 "fallback": "local_snapshots",
             }
         tools = self._policy_tools(state)
-        if tools is None or "read_project" in tools:
+        decisions = state.get("decisions") if isinstance(state.get("decisions"), dict) else {}
+        student_req = str(decisions.get("student_request") or "").strip()
+        need_excerpts = state.get("intent") != "explain" or any(
+            kw in student_req.lower()
+            for kw in (".html", ".css", ".js", "index", "style", "app.js", "代码", "报错", "错误", "行")
+        )
+        if (tools is None or "read_project" in tools) and need_excerpts:
             context["file_excerpts"] = self._read_excerpts(root, manifest)
         else:
             context["file_excerpts"] = {}
@@ -484,15 +490,20 @@ class TaskService:
         context = dict(state.get("context") or {})
         tools = self._policy_tools(state)
 
-        # 查询词只来自作业先修与策略 knowledge_ids；检索结果只做上下文，
+        # 查询词优先结合学生请求与作业先修/策略 knowledge_ids；检索结果只做上下文，
         # 绝不影响 policy 裁决或写入范围。
+        decisions = state.get("decisions") if isinstance(state.get("decisions"), dict) else {}
+        student_req = str(decisions.get("student_request") or "").strip()
         derived: list[str] = []
-        for item in list(assignment.get("prerequisites") or []) + self._policy_knowledge_ids(
-            installation, state.get("assignment_id", "")
-        ):
-            text = str(item).strip()
-            if text and text not in derived:
-                derived.append(text)
+        if student_req:
+            derived.append(student_req[:140])
+        if state.get("intent") != "explain" or not student_req:
+            for item in list(assignment.get("prerequisites") or []) + self._policy_knowledge_ids(
+                installation, state.get("assignment_id", "")
+            ):
+                text = str(item).strip()
+                if text and text not in derived:
+                    derived.append(text)
         if not derived:
             derived = [str(assignment.get("title") or ""), str(state.get("intent") or "")]
         query_text = " ".join(item for item in derived if item)[:200]
@@ -583,7 +594,7 @@ class TaskService:
         intent = state.get("intent")
         missing = (
             []
-            if decisions.get("scene") == "ai_section" or intent in {"diagnose", "design"}
+            if decisions.get("scene") == "ai_section" or intent in {"diagnose", "design", "explain"}
             else [item for item in required if item.get("id") not in decisions]
         )
         if missing:
@@ -617,6 +628,19 @@ class TaskService:
             policy_role=policy_role,
             intent=state["intent"],
         )
+        preferred_role = (state.get("decisions") or {}).get("preferred_role") if isinstance(state.get("decisions"), dict) else None
+        context = dict(state.get("context") or {})
+        if (
+            isinstance(preferred_role, str)
+            and preferred_role in ROLES
+            and preferred_role != role_id
+            and preferred_role in allowed_roles
+        ):
+            context["requested_role_note"] = (
+                f"协作视角提示：学生从「{get_role(preferred_role).title}」卡片发起了「{state['intent']}」请求，"
+                f"由「{get_role(role_id).title}」在当前章节策略范围内执行，请兼顾原卡片关注视角。"
+            )
+            state["context"] = context
         state["role_id"] = role_id
         state["repair_pending"] = False
         budget = self._budget(state)
@@ -766,7 +790,7 @@ class TaskService:
                 return state
         else:
             state["verdict"] = Verdict(PASS, (), getattr(policy, "hash", "")).as_dict()
-            if output in {"diagnostic_report", "design_spec"}:
+            if output in {"diagnostic_report", "design_spec", "explain_answer"}:
                 state["diagnostic"] = state.get("validated")
         state["feedback"] = []
         state["status"] = "running"
@@ -946,6 +970,7 @@ class TaskService:
         if state.get("applied"):
             evidence["checks"].extend(["apply", "verify"])
         output["evidence"] = evidence
+        output["output_type"] = output_for_intent(state["intent"])
         if state.get("preview"):
             output["preview"] = state.get("preview")
         if state.get("diagnostic") is not None:
@@ -958,6 +983,7 @@ class TaskService:
             )
             target_k = k_ids[0] if k_ids else (state.get("assignment_id") or "general")
             is_gen = state.get("intent") == "generate"
+            is_explain = state.get("intent") == "explain"
             try:
                 memory.record_evidence(
                     project_id=state["project_id"],
@@ -968,7 +994,7 @@ class TaskService:
                     observation=(
                         "AI 生成提案已核验并写入项目"
                         if is_gen and state.get("applied")
-                        else f"完成 {state.get('intent')} 诊断/设计输出"
+                        else ("完成全项目答疑解答" if is_explain else f"完成 {state.get('intent')} 诊断/设计输出")
                     ),
                     outcome="success" if is_gen and state.get("applied") else "observed",
                 )

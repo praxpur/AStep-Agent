@@ -85,7 +85,7 @@ export type RoleInfo = {
 export type QuickPrompt = {
   label: string;
   role_id: string;
-  intent: 'generate' | 'diagnose' | 'design';
+  intent: 'generate' | 'diagnose' | 'design' | 'explain';
   prompt: string;
 };
 

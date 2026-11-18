@@ -18,35 +18,35 @@ P4_ROLES: dict[str, RoleDefinition] = {
         id="environment",
         title="环境与版本辅助",
         description="第 1 章开发环境与 Git 环境配置与一键部署、仓库与学习档案规划（web-course/docs/.gitignore）、Git 常用命令查询与终端实操（init/status/add/diff/commit/log/restore/revert/switch/push/tag）、最小页面骨架与本地快照辅助；可协同工作台一键部署 Git 仓库与终端命令验证。",
-        outputs=("diagnostic_report", "patch_proposal", "design_spec"),
+        outputs=("diagnostic_report", "patch_proposal", "design_spec", "explain_answer"),
         default_output="patch_proposal",
     ),
     "semantic": RoleDefinition(
         id="semantic",
         title="语义结构",
         description="第 2 章 HTML5 语义标签、超链接、媒体、表格与无障碍表单结构；不生成样式或脚本。",
-        outputs=("patch_proposal", "diagnostic_report", "design_spec"),
+        outputs=("patch_proposal", "diagnostic_report", "design_spec", "explain_answer"),
         default_output="patch_proposal",
     ),
     "layout": RoleDefinition(
         id="layout",
         title="盒模型与布局",
         description="第 4 章盒模型、浮动定位、Flex 与 Grid 方案比较、窄窗口溢出诊断与布局补丁；严禁 @media 或 JS。",
-        outputs=("patch_proposal", "design_spec", "diagnostic_report"),
+        outputs=("patch_proposal", "design_spec", "diagnostic_report", "explain_answer"),
         default_output="patch_proposal",
     ),
     "motion": RoleDefinition(
         id="motion",
         title="动效与特效",
         description="第 5 章滤镜混合、过渡、变形与 @keyframes 动效规格与补丁；遵循选学开关并保持 reduced-motion.css 只读。",
-        outputs=("patch_proposal", "design_spec", "diagnostic_report"),
+        outputs=("patch_proposal", "design_spec", "diagnostic_report", "explain_answer"),
         default_output="patch_proposal",
     ),
     "asset": RoleDefinition(
         id="asset",
         title="素材整理",
         description="跨章素材路径、alt 文本与来源清单检查；未配置外部生图或搜索服务时不虚构结果，不改写业务代码。",
-        outputs=("diagnostic_report", "design_spec"),
+        outputs=("diagnostic_report", "design_spec", "explain_answer"),
         default_output="diagnostic_report",
     ),
 }
@@ -99,6 +99,7 @@ _INTENT_TASKS = {
     "generate": "任务：产出可应用的内容提案（patch_proposal），仅修改与当前学习目标相关的文件。",
     "diagnose": "任务：产出诊断报告（diagnostic_report），findings 需标明路径与行号，不得写入文件。",
     "design": "任务：产出设计方案（design_spec），说明结构、布局或动效约束，不得写入文件。",
+    "explain": "任务：产出教学答疑解答（explain_answer），直接清晰回答学生概念或操作疑问，不得写入文件，不要对未写完的模板文件强行挑错。",
 }
 
 

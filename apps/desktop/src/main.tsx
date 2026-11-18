@@ -2827,9 +2827,10 @@ function Workbench() {
                                 >
                                   {r.badge}
                                 </span>
-                                {r.outputs.includes('patch_proposal') && <span className="badge ok">可提案</span>}
-                                {r.outputs.includes('design_spec') && <span className="badge">可设计</span>}
-                                {r.outputs.includes('diagnostic_report') && <span className="badge">可诊断</span>}
+                                <span className="badge ok">可答疑</span>
+                                <span className="badge">可诊断</span>
+                                <span className="badge">可生成</span>
+                                <span className="badge">可设计</span>
                               </div>
                             </div>
                           </div>

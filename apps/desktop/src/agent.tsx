@@ -81,12 +81,13 @@ type TaskRunDetail = {
   events?: { node: string; kind: string; data: Record<string, unknown>; created_at: number }[];
 };
 
+export type AgentIntent = 'explain' | 'diagnose' | 'generate' | 'design';
+
 type ChatTurn = {
   run_id: string;
   role_id: string;
   role_title: string;
-  intent: 'generate' | 'diagnose' | 'design';
-  mode: string;
+  intent: AgentIntent;
   prompt: string;
   status: string;
   summary: string;
@@ -128,17 +129,37 @@ const STATUS_LABEL: Record<string, string> = {
   interrupted: '已中断',
 };
 
-const INTENT_META: Record<'generate' | 'diagnose' | 'design', { label: string; outputType: string }> = {
-  generate: { label: '代码提案', outputType: 'patch_proposal' },
-  diagnose: { label: '只读诊断', outputType: 'diagnostic_report' },
-  design: { label: '设计方案', outputType: 'design_spec' },
+const INTENT_META: Record<
+  AgentIntent,
+  { label: string; badge: string; desc: string; outputType: string }
+> = {
+  explain: {
+    label: '答疑',
+    badge: '纯答疑 · 不改文件',
+    desc: '直接回答概念、命令与报错原因（优先检索全教材，不强行挑错模板）',
+    outputType: 'explain_answer',
+  },
+  diagnose: {
+    label: '诊断',
+    badge: '只读体检 · 定位行号',
+    desc: '逐行核查当前项目文件与 Git 状态，给出 path:line 定位报告',
+    outputType: 'diagnostic_report',
+  },
+  generate: {
+    label: '生成',
+    badge: '代码提案 · AST裁决',
+    desc: '生成可应用的代码补丁，经章节 AST 校验与 Diff 对比后原子写入',
+    outputType: 'patch_proposal',
+  },
+  design: {
+    label: '设计',
+    badge: '只读规划 · 先想后写',
+    desc: '输出结构选型、视觉/布局规划与章节约束，暂不改文件',
+    outputType: 'design_spec',
+  },
 };
 
-const MODE_LABEL: Record<string, string> = {
-  collaborate: '协作',
-  demonstrate: '演示',
-  review: '审阅',
-};
+const INTENT_ORDER: AgentIntent[] = ['explain', 'diagnose', 'generate', 'design'];
 
 const NODE_LABEL: Record<string, string> = {
   load_context: '上下文',
@@ -162,9 +183,11 @@ const NODE_LABEL: Record<string, string> = {
 
 const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
 
-function defaultIntentForRole(role: RoleInfo | null): 'generate' | 'diagnose' | 'design' {
+function defaultIntentForRole(role: RoleInfo | null): AgentIntent {
   if (!role) return 'generate';
+  if (role.id === 'tutor') return 'explain';
   const first = role.outputs[0];
+  if (first === 'explain_answer') return 'explain';
   if (first === 'diagnostic_report') return 'diagnose';
   if (first === 'design_spec') return 'design';
   if (first === 'patch_proposal') return 'generate';
@@ -173,14 +196,41 @@ function defaultIntentForRole(role: RoleInfo | null): 'generate' | 'diagnose' | 
   return 'diagnose';
 }
 
-function defaultModeFor(role: RoleInfo | null, intentValue: 'generate' | 'diagnose' | 'design'): string {
-  if (role?.id === 'review' || intentValue === 'diagnose') return 'review';
-  return 'collaborate';
+function inferIntentFromPrompt(promptBody: string, fallback: AgentIntent): AgentIntent {
+  if (!promptBody) return fallback;
+  const hasCodeEditVerb = /(编写|生成|修改|改写|创建|搭建|添加|补全|实现|写一个|重构|加上|帮我写|帮我改|帮我做)/.test(
+    promptBody
+  );
+  const hasExplainCue =
+    /(是啥|是什么|啥意思|什么意思|为什么|怎么理解|有啥区别|有什么区别|区别|原理|没听|不懂|概念|怎么用|啥叫)/.test(
+      promptBody
+    ) ||
+    (/git/i.test(promptBody) && !/(检查|状态|配置好了吗|初始化|查看|看看|诊断|部署)/.test(promptBody));
+  const hasDiagnoseCue = /(检查|诊断|排查|报错|出错|状态|好了吗|哪里错|有问题|溢出|核查|审查)/.test(promptBody);
+  const hasDesignCue = /(规划|设计方案|设计一下|布局方案|配色方案|方案对比|对比.*方案|梳理结构)/.test(promptBody);
+
+  if (!hasCodeEditVerb) {
+    if (hasExplainCue) return 'explain';
+    if (hasDiagnoseCue) return 'diagnose';
+    if (hasDesignCue) return 'design';
+    if (/[？?]$/.test(promptBody)) return 'explain';
+  }
+  if (hasCodeEditVerb) return 'generate';
+  return fallback;
 }
 
 function extractDiagnosticItems(diagnostic: Record<string, unknown> | null): string[] {
   if (!diagnostic) return [];
   const list: string[] = [];
+  if (typeof diagnostic.explanation === 'string' && diagnostic.explanation.trim()) {
+    list.push(diagnostic.explanation.trim());
+  }
+  if (Array.isArray(diagnostic.key_points)) {
+    for (const kp of diagnostic.key_points as string[]) list.push(`要点：${kp}`);
+  }
+  if (Array.isArray(diagnostic.next_steps)) {
+    for (const ns of diagnostic.next_steps as string[]) list.push(`下一步：${ns}`);
+  }
   if (Array.isArray(diagnostic.findings)) {
     for (const f of diagnostic.findings as Record<string, unknown>[]) {
       const loc = f.path ? `${String(f.path)}:${String(f.line || 1)}` : '';
@@ -207,13 +257,12 @@ function buildTurnFromRun(
   status: TaskStatus,
   detail: TaskRunDetail | null,
   prop: TaskProposal | null,
-  promptFallback = '',
-  modeValue = 'collaborate'
+  promptFallback = ''
 ): ChatTurn {
   const diagnostic = (status.result?.diagnostic as Record<string, unknown> | undefined) || null;
   const items = extractDiagnosticItems(diagnostic);
   const req = detail?.state?.decisions?.student_request;
-  const prompt = (typeof req === 'string' && req.trim()) ? req.trim() : promptFallback;
+  const prompt = typeof req === 'string' && req.trim() ? req.trim() : promptFallback;
   let summary = diagnostic?.summary ? String(diagnostic.summary) : '';
   if (!summary && status.status === 'waiting_apply' && prop) {
     summary = `已生成修改提案（${prop.changes.length} 个文件），等待确认应用。`;
@@ -224,8 +273,11 @@ function buildTurnFromRun(
   } else if (!summary && status.status === 'failed') {
     summary = status.error?.message || '未通过当前章节规则检查，未写入文件。';
   }
-  const intentVal =
-    status.intent === 'diagnose' || status.intent === 'design' || status.intent === 'generate'
+  const intentVal: AgentIntent =
+    status.intent === 'diagnose' ||
+    status.intent === 'design' ||
+    status.intent === 'generate' ||
+    status.intent === 'explain'
       ? status.intent
       : 'generate';
   return {
@@ -233,7 +285,6 @@ function buildTurnFromRun(
     role_id: status.role_id || 'visual',
     role_title: status.role_title || status.role_id || '智能体',
     intent: intentVal,
-    mode: modeValue,
     prompt,
     status: status.status,
     summary,
@@ -263,10 +314,8 @@ export default function AgentPanel({
   onApplied,
 }: Props) {
   const [agentTab, setAgentTab] = useState<'collaborate' | 'response' | 'records'>('collaborate');
-  const [mode, setMode] = useState('collaborate');
-  const [intent, setIntent] = useState<'generate' | 'diagnose' | 'design'>('generate');
-  const [manualStrategy, setManualStrategy] = useState(false);
-  const [showStrategyPanel, setShowStrategyPanel] = useState(false);
+  const [intent, setIntent] = useState<AgentIntent>('generate');
+  const [manualIntent, setManualIntent] = useState(false);
   const [showGitDeploy, setShowGitDeploy] = useState(false);
   const [gitUserName, setGitUserName] = useState('');
   const [gitUserEmail, setGitUserEmail] = useState('');
@@ -309,7 +358,10 @@ export default function AgentPanel({
 
   const chapterRoleIds = useMemo(() => {
     if (!chapter) return [] as string[];
-    return Array.from(new Set([chapter.lead_role, ...chapter.collaborators])).filter((id) => roleMap.has(id));
+    const list = Array.from(new Set([chapter.lead_role, ...chapter.collaborators, 'tutor'])).filter((id) =>
+      roleMap.has(id)
+    );
+    return list;
   }, [chapter, roleMap]);
 
   const activeRole: RoleInfo | null = useMemo(() => {
@@ -320,16 +372,14 @@ export default function AgentPanel({
 
   // 若当前章节已变化且选中角色不在本章允许名单中，自动回退到本章主责角色
   useEffect(() => {
-    if (chapter && ![chapter.lead_role, ...chapter.collaborators].includes(selectedRoleId)) {
+    if (chapter && !chapterRoleIds.includes(selectedRoleId)) {
       onSelectRole(chapter.lead_role);
     }
-  }, [chapter, selectedRoleId, onSelectRole]);
+  }, [chapter, chapterRoleIds, selectedRoleId, onSelectRole]);
 
   function applyRoleDefaults(role: RoleInfo | null) {
-    const nextIntent = defaultIntentForRole(role);
-    setIntent(nextIntent);
-    setMode(defaultModeFor(role, nextIntent));
-    setManualStrategy(false);
+    setIntent(defaultIntentForRole(role));
+    setManualIntent(false);
   }
 
   function handleSwitchRole(roleId: string) {
@@ -339,7 +389,12 @@ export default function AgentPanel({
     applyRoleDefaults(nextRole);
   }
 
-  // 当切换角色或课程加载时，默认跟随当前角色自动带出模式与意图
+  function handleSelectIntent(nextIntent: AgentIntent) {
+    setIntent(nextIntent);
+    setManualIntent(true);
+  }
+
+  // 当切换角色或课程加载时，默认跟随当前角色自动带出最适合的功能
   useEffect(() => {
     if (!activeRole) return;
     if (skipNextRoleAutoRef.current) {
@@ -396,7 +451,7 @@ export default function AgentPanel({
     } else {
       setProposal(null);
     }
-    upsertTurn(buildTurnFromRun(status, detailRes, prop, promptFallback, mode));
+    upsertTurn(buildTurnFromRun(status, detailRes, prop, promptFallback));
     return status;
   }
 
@@ -463,7 +518,7 @@ export default function AgentPanel({
       };
     }
     if (activeStatus) {
-      const fallbackTurn = buildTurnFromRun(activeStatus, runDetail, proposal, '', mode);
+      const fallbackTurn = buildTurnFromRun(activeStatus, runDetail, proposal, '');
       const q = fallbackTurn.prompt ? `问：${fallbackTurn.prompt.slice(0, 220)} => ` : '';
       const text = `[${fallbackTurn.role_title}] ${q}答：${(fallbackTurn.summary || fallbackTurn.status).slice(0, 400)}`;
       return {
@@ -476,31 +531,21 @@ export default function AgentPanel({
 
   async function startTask(override?: {
     roleId?: string;
-    intent?: 'generate' | 'diagnose' | 'design';
-    mode?: string;
+    intent?: AgentIntent;
     promptText?: string;
     fromFollowUp?: boolean;
   }) {
     if (!project || !curriculum || !activeAssignment) return;
     const chosenRoleId = override?.roleId || activeRole?.id || chapter?.lead_role || 'visual';
-    const chosenRole = roleMap.get(chosenRoleId) || activeRole;
     const rawText = override?.promptText ?? (override?.fromFollowUp ? followUpNote : note);
     const promptBody = rawText.trim();
     let chosenIntent = override?.intent || intent;
-    let chosenMode = override?.mode || mode;
-    if (
-      !manualStrategy &&
-      !override?.intent &&
-      chosenIntent === 'generate' &&
-      promptBody.length > 0 &&
-      !/(编写|生成|修改|改写|创建|搭建|添加|补全|实现|写一个|html|css|js|代码)/i.test(promptBody) &&
-      (/(git|环境|配置|状态|检查|诊断|是否|好了吗|怎么用|是什么|为什么|如何)/i.test(promptBody) ||
-        /[？?]$/.test(promptBody))
-    ) {
-      chosenIntent = 'diagnose';
-      chosenMode = defaultModeFor(chosenRole, 'diagnose');
-      setIntent('diagnose');
-      setMode(chosenMode);
+    if (!manualIntent && !override?.intent && promptBody.length > 0 && chosenRoleId !== 'tutor') {
+      const inferred = inferIntentFromPrompt(promptBody, chosenIntent);
+      if (inferred !== chosenIntent) {
+        chosenIntent = inferred;
+        setIntent(inferred);
+      }
     }
 
     setTaskBusy(true);
@@ -528,7 +573,7 @@ export default function AgentPanel({
           project_id: project.project_id,
           installation_id: curriculum.installation_id,
           assignment_id: activeAssignment.id,
-          mode: chosenMode,
+          mode: 'collaborate',
           intent: chosenIntent,
           decisions,
         },
@@ -547,7 +592,11 @@ export default function AgentPanel({
       } else if (current.status === 'waiting_apply') {
         onNotice(`${current.role_title || '智能体'} 已生成代码提案，请对比 Diff 后确认应用。`);
       } else if (current.status === 'completed') {
-        onNotice(`${current.role_title || '智能体'} 已完成只读诊断/方案设计，未修改项目文件。`);
+        if (chosenIntent === 'explain') {
+          onNotice(`${current.role_title || '全项目答疑'} 已完成教学答疑，未修改项目文件。`);
+        } else {
+          onNotice(`${current.role_title || '智能体'} 已完成只读${INTENT_META[chosenIntent].label}，未修改项目文件。`);
+        }
       } else if (current.status === 'failed') {
         onNotice(current.error?.message || '提案未通过当前章节边界检查，已阻断且未写入文件。', true);
       }
@@ -625,10 +674,8 @@ export default function AgentPanel({
   }
 
   function applyQuickPrompt(qp: QuickPrompt) {
-    const targetRole = activeRole || roleMap.get(qp.role_id) || null;
     setIntent(qp.intent);
-    setMode(defaultModeFor(targetRole, qp.intent));
-    setManualStrategy(false);
+    setManualIntent(true);
     setNote(qp.prompt);
     promptInputRef.current?.focus();
   }
@@ -672,9 +719,7 @@ export default function AgentPanel({
   const activeTurn = turns.find((t) => t.run_id === activeStatus?.run_id) || null;
   const previousTurns = activeStatus ? turns.filter((t) => t.run_id !== activeStatus.run_id) : turns;
   const hasContextSource = turns.length > 0 || !!activeStatus;
-
-  const activeRoleOutputAllowed = (opt: 'generate' | 'diagnose' | 'design') =>
-    !activeRole || activeRole.outputs.includes(INTENT_META[opt].outputType);
+  const activeIntentMeta = INTENT_META[intent];
 
   return (
     <aside className="agent-sidebar" aria-label="多角色 AI 协同工作区">
@@ -764,10 +809,11 @@ export default function AgentPanel({
         {agentTab === 'collaborate' && (
           <div className="collab-pane">
             <div className="collab-scroll">
-              <div className="role-strip" role="group" aria-label="选择协同角色">
+              <div className="role-strip" role="group" aria-label="选择协同卡片">
               {chapterRoleIds.map((rid) => {
                 const r = roleMap.get(rid)!;
                 const isLead = chapter?.lead_role === rid;
+                const isQa = rid === 'tutor';
                 const selected = activeRole?.id === rid;
                 const theme = getRoleTheme(rid);
                 return (
@@ -775,7 +821,7 @@ export default function AgentPanel({
                     key={rid}
                     type="button"
                     disabled={disabled}
-                    className={`role-chip${selected ? ' selected' : ''}${isLead ? ' lead' : ''}`}
+                    className={`role-chip${selected ? ' selected' : ''}${isLead ? ' lead' : ''}${isQa ? ' qa-global' : ''}`}
                     style={
                       selected
                         ? { background: theme.color, borderColor: theme.color, color: 'var(--accent-contrast, #ffffff)' }
@@ -787,6 +833,7 @@ export default function AgentPanel({
                     <RoleAvatar roleId={rid} size="xs" inverted={selected} />
                     <span>{r.short_title}</span>
                     {isLead && <span className="role-chip-tag">主责</span>}
+                    {isQa && <span className="role-chip-tag">全项目</span>}
                   </button>
                 );
               })}
@@ -801,7 +848,7 @@ export default function AgentPanel({
                   <div>
                     <RoleAvatar roleId={activeRole.id} size="md" />
                     <div className="role-title-col">
-                      <strong>{activeRole.title}</strong>
+                      <strong>{activeRole.id === 'tutor' ? '全项目答疑（诊断导师）' : activeRole.title}</strong>
                       <span
                         className="badge kind"
                         style={{
@@ -815,12 +862,36 @@ export default function AgentPanel({
                     </div>
                   </div>
                   <div className="output-pills">
-                    {activeRole.outputs.includes('patch_proposal') && <span className="badge ok">可提案</span>}
-                    {activeRole.outputs.includes('design_spec') && <span className="badge">可设计</span>}
-                    {activeRole.outputs.includes('diagnostic_report') && <span className="badge">可诊断</span>}
+                    <span className="badge ok">{activeIntentMeta.label}</span>
                   </div>
                 </div>
                 <p className="role-desc">{activeRole.description}</p>
+                <div className="card-intent-section">
+                  <div className="card-intent-bar" role="group" aria-label="选择卡片功能">
+                    {INTENT_ORDER.map((itemIntent) => {
+                      const active = intent === itemIntent;
+                      return (
+                        <button
+                          key={itemIntent}
+                          type="button"
+                          disabled={disabled}
+                          aria-pressed={active}
+                          className={`intent-pill${active ? ' active' : ''}`}
+                          onClick={() => handleSelectIntent(itemIntent)}
+                          title={INTENT_META[itemIntent].desc}
+                        >
+                          {INTENT_META[itemIntent].label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="intent-desc-line">
+                    {activeIntentMeta.desc}
+                    {intent === 'generate' && !activeRole.outputs.includes('patch_proposal')
+                      ? '（将保留本卡片视角，由当前章节主责权限出 Diff）'
+                      : ''}
+                  </p>
+                </div>
                 {activeRole.id === 'environment' && (
                   <div className="env-git-panel">
                     <div className="env-git-head">
@@ -904,8 +975,7 @@ export default function AgentPanel({
                         disabled={disabled}
                         onClick={() => {
                           setIntent('design');
-                          setMode(defaultModeFor(activeRole, 'design'));
-                          setManualStrategy(false);
+                          setManualIntent(true);
                           setNote('请结合当前项目 git_status 检测结果，指导我配置 Git 环境（user.name / user.email）、验证 Git 是否可用以及配置 .gitignore 保密规则。');
                         }}
                       >
@@ -917,8 +987,7 @@ export default function AgentPanel({
                         disabled={disabled}
                         onClick={() => {
                           setIntent('design');
-                          setMode(defaultModeFor(activeRole, 'design'));
-                          setManualStrategy(false);
+                          setManualIntent(true);
                           setNote('请指导我在当前项目目录初始化 web-course 仓库（git init），规划 docs 学习档案目录，并说明工作区/暂存区/提交历史与编辑器普通保存的区别。');
                         }}
                       >
@@ -929,13 +998,12 @@ export default function AgentPanel({
                         className="role-cap-pill"
                         disabled={disabled}
                         onClick={() => {
-                          setIntent('diagnose');
-                          setMode(defaultModeFor(activeRole, 'diagnose'));
-                          setManualStrategy(false);
+                          setIntent('explain');
+                          setManualIntent(true);
                           setNote('帮我查询并解释第1章必学 Git 操作命令（init/status/add/diff/commit/log/restore/revert/switch/push/tag）的作用、使用顺序与安全回退方法。');
                         }}
                       >
-                        Git命令查询
+                        Git命令答疑
                       </button>
                     </div>
                   </div>
@@ -943,77 +1011,6 @@ export default function AgentPanel({
                 <p className="role-forbidden">边界红线：{activeRole.forbidden}</p>
               </div>
             )}
-
-            <div className="strategy-box">
-              <div className="strategy-bar">
-                <span className="strategy-summary">
-                  {manualStrategy ? '手动策略' : '自动跟随'}：
-                  <strong>
-                    {MODE_LABEL[mode] || mode} · {INTENT_META[intent].label}
-                  </strong>
-                </span>
-                <div className="mini-actions">
-                  {manualStrategy && (
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      disabled={disabled}
-                      onClick={() => applyRoleDefaults(activeRole)}
-                    >
-                      恢复跟随
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    onClick={() => setShowStrategyPanel((v) => !v)}
-                  >
-                    {showStrategyPanel ? '收起' : '微调'}
-                  </button>
-                </div>
-              </div>
-              {showStrategyPanel && (
-                <div className="agent-pair-compact">
-                  <label>
-                    <span>模式</span>
-                    <select
-                      aria-label="学习模式"
-                      disabled={disabled}
-                      value={mode}
-                      onChange={(e) => {
-                        setMode(e.target.value);
-                        setManualStrategy(true);
-                      }}
-                    >
-                      {(['collaborate', 'demonstrate', 'review'] as const).map((m) => (
-                        <option key={m} value={m}>
-                          {MODE_LABEL[m]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    <span>意图</span>
-                    <select
-                      aria-label="任务意图"
-                      disabled={disabled}
-                      value={intent}
-                      onChange={(e) => {
-                        setIntent(e.target.value as 'generate' | 'diagnose' | 'design');
-                        setManualStrategy(true);
-                      }}
-                    >
-                      {(['generate', 'diagnose', 'design'] as const).map((i) => (
-                        <option key={i} value={i} disabled={!activeRoleOutputAllowed(i)}>
-                          {INTENT_META[i].label}
-                          {!activeRoleOutputAllowed(i) ? '（该角色只读）' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              )}
-            </div>
 
             <div className="quick-prompts">
               <span className="section-label">
@@ -1314,41 +1311,147 @@ export default function AgentPanel({
                     </div>
                   )}
 
-                  {diagnostic && (
-                    <div className="agent-card compact-card">
-                      <div className="sub-head">
-                        <strong>{activeStatus.intent === 'design' ? '架构与设计方案' : '只读诊断报告'}</strong>
-                      </div>
-                      <p className="resp-summary">{String(diagnostic.summary || '')}</p>
-                      {diagnosticItems.length > 0 && (
-                        <ul className="compact-issues">
-                          {diagnosticItems.map((line, idx) => (
-                            <li key={idx}>{line}</li>
-                          ))}
-                        </ul>
-                      )}
-                      {activeStatus.role_id === 'environment' && (
-                        <div className="mini-actions">
-                          <button
-                            type="button"
-                            className="mini-btn primary"
-                            disabled={disabled || !project}
-                            onClick={() => void onDeployGit()}
-                          >
-                            一键部署 Git 环境
-                          </button>
-                          <button
-                            type="button"
-                            className="mini-btn"
-                            disabled={disabled}
-                            onClick={() => onOpenTerminal('git status')}
-                          >
-                            在终端运行
-                          </button>
+                  {diagnostic && (() => {
+                    const isExplain =
+                      activeStatus.intent === 'explain' || typeof diagnostic.explanation === 'string';
+                    const isDesign =
+                      activeStatus.intent === 'design' ||
+                      Array.isArray(diagnostic.layout_notes) ||
+                      Array.isArray(diagnostic.visual_notes);
+                    const exampleCode =
+                      typeof diagnostic.example_code === 'string' ? diagnostic.example_code.trim() : '';
+                    const keyPoints = Array.isArray(diagnostic.key_points)
+                      ? (diagnostic.key_points as string[])
+                      : [];
+                    const nextSteps = Array.isArray(diagnostic.next_steps)
+                      ? (diagnostic.next_steps as string[])
+                      : [];
+                    return (
+                      <div className={`agent-card compact-card${isExplain ? ' explain-card' : ''}`}>
+                        <div className="sub-head">
+                          <strong>
+                            {isExplain
+                              ? '全项目教学答疑'
+                              : isDesign
+                              ? '架构与设计方案'
+                              : '代码与环境诊断报告'}
+                          </strong>
+                          <span className={`badge${isExplain ? ' ok' : ''}`}>
+                            {isExplain
+                              ? INTENT_META.explain.badge
+                              : isDesign
+                              ? INTENT_META.design.badge
+                              : INTENT_META.diagnose.badge}
+                          </span>
                         </div>
-                      )}
-                    </div>
-                  )}
+                        <p className="resp-summary">{String(diagnostic.summary || '')}</p>
+                        {isExplain ? (
+                          <div className="explain-body">
+                            {typeof diagnostic.explanation === 'string' && diagnostic.explanation.trim() && (
+                              <p className="explain-text">{diagnostic.explanation.trim()}</p>
+                            )}
+                            {keyPoints.length > 0 && (
+                              <ul className="compact-issues">
+                                {keyPoints.map((kp, idx) => (
+                                  <li key={idx}>要点：{kp}</li>
+                                ))}
+                              </ul>
+                            )}
+                            {exampleCode && (
+                              <div className="explain-code-wrap">
+                                <pre className="explain-code-block">
+                                  <code>{exampleCode}</code>
+                                </pre>
+                                <div className="mini-actions">
+                                  <button
+                                    type="button"
+                                    className="mini-btn"
+                                    onClick={() => {
+                                      void navigator.clipboard?.writeText(exampleCode);
+                                      onNotice('已复制示例代码/命令');
+                                    }}
+                                  >
+                                    复制示例
+                                  </button>
+                                  {/\bgit\s+/i.test(exampleCode) && (
+                                    <button
+                                      type="button"
+                                      className="mini-btn"
+                                      disabled={disabled}
+                                      onClick={() =>
+                                        onOpenTerminal(
+                                          exampleCode.split(/\r?\n/).find((l) => /^\s*git\s+/i.test(l))?.trim() ||
+                                            'git status'
+                                        )
+                                      }
+                                    >
+                                      打开终端实操
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                            {nextSteps.length > 0 && (
+                              <ul className="compact-issues">
+                                {nextSteps.map((ns, idx) => (
+                                  <li key={idx}>下一步：{ns}</li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        ) : (
+                          <>
+                            {diagnosticItems.length > 0 && (
+                              <ul className="compact-issues">
+                                {diagnosticItems.map((line, idx) => (
+                                  <li key={idx}>{line}</li>
+                                ))}
+                              </ul>
+                            )}
+                            <div className="mini-actions">
+                              <button
+                                type="button"
+                                className="mini-btn primary"
+                                disabled={disabled || !project}
+                                onClick={() => {
+                                  setIntent('generate');
+                                  setManualIntent(true);
+                                  void startTask({
+                                    intent: 'generate',
+                                    promptText: isDesign
+                                      ? `请严格按照刚才的「${String(diagnostic.summary || '设计方案')}」生成可应用代码提案。`
+                                      : `请根据刚才诊断发现的问题（${String(diagnostic.summary || '')}）生成修复提案。`,
+                                  });
+                                }}
+                              >
+                                {isDesign ? '按此方案生成代码' : '按此诊断生成修复'}
+                              </button>
+                              {activeStatus.role_id === 'environment' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="mini-btn"
+                                    disabled={disabled || !project}
+                                    onClick={() => void onDeployGit()}
+                                  >
+                                    一键部署 Git 环境
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mini-btn"
+                                    disabled={disabled}
+                                    onClick={() => onOpenTerminal('git status')}
+                                  >
+                                    在终端运行
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {activeStatus.status === 'completed' && !diagnostic && (
                     <div className="agent-card compact-card">
@@ -1402,6 +1505,24 @@ export default function AgentPanel({
                       >
                         13角色
                       </button>
+                    </div>
+                    <div className="followup-intent-bar" role="group" aria-label="切换后续功能">
+                      {INTENT_ORDER.map((itemIntent) => {
+                        const active = intent === itemIntent;
+                        return (
+                          <button
+                            key={itemIntent}
+                            type="button"
+                            disabled={disabled}
+                            aria-pressed={active}
+                            className={`intent-pill compact${active ? ' active' : ''}`}
+                            onClick={() => handleSelectIntent(itemIntent)}
+                            title={INTENT_META[itemIntent].desc}
+                          >
+                            {INTENT_META[itemIntent].label}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                   <div className="followup-input-row">
