@@ -2,7 +2,7 @@
 
 ## ADR-001 — P0 Windows技术基线（2026-11-16）
 
-状态：实现与实测中；P0不等于完整产品发布。
+状态：实现与实测中；P0不等于完整产品发布。（历史阶段记录；后续能力已由 ADR-002 至 ADR-004 持续演进，现行系统契约见 [ARCHITECTURE_AND_CONTRACTS.md](ARCHITECTURE_AND_CONTRACTS.md)。）
 
 采用用户已确认的Tauri 2 + React + TypeScript、Python + LangGraph、SQLite文本检索、Monaco及Playwright独立Chromium。学生HTML永不装入Tauri WebView；可信工作台仅接收截图。Python是后续课程权限权威，Rust再检查协议形状、方法白名单和启动来源，不向UI提供shell、文件系统或任意进程接口。
 
@@ -65,6 +65,8 @@ SQLite FTS5默认unicode token无法召回连续中文字符串中的子词。�
 
 ## ADR-002 — P1本地工作台（2026-11-17）
 
+> 历史状态注记：本节记录 0.2.0 本地工作台基线决策；工作台后续已在 `0.3.0`（ADR-003 与 ADR-004）升级为三栏 IDE 工作台并接通全十章智能体。
+
 版本0.2.0沿用P0框架与局部工具链。新增rfd 0.18.0原生路径选择、uuid 1.29.2随机授权票据；精确传递版本以Cargo.lock为准。没有安装全局开发依赖，没有替换主技术栈。
 
 项目权限先经Rust交互选择票据，再经Python本机路径/真实路径/目录联接/设备名检查。业务数据与项目分离，SQLite schema v2在迁移前备份。内容地址快照与Git独立；保存冲突不覆盖，prepared事务中断后回滚，出现未知外部修改时保留文件并标blocked。
@@ -74,3 +76,55 @@ API密钥由Rust使用Windows Credential Manager保存；没有从UI读回密钥
 工作台Tauri capability仅允许接收自身事件，不提供shell/filesystem/http插件权限。自定义命令再做白名单与参数检查；参见[Tauri capabilities](https://v2.tauri.app/security/capabilities/)。静态服务只服务当前内存revision，无控制API，按项目导入导出localStorage状态，验证context不污染真实状态。
 
 测试层明确分开：真实Python进程/文件/SQLite/Chromium、Rust系统凭据单测、头无React/Monaco闭环（原生选择器与凭据桥为替身）、构建打包。遵照用户停止Computer Use要求，P1不运行桌面输入或安装，不能把这些测试称为原生GUI端到端。
+
+
+## ADR-003 — P2–P7 课程包契约、17 节点受控智能体、AST 分章裁决与公平归因记忆（2026-11-17）
+
+状态：已实现并通过离线集成、隔离 Chromium 及随包 `fla-agent.exe` 验证（版本 `0.3.0`）；仍待外部干净 Windows 环境、真实云端 API、物理中文 IME 与代码签名人工验收。
+
+### 决策要点
+
+1. **纯数据课程包与独立提取/检索（P2）**：
+   - 课程包采用 `schema_version = 1` 纯目录包（`services/agent/app/course_schema.py`、`courses.py`），导入时全量校验 SHA-256 `file_hashes`、路径安全性与先修拓扑无环，绝不解压或执行包内任何代码；数据库 `policy_approval` 固定保持 `not_approved`，与包内 `review_state` 彻底解耦。
+   - 文本提取器（`EXTRACTOR_VERSION="structured-text-v2"`）使用纯标准库解析 DOCX/PDF 文本层及 `html5lib` 解析 HTML，过滤 `w:del`/`w:moveFrom` 修订并保留真实行/段/表/页定位；中文检索采用 SQLite FTS5 `han-bigram-identifier-v1`（SQLite v5），在 SQL 层按已学及先修完成状态先过滤再排序。
+2. **17 节点确定性 LangGraph 编排内核（P3）**：
+   - 将受控任务编排固定为 17 个只读/校验/暂存/应用节点（`load_context` → … → `finish`，见 [ARCHITECTURE_AND_CONTRACTS.md](ARCHITECTURE_AND_CONTRACTS.md) 第 5 节），图路由只读结构化状态字段，模型自由文本无法跳过任何 `validate_*` 节点。
+   - 强制硬预算（单 run 至多 `12` 次模型调用、`30` 次工具调用、`2` 轮自修复、`64` 步、活跃时长 `900s`，等待学生选择/应用时冻结计时）、提案先入 `proposals` staging 经 HMAC `confirm_token` 二次确认再走 `Workspace.mutate` 幂等写入，进程崩溃后 `checkpoint.recover` 仅收敛状态而不重放未提交副作用（SQLite v6）。
+3. **AST 分章裁决、C17 矛盾裁决与 POL-03 反绕过（P3–P5）**：
+   - 策略经 `compile_policy` 编译为不可变 `CompiledPolicy` 与 `canonical_hash`，`html5lib`/`tinycss2`/`esprima` 执行严格语法树裁决：空规则与 `unknown` 状态均等效阻断（fail-closed）；`judge_html` 显式传入 `css_rules`，不使用全局策略登记表以避免并发串策略。
+   - 裁决第 3 章教材矛盾 C17（13 个示例的 `.sample { min-height: 32px; display: flow-root; }` 与正文 3.8 四值冲突）：严格保留 `display` 四值且不放宽策略，剥离脚手架正例 18/18 通过，原样文件固化为回归测试（详见 [archive/P3_CH03_CORPUS.md](archive/P3_CH03_CORPUS.md)）。
+   - 第 6–9 章升级 `policy/js.py` 保留标识符大小写并落实 `POL-03` 硬黑名单与别名/计算属性污点反绕过；所有生成 JS 用例（`logic.run_cases`）、三档视口检查（`preview.responsive`）与存储隔离验证（`preview.storage_verify`）均在嵌套 `WindowsJob` 包裹的独立 Chromium `--p5-worker` 中执行，绝不交由 Node 运行。
+4. **公平归因学习记忆与第 10 章发布边界（P6）**：
+   - SQLite v7 引入 `profiles`、`learning_evidence`、`memory_candidates` 与 `learning_state`（`app/memory.py`）：`MEM-01` 禁止将 `agent`/`environment`/`template` 错误归因给学生；`MEM-02` 规定 `full_generation` 成功最高记为 `with_hint`；`MEM-03` 在删除/清空时同步抹除 `runs.result` 中的 `context.memory_hints` 缓存防复活。
+   - 第 10 章（`app/p6_release.py`）提供全站断链/外链/敏感凭据/许可检查与净静态导出，`AssetSearch.search`、`ImageGenerate.generate`、`Deployment.publish` 在未接通外部服务时诚实返回 `not_configured`（`REL-01`/`REL-02`）。
+5. **Windows 交付与降级加固（P7）**：
+   - 统一版本至 `0.3.0`，补充浏览器缺失/损坏的 `BROWSER_UNAVAILABLE` 结构化中文降级（非浏览器功能保持可用）、数据库迁移失败自动关闭句柄并支持 `Database.restore_backup` 回滚、sidecar 启动失败容错记录、WCAG 键盘焦点与 150%+ 缩放兼容，以及 `324` 条第三方许可调查（[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)）。
+
+
+## ADR-004 — 三栏 IDE 工作台重构、本地实时预览、受控项目终端、双栏红蓝 Diff 与高分屏工作区自适应（2026-11-17 ~ 2026-11-18）
+
+状态：已实现并完成前端构建与后端测试（提交 `cb7d373`、`bc3eacd`、`847c503` 及高分屏/图标未提交增量）；待最终统一回归与 E2E 收口验证。
+
+### 背景与动机
+
+初版 P7 工作台沿用「项目工作台 / 课程体系 / 学习记忆与发布」多标签分屏与独立静态截图，存在三项体验摩擦：学生需要在标签页间频繁切换、第 1 章缺乏原生 Git 一键部署与项目内命令实操闭环、代码差异仅以原始文本展示而缺少对照视图。为此在保持原有零信任安全与 AST 裁决基线不变的前提下，将界面与辅助能力重构为一体化三栏 IDE 工作台。
+
+### 决策要点
+
+1. **三栏一体化 IDE 工作台与静默知识库装配（`cb7d373`）**：
+   - 移除独立 `apps/desktop/src/course.tsx` 视图，将左侧项目树（`explorer.tsx`）、中央「代码编辑器 / 本地实时预览 / 底部项目终端」、右侧「多角色 AI 协同 + 记录与画像」（`agent.tsx` + `memory.tsx`）整合为可拖拽、比例持久化到 `localStorage` 的三栏工作台，配套 13 个专属 SVG 角色头像与色板（`role_icons.tsx`）。
+   - 启动时静默执行 `curriculum.bootstrap`（`app/curriculum.py` `ensure_builtin_curriculum`），在不修改 `courses/frontend/package/` 原稿的前提下自动装配并索引 `frontend.builtin@0.3.0-workbench`（含 `p4_policies` / `p5_policies` / `p6_release` 完整第 1–10 章策略、`ROLE_CATALOG` 与 `P01–P13` 项目模板），并在 `<data_dir>/sandboxes/P01..P13` 中按项目互不叠加地提供独立沙盒（`curriculum.open_sandbox`）。
+2. **按项目分端口的本地实时预览与外部工具联动（`cb7d373`）**：
+   - 新增 `LivePreviewServer`（`preview.live`），为每个 `project_id` 启动独立 `127.0.0.1:<port>` 静态服务，保障各项目 `localStorage` 同源隔离并通过轻量目录指纹轮询实现保存/外部编辑/AI 应用后自动热刷新。
+   - 新增 `workspace.tools.get`/`save` 与 `workspace.open_external`，支持在系统资源管理器、自定义外部编辑器（VS Code / Cursor / 记事本 / `.exe`）与外置浏览器中打开当前项目。
+3. **第 1 章 `git.setup` 一键部署与受控项目终端（`cb7d373`）**：
+   - 在 `git_assist.py` 中新增 `setup_git_environment`（`git.setup`）与 `exec_project_terminal`（`terminal.exec`）：仅在当前项目根目录（或无项目时 `<data_dir>/sandboxes`）非交互执行命令，禁止路径穿越与符号链接，单命令 `30s` 超时与 `32,000` 字符输出截断；缺失 Git 时依然生成 `.gitignore` 与 `docs/learning-log.md` 并降级为本地快照。
+4. **本地回环模型网关 HTTP 支持与 13 角色图谱分页（`cb7d373` / `bc3eacd`）**：
+   - `main.rs`（`provider_save_config`）与 `providers.py` / `runtime/model.py`（`is_allowed_provider_url`）仅对本机回环地址（`127.0.0.1`、`localhost`、`[::1]`）放行 `http://`（并显式关闭代理环境变量 `trust_env=False`），远程地址仍强制无凭据 `https://`。
+   - `13 角色图谱` 弹窗改用大卡片 9 卡/页布局与分类筛选（全部 13 / 1–10 章主责 10 / 跨章协同 3），方便大二学生直观对比角色能力与红线。
+5. **双栏红蓝 `DiffViewer` 与默认连续多轮对话上下文（`847c503`）**：
+   - 移除可选的对话衔接开关；在 `TaskService.load_context` 与 `agent.tsx` 中默认携带最近最多 6 轮同项目历史问答摘要（支持「新对话」写入 `fresh_conversation="1"` 重置）。
+   - `DiffViewer`（`main.tsx`）采用左栏只读原代码（Monaco `IStandaloneCodeEditor`）+ 右栏差异视图（Monaco `IStandaloneDiffEditor`，红删蓝增统一语义令牌 `--diff-del-*` / `--diff-add-*`）并保持垂直滚动同步；`TaskService._diff_project` 与 `Workspace.diff` 同步返回完整 `before` / `after` 字段，统一服务 AI 提案审查、快照恢复与外部文件冲突对比。
+6. **无边框主题标题栏、HiDPI 工作区窗口自适应与亮色图标体系**：
+   - 顶栏集成无边框窗口控制（`window_control`）及「系统 / 亮色 / 暗色」三态主题切换（同步更新 Monaco `fla-light`/`fla-dark` 与原生窗口主题）。
+   - `tauri.conf.json` 默认窗口设为 `1200×700`（最小 `900×600`、`center: true`），并在 `main.rs` 新增 `fit_main_window` / `compute_work_area_bounds` 按显示器 `work_area` 与 DPI 缩放留边钳位，避免 150%–200% 高分屏下溢出任务栏；同步配置多尺寸亮色应用图标与安装包图标（`32x32.png`、`128x128.png`、`128x128@2x.png`、`icon.ico`）。

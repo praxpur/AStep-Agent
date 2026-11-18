@@ -1,0 +1,526 @@
+"""Headless E2E verification for the 3-pane IDE Workbench UI (`apps/desktop/dist`)."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import threading
+import uuid
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parents[1]
+os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(ROOT / ".tools" / "browsers"))
+sys.path.insert(0, str(ROOT / "services" / "agent"))
+
+from playwright.sync_api import expect, sync_playwright
+
+import app.main as main_mod
+from app.protocol import Fault, Request
+from app.runtime import TaskService
+from app.workspace import Workspace
+
+
+def _validate_provider_url_like_rust(base_url: str) -> None:
+    parsed = urlparse(base_url)
+    host = (parsed.hostname or "").lower()
+    is_loopback = host in {"127.0.0.1", "localhost", "::1"}
+    scheme_ok = parsed.scheme == "https" or (parsed.scheme == "http" and is_loopback)
+    if (
+        not scheme_ok
+        or not parsed.netloc
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+        or len(base_url) > 2000
+    ):
+        raise Exception("PROVIDER_CONFIG")
+
+
+def check_viewport_layout(page, label: str) -> dict[str, object]:
+    metrics = page.evaluate(
+        """() => {
+            const doc = document.documentElement;
+            const overflowX = doc.scrollWidth > doc.clientWidth;
+            const buttons = Array.from(document.querySelectorAll('button')).filter(el => el.offsetParent !== null);
+            const clipped = buttons.filter(el => {
+                const r = el.getBoundingClientRect();
+                if (r.width === 0 || r.right > window.innerWidth + 2 || r.left < -1) return true;
+                let cur = el.parentElement;
+                while (cur && cur !== document.documentElement) {
+                    const cs = getComputedStyle(cur);
+                    if (cs.overflowX === 'hidden' || cs.overflowX === 'clip') {
+                        const pr = cur.getBoundingClientRect();
+                        if (r.right > pr.right + 2 || r.left < pr.left - 2) return true;
+                    }
+                    cur = cur.parentElement;
+                }
+                return false;
+            }).map(el => el.textContent?.trim() || el.getAttribute('aria-label') || 'btn');
+            return {
+                scrollWidth: doc.scrollWidth,
+                clientWidth: doc.clientWidth,
+                overflowX,
+                visibleButtons: buttons.length,
+                clippedButtons: clipped,
+            };
+        }"""
+    )
+    assert not metrics["overflowX"], f"{label} horizontal overflow: {metrics}"
+    assert not metrics["clippedButtons"], f"{label} clipped buttons: {metrics}"
+    return metrics
+
+
+def main() -> None:
+    dist_dir = ROOT / "apps" / "desktop" / "dist"
+    if not (dist_dir / "index.html").is_file():
+        raise FileNotFoundError(f"Frontend dist not found at {dist_dir}; run `npm.cmd run build` first.")
+
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=str(dist_dir), **kwargs)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    with tempfile.TemporaryDirectory(prefix="fla-workbench-ui-") as tmp:
+        base = Path(tmp)
+        data_dir = base / "data"
+        projects_dir = base / "中文工作区"
+        existing_proj_dir = base / "已存在本地项目"
+        exports_dir = base / "导出目录"
+        projects_dir.mkdir(parents=True)
+        existing_proj_dir.mkdir(parents=True)
+        exports_dir.mkdir(parents=True)
+
+        (existing_proj_dir / "index.html").write_text(
+            "<!doctype html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>现有项目</title>"
+            "<link rel=\"stylesheet\" href=\"styles.css\"></head>\n"
+            "<body><main><h1>已有项目初始标题</h1><p>用于测试打开目录与实时预览。</p></main>"
+            "<script src=\"main.js\"></script></body></html>\n",
+            encoding="utf-8",
+        )
+        (existing_proj_dir / "styles.css").write_text(
+            "body { font-family: 'Microsoft YaHei', sans-serif; color: #173d4c; margin: 24px; }\n",
+            encoding="utf-8",
+        )
+        (existing_proj_dir / "main.js").write_text("// existing project script\n", encoding="utf-8")
+
+        host_nonce = "workbench-ui-nonce"
+        state: dict[str, object] = {
+            "work": Workspace(data_dir, host_nonce),
+            "secret": "",
+            "maximized": False,
+            "theme_actions": [],
+            "bootstrap": None,
+            "ipc_calls": [],
+        }
+        state["work"].task_service = TaskService(state["work"])
+        grants: dict[str, str] = {}
+        page_errors: list[str] = []
+
+        async def bridge(source, command, args=None):
+            args = args or {}
+            work: Workspace = state["work"]  # type: ignore[assignment]
+            try:
+                if command.startswith("plugin:event|"):
+                    return 1
+                state["ipc_calls"].append(command)  # type: ignore[union-attr]
+                if command == "select_path":
+                    kind = args["kind"]
+                    if kind == "custom_editor":
+                        return {"token": "", "display_path": r"C:\Windows\System32\notepad.exe"}
+                    if kind == "custom_browser":
+                        return {"token": "", "display_path": r"C:\Program Files\Edge\msedge.exe"}
+                    path_map = {
+                        "project_parent": projects_dir,
+                        "project_open": existing_proj_dir,
+                        "project_derive": projects_dir,
+                        "export": exports_dir,
+                        "release_export": exports_dir,
+                    }
+                    if kind not in path_map:
+                        raise Exception("PATH_KIND_DENIED")
+                    token = str(uuid.uuid4())
+                    grants[token] = str(path_map[kind])
+                    return {"token": token, "display_path": str(path_map[kind])}
+
+                if command == "window_control":
+                    action = args.get("action", "")
+                    if action == "is_maximized":
+                        return bool(state["maximized"])
+                    if action == "toggle_maximize":
+                        state["maximized"] = not bool(state["maximized"])
+                        return bool(state["maximized"])
+                    if action in {"theme_light", "theme_dark", "theme_system"}:
+                        state["theme_actions"].append(action)  # type: ignore[union-attr]
+                        return True
+                    if action in {"drag", "minimize", "close"}:
+                        return True
+                    raise Exception("INVALID_WINDOW_ACTION")
+
+                if command == "provider_save_config":
+                    cfg = args["config"]
+                    base_url = cfg["base_url"]
+                    model = cfg["model"]
+                    native_schema = bool(cfg["native_schema"])
+                    _validate_provider_url_like_rust(base_url)
+                    if not model or len(model) > 256:
+                        raise Exception("PROVIDER_CONFIG")
+                    secret = args.get("secret")
+                    clear_secret = bool(args.get("clearSecret", False))
+                    if clear_secret:
+                        state["secret"] = ""
+                    elif secret:
+                        state["secret"] = secret
+                    present = bool(state["secret"])
+                    params = {
+                        "base_url": base_url,
+                        "model": model,
+                        "native_schema": native_schema,
+                        "secret_reference": "windows-credential:primary" if present else "not_configured",
+                        "_host_nonce": host_nonce,
+                    }
+                    res = await main_mod.dispatch(
+                        Request(v=1, id=uuid.uuid4().hex, method="provider.config.save", params=params),
+                        {},
+                        work,
+                    )
+                    res["secret_configured"] = present
+                    return res
+
+                if command == "agent_restart":
+                    work.close()
+                    new_work = Workspace(data_dir, host_nonce)
+                    new_work.task_service = TaskService(new_work)
+                    state["work"] = new_work
+                    grants.clear()
+                    return {"restarted": True}
+
+                if command == "task_start":
+                    cfg = args["config"]
+                    secret = str(state["secret"])
+                    if not secret:
+                        raise Exception("PROVIDER_NOT_CONFIGURED")
+                    params = {
+                        "project_id": cfg["project_id"],
+                        "installation_id": cfg["installation_id"],
+                        "assignment_id": cfg["assignment_id"],
+                        "mode": cfg["mode"],
+                        "intent": cfg["intent"],
+                        "decisions": cfg.get("decisions") or {},
+                        "_host_nonce": host_nonce,
+                        "_api_key": secret,
+                    }
+                    return await main_mod.dispatch(
+                        Request(v=1, id=uuid.uuid4().hex, method="task.start", params=params),
+                        {},
+                        work,
+                    )
+
+                if command != "agent_request":
+                    raise AssertionError(f"Unsupported Tauri command: {command}")
+
+                request = args["request"]
+                method = request["method"]
+                if method in {"provider.config.save", "system.shutdown"}:
+                    raise Exception("METHOD_DENIED")
+                params = dict(request["params"])
+                if any(str(k).startswith("_") for k in params):
+                    raise Exception("RESERVED_PARAMS")
+                if "location_token" in params:
+                    token = params.pop("location_token")
+                    params["_authorized_path"] = grants.pop(token)
+                    params["_host_nonce"] = host_nonce
+                if method == "provider.probe":
+                    params = {"_host_nonce": host_nonce, "_api_key": str(state["secret"])}
+
+                result = await main_mod.dispatch(
+                    Request(v=1, id=request["id"], method=method, params=params),
+                    {},
+                    work,
+                )
+                if method == "provider.get":
+                    result["secret_configured"] = bool(state["secret"])
+                if method == "curriculum.bootstrap":
+                    state["bootstrap"] = {
+                        "chapters": len(result.get("chapters", [])),
+                        "assignments": len(result.get("assignments", [])),
+                        "roles": len(result.get("roles", [])),
+                    }
+                return result
+            except Fault as error:
+                raise Exception(json.dumps({"code": error.code, "message": error.message}, ensure_ascii=False)) from None
+
+        try:
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(headless=True, channel="chromium")
+                context = browser.new_context(viewport={"width": 1200, "height": 700})
+                page = context.new_page()
+                page.set_default_timeout(15000)
+                page.on("pageerror", lambda err: page_errors.append(str(err)))
+                page.on("dialog", lambda dialog: dialog.accept())
+                page.expose_binding("testIpc", bridge)
+                page.add_init_script(
+                    "window.__TAURI_INTERNALS__={"
+                    "invoke:(command,args)=>window.testIpc(command,args),"
+                    "transformCallback:()=>1,"
+                    "unregisterCallback:()=>{}"
+                    "};"
+                    "window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};"
+                )
+
+                page.goto(f"http://127.0.0.1:{server.server_port}")
+
+                # a) Topbar renders, curriculum.bootstrap loads 10 chapters / 13 assignments / 13 roles, theme switch works
+                expect(page.locator("header.topbar h1")).to_have_text("前端学习智能体")
+                expect(page.locator(".connection.ok")).to_have_text("已连接")
+                expect(page.get_by_role("status")).to_contain_text("13 位专业角色")
+
+                bootstrap = state["bootstrap"]
+                assert bootstrap == {"chapters": 10, "assignments": 13, "roles": 13}, bootstrap
+                assert page.locator('select[aria-label="切换项目"] option').count() == 13
+
+                theme_group = page.get_by_role("group", name="界面主题模式")
+                theme_group.get_by_role("button", name="暗色").click()
+                expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+                theme_group.get_by_role("button", name="亮色").click()
+                expect(page.locator("html")).to_have_attribute("data-theme", "light")
+                theme_group.get_by_role("button", name="系统").click()
+                expect(theme_group.get_by_role("button", name="系统")).to_have_class("active")
+
+                # b) Create & open project via ProjectExplorer, edit index.html in Monaco + Ctrl+S, live preview & viewports
+                explorer = page.locator("aside.explorer-pane")
+                explorer.get_by_role("button", name="＋新建").click()
+                dlg = page.get_by_role("dialog")
+                expect(dlg).to_be_visible()
+                dlg.locator("label", has_text="项目名称").locator("input").fill("工作台验证站点")
+                dlg.get_by_role("button", name="选择目录").click()
+                dlg.get_by_role("button", name="创建项目").click()
+                expect(page.locator(".topbar-project-pill.active")).to_have_text("工作台验证站点")
+
+                # Close project then open existing local directory via ProjectExplorer
+                explorer.get_by_role("button", name="关闭").click()
+                expect(page.locator(".topbar-project-pill")).to_have_text("未打开项目")
+                explorer.get_by_role("button", name="打开").click()
+                expect(page.locator(".topbar-project-pill.active")).to_have_text("已存在本地项目")
+                expect(page.locator(".file-title-group strong")).to_have_text("index.html")
+
+                # Edit index.html in Monaco and save via Ctrl+S
+                page.locator(".code-column .monaco-editor .view-lines").click()
+                page.keyboard.press("Control+a")
+                page.keyboard.press("Backspace")
+                edited_html = (
+                    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+                    '<title>工作台E2E</title><link rel="stylesheet" href="styles.css"></head>'
+                    '<body><main><h1>实时预览已同步</h1><p>Monaco保存验证</p></main>'
+                    '<script src="main.js"></script></body></html>'
+                )
+                page.keyboard.insert_text(edited_html)
+                expect(page.locator("#save-file")).to_be_enabled()
+                page.keyboard.press("Control+s")
+                expect(page.get_by_role("status")).to_contain_text("已保存并创建安全快照")
+                expect(page.locator("#save-file")).to_be_disabled()
+
+                # Verify live preview iframe renders edited HTML & viewport buttons work
+                expect(page.locator(".live-dot.on")).to_be_visible()
+                iframe_loc = page.locator('iframe[title="实时本地预览"]')
+                expect(iframe_loc).to_be_visible()
+                src_attr = iframe_loc.get_attribute("src") or ""
+                assert src_attr.startswith("http://127.0.0.1:") and "/index.html" in src_attr, src_attr
+                expect(page.frame_locator('iframe[title="实时本地预览"]').locator("h1")).to_have_text("实时预览已同步")
+
+                vp_group = page.get_by_role("group", name="视口宽度")
+                for vp_label in ("1280", "768", "375"):
+                    vp_group.get_by_role("button", name=vp_label, exact=True).click()
+                    style_val = iframe_loc.get_attribute("style") or ""
+                    assert f"width: {vp_label}px" in style_val, (vp_label, style_val)
+                vp_group.get_by_role("button", name="自适应", exact=True).click()
+                assert "width: 100%" in (iframe_loc.get_attribute("style") or "")
+
+                # c) Open built-in terminal (`终端`), run `pwd`, close terminal
+                page.locator(".center-actions").get_by_role("button", name="终端", exact=True).click()
+                term = page.get_by_role("region", name="项目内置终端")
+                expect(term).to_be_visible()
+                term_input = term.locator('input[aria-label="终端命令输入"]')
+                term_input.fill("pwd")
+                term_input.press("Enter")
+                expect(term.locator(".terminal-entry")).to_contain_text("exit 0")
+                expect(term.locator(".terminal-stdout")).to_contain_text("已存在本地项目")
+                term.get_by_role("button", name="收起", exact=True).click()
+                expect(term).to_be_hidden()
+
+                # d) Open `13角色图谱` modal, verify 9 cards on page 1 + pagination to page 2 (`下一页 ›`), Escape to close
+                page.get_by_role("button", name="13角色图谱", exact=True).click()
+                roles_dlg = page.get_by_role("dialog")
+                expect(roles_dlg).to_be_visible()
+                expect(roles_dlg.locator("#dialog-title")).to_contain_text("13 位专业智能体角色图谱")
+                expect(roles_dlg.locator(".role-map-card")).to_have_count(9)
+                roles_dlg.get_by_role("button", name="下一页 ›", exact=True).click()
+                expect(roles_dlg).to_contain_text("第 2 / 2 页")
+                expect(roles_dlg.locator(".role-map-card")).to_have_count(4)
+                page.keyboard.press("Escape")
+                expect(roles_dlg).to_be_hidden()
+
+                # e) Snapshots modal -> manual snapshot -> modify file -> two-column red/blue DiffViewer (.sbs-diff-shell)
+                page.locator("header.topbar nav").get_by_role("button", name="快照与导出", exact=True).click()
+                snap_dlg = page.get_by_role("dialog")
+                expect(snap_dlg).to_be_visible()
+                snap_dlg.get_by_role("button", name="＋新建快照", exact=True).click()
+                expect(page.get_by_role("status")).to_contain_text("快照已保存")
+                snap_dlg.get_by_role("button", name="关闭", exact=True).click()
+                expect(snap_dlg).to_be_hidden()
+
+                # Modify index.html and save again so snapshot diff has changes
+                page.locator(".code-column .monaco-editor .view-lines").click()
+                page.keyboard.press("Control+a")
+                page.keyboard.press("Backspace")
+                modified_html = (
+                    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+                    '<title>工作台E2E</title><link rel="stylesheet" href="styles.css"></head>'
+                    '<body><main><h1>快照差异对比新标题</h1><p>新增一行用于Diff</p></main>'
+                    '<script src="main.js"></script></body></html>'
+                )
+                page.keyboard.insert_text(modified_html)
+                page.keyboard.press("Control+s")
+                expect(page.get_by_role("status")).to_contain_text("已保存并创建安全快照")
+
+                page.locator("header.topbar nav").get_by_role("button", name="快照与导出", exact=True).click()
+                snap_dlg = page.get_by_role("dialog")
+                snap_dlg.locator(".run-card", has_text="手动快照").first.click()
+                diff_dlg = page.get_by_role("dialog")
+                expect(diff_dlg.locator("#restore-dialog-title")).to_contain_text("恢复快照：手动快照")
+                sbs = diff_dlg.locator(".sbs-diff-shell")
+                expect(sbs).to_be_visible()
+                expect(sbs).to_contain_text("原代码")
+                expect(sbs).to_contain_text("Diff 差异")
+                expect(sbs.locator(".diff-stat-pill.diff-del")).to_be_visible()
+                expect(sbs.locator(".diff-stat-pill.diff-add")).to_be_visible()
+                expect(sbs.locator(".sbs-diff-monaco .monaco-diff-editor")).to_be_visible()
+                diff_dlg.get_by_role("button", name="返回", exact=True).click()
+                expect(diff_dlg).to_be_hidden()
+
+                # f) AgentPanel tabs + Ch10 release.check + memory candidate/toggle check
+                work: Workspace = state["work"]  # type: ignore[assignment]
+                active_pid = work.setting("workspace")["project_id"]
+                work.memory.record_evidence(
+                    project_id=active_pid,
+                    run_id="wb-stu-1",
+                    knowledge_id="ch03.3.typography_color",
+                    actor="student",
+                    assistance_level="independent",
+                    observation="首次独立练习缺少对比度检查",
+                    outcome="error",
+                )
+                work.memory.record_evidence(
+                    project_id=active_pid,
+                    run_id="wb-stu-2",
+                    knowledge_id="ch03.3.typography_color",
+                    actor="student",
+                    assistance_level="independent",
+                    observation="第二次独立练习仍需注意标题字号层级",
+                    outcome="error",
+                )
+
+                agent_tabs = page.get_by_role("tablist", name="智能体工作区页签")
+                for tname in ("角色协同", "当前响应", "记录与画像"):
+                    expect(agent_tabs.get_by_role("tab", name=tname)).to_be_visible()
+                agent_tabs.get_by_role("tab", name="当前响应").click()
+                expect(page.locator(".response-pane")).to_contain_text("尚未选中任务响应")
+                agent_tabs.get_by_role("tab", name="记录与画像").click()
+
+                sub_tabs = page.get_by_role("tablist", name="记录与发布子视图")
+                sub_tabs.get_by_role("tab", name="全站发布").click()
+                page.get_by_role("button", name="运行全站发布检查", exact=True).click()
+                expect(page.get_by_role("status")).to_contain_text("第 10 章全站检查通过")
+                expect(page.locator(".records-pane .agent-card")).to_contain_text("全站状态：通过 · 链接 pass · 敏感 pass")
+
+                sub_tabs.get_by_role("tab", name="学习画像").click()
+                mem_toggle = page.locator('.mem-toolbar input[type="checkbox"]')
+                expect(mem_toggle).to_be_checked()
+                mem_toggle.uncheck()
+                expect(page.get_by_role("status")).to_contain_text("已关闭跨任务学习画像")
+                mem_toggle.check()
+                expect(page.get_by_role("status")).to_contain_text("已开启跨任务学习画像")
+                expect(page.locator(".mem-item").first).to_contain_text("pending")
+                page.locator(".mem-item").first.get_by_role("button", name="确认", exact=True).click()
+                expect(page.get_by_role("status")).to_contain_text("已确认学习提示")
+                expect(page.locator(".mem-item").first).to_contain_text("confirmed")
+
+                # Switch back to 角色协同 for clean screenshot & layout check
+                agent_tabs.get_by_role("tab", name="角色协同").click()
+
+                # g) Model & Tools Settings -> loopback HTTP save without leaking secret to SQLite
+                secret_token = "sk-workbench-loopback-secret-never-leak"
+                page.locator("header.topbar nav").get_by_role("button", name="模型与工具设置", exact=True).click()
+                set_dlg = page.get_by_role("dialog")
+                expect(set_dlg).to_be_visible()
+                set_dlg.locator('input[aria-label="API地址"]').fill("http://127.0.0.1:8045/v1")
+                set_dlg.locator('input[aria-label="模型ID"]').fill("local-loopback-model")
+                set_dlg.locator('input[aria-label="API密钥"]').fill(secret_token)
+                set_dlg.get_by_role("button", name="保存模型设置", exact=True).click()
+                expect(page.get_by_role("status")).to_contain_text("模型设置已保存，密钥位于 Windows 凭据中")
+                set_dlg.get_by_role("button", name="关闭", exact=True).click()
+                expect(set_dlg).to_be_hidden()
+
+                dump_text = "\n".join(work.db.iterdump())
+                assert secret_token not in dump_text, "Secret leaked to SQLite!"
+                prov = work.provider_get()
+                assert prov["base_url"] == "http://127.0.0.1:8045/v1", prov
+                assert prov["model"] == "local-loopback-model", prov
+
+                # h) Zero horizontal overflow at 1200x700 and 900x600, zero pageerrors
+                layout_checks = {}
+                for vp_name, vp in [("1200x700", {"width": 1200, "height": 700}), ("900x600", {"width": 900, "height": 600})]:
+                    page.set_viewport_size(vp)
+                    page.wait_for_timeout(120)
+                    layout_checks[vp_name] = check_viewport_layout(page, vp_name)
+
+                page.set_viewport_size({"width": 1200, "height": 700})
+                page.wait_for_timeout(120)
+                shot_path = ROOT / "artifacts" / "screenshots" / "workbench-ui-view.png"
+                shot_path.parent.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(shot_path), full_page=True)
+
+                assert not page_errors, f"Uncaught page errors: {page_errors}"
+
+                report = {
+                    "status": "pass",
+                    "scope": "3-pane IDE Workbench headless E2E verification",
+                    "bootstrap": bootstrap,
+                    "live_preview_url": src_attr,
+                    "theme_actions": state["theme_actions"],
+                    "layout_checks": layout_checks,
+                    "checks": [
+                        "topbar_and_curriculum_bootstrap_10ch_13proj_13roles",
+                        "theme_switch_system_light_dark",
+                        "explorer_create_close_open_and_monaco_ctrl_s_live_preview_viewports",
+                        "builtin_terminal_pwd_and_close",
+                        "role_atlas_9_cards_page1_pagination_to_page2_escape_close",
+                        "snapshot_create_modify_and_sbs_red_blue_diff_viewer",
+                        "agent_panel_tabs_ch10_release_check_and_memory_toggle_confirm",
+                        "loopback_http_provider_save_secret_isolated_from_sqlite",
+                        "zero_horizontal_overflow_1200x700_and_900x600_zero_pageerrors",
+                    ],
+                    "native_gui_tested": False,
+                    "page_errors": page_errors,
+                }
+                report_path = ROOT / "artifacts" / "reports" / "workbench-ui-report.json"
+                report_path.parent.mkdir(parents=True, exist_ok=True)
+                report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+                print(json.dumps(report, ensure_ascii=False))
+                browser.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            state["work"].close()  # type: ignore[union-attr]
+
+
+if __name__ == "__main__":
+    main()

@@ -1,26 +1,47 @@
 # 版本变更说明（Changelog）
 
-## [0.3.0] — 2026-11-17（P2–P7 完整教学与交付候选版）
+## [0.3.0] — 2026-11-17 / 2026-11-18（P2–P7+ 完整三栏 IDE 教学工作台与交付候选版）
 
-### P7 Windows 交付与验收加固
+### P7+ 三栏 IDE 工作台重构、协同体验升级与全仓治理（2026-11-17 ~ 2026-11-18）
+- **三栏一体化 IDE 工作台（`cb7d373`）**：
+  - 新增 `apps/desktop/src/explorer.tsx`（可折叠项目树、分页、外部工具快捷入口与沙盒加载）、`apps/desktop/src/role_icons.tsx`（13 个专属 SVG 角色头像与主题色板）、`apps/desktop/src/types.ts`；移除旧版独立课程标签视图，将左栏资源管理器、中栏编辑器/实时预览/内置终端、右栏多角色协同与记录画像整合为可拖拽、比例持久化到 `localStorage` 的三栏工作台。
+  - 新增 `services/agent/app/curriculum.py`：支持启动时静默执行 `curriculum.bootstrap` 自动装配并索引内置知识库（`frontend.builtin@0.3.0-workbench`），并提供 `P01–P13` 互不叠加的独立项目沙盒（`curriculum.open_sandbox`）、项目模板载入（`curriculum.init_starter`）及 `project.close`。
+- **本地实时预览与外部工具联动（`cb7d373`）**：
+  - 新增 `LivePreviewServer`（`preview.live`），为每个 `project_id` 分配独立 `127.0.0.1:<port>` 静态服务实现 `localStorage` 同源隔离，并注入轻量目录指纹轮询实现自动热刷新与多视口（`自适应`/`1280`/`768`/`375`）切换；
+  - 新增 `workspace.tools.get`/`save` 与 `workspace.open_external`，支持配置与调用系统文件资源管理器、自定义编辑器（VS Code / Cursor / 记事本 / `.exe`）及外置浏览器实时预览。
+- **第 1 章 Git 一键部署与内置项目终端（`cb7d373`）**：
+  - `git_assist.py` 新增 `git.setup`（一键初始化仓库、配置 `user.name`/`user.email`、生成 `.gitignore` 与 `docs/learning-log.md` 并可选首次提交；缺失 Git 时生成学习档案并降级本地快照）与受控非交互终端 `terminal.exec`（锁定项目目录、30 秒超时、支持内建 `cd`/`pwd`/`cls`）。
+- **13 角色图谱与多轮双栏审查体验升级（`bc3eacd`、`847c503`）**：
+  - `13 位专业智能体角色图谱` 弹窗改用大卡片 9 卡/页分页与分类筛选（全部 13 / 1–10 章主责 10 / 跨章协同 3），支持一键切换（`bc3eacd`）；
+  - 重写 `DiffViewer` 为左栏只读原代码 + 右栏红删蓝增 Monaco Diff 双栏对照并同步滚动，统一覆盖 AI 提案差异、快照恢复与外部文件冲突；`TaskService._diff_project` 与 `Workspace.diff` 同步返回完整 `before`/`after` 原文（`847c503`）；
+  - 移除可选衔接开关，改为由 `TaskService.load_context`（`_recent_conversation_context`）与 `agent.tsx` 自动继承最近最多 6 轮同项目上下文，支持点击「新对话」（`fresh_conversation="1"`）开启全新会话（`847c503`）。
+- **本地回环模型网关、主题标题栏与高分屏自适应**：
+  - `providers.py`、`runtime/model.py` 与 `main.rs` 开放对本机回环地址（`127.0.0.1`、`localhost`、`[::1]`）的 `http://` 模型接入（并禁用代理变量），远程地址仍强制无凭据 HTTPS；
+  - 顶栏集成无边框窗口拖拽/最小化/最大化/关闭（`window_control`）与系统/亮色/暗色三态主题切换；
+  - `tauri.conf.json` 默认窗口设为 `1200×700`（最小 `900×600`、`center: true`），`main.rs` 新增 `fit_main_window` / `compute_work_area_bounds` 按显示器 `work_area` 与 DPI 缩放钳位防任务栏遮挡，并补齐多尺寸亮色应用图标与 NSIS 安装器图标（`32x32.png`、`128x128.png`、`128x128@2x.png`、`icon.ico`）。
+- **端到端验证与全仓目录治理**：
+  - 新增统一无窗口三栏工作台 E2E 脚本 `scripts/verify-workbench-ui.py`（取代预重构阶段脚本 `scripts/archive/verify-*.py`）；
+  - 新增 [ARCHITECTURE_AND_CONTRACTS.md](ARCHITECTURE_AND_CONTRACTS.md) 与 ADR-003/ADR-004（[DECISIONS.md](DECISIONS.md)），12 份历史阶段文档归档至 `docs/archive/`，`artifacts/` 分区整理为根目录发行工件与 `releases/archive/`、`reports/`、`screenshots/`。
+
+### P7 Windows 交付与验收加固（2026-11-17 基线）
 - **版本对齐与安装配置**：统一根 `package.json`、`apps/desktop/package.json`、`Cargo.toml`、`tauri.conf.json`、`pyproject.toml` 与 `system.health` 版本号为 `0.3.0`；更新桌面窗口标题与 NSIS `currentUser` 配置确认（卸载默认保留用户项目与应用数据）。
 - **无障碍、键盘操作与响应式加固**：
   - 完善主视图 `role="tablist"` / `tab` / `tabpanel` 语义关联及 `ArrowLeft` / `ArrowRight` / `Home` / `End` 键盘切换；
   - 新增「跳转到当前主内容」跳过链接、弹窗 `Escape` 关闭与焦点恢复、`aria-labelledby` 与状态实时播报区（`role="status"` / `aria-live`）；
   - 为按钮、输入框、下拉框和折叠面板增加高对比 `:focus-visible` 焦点环；
-  - 修复窄窗口（`1024×700`、`900×650`）及 150%+ 缩放（`680px` 有效宽度）下的网格 `min-width: 0` 与长文本换行，避免横向溢出或裁剪操作按钮。
+  - 修复窄窗口及 150%+ 缩放下的网格 `min-width: 0` 与长文本换行，避免横向溢出或裁剪操作按钮。
 - **降级容错与组件故障处理**：
   - `browser.py` 与 `p5_browser_tools.py` 新增 `check_browser_installation` / `ensure_browser_ready` 预检及启动异常结构化拦截，缺失或损坏 Chromium 时返回明确中文提示（`BROWSER_UNAVAILABLE`）而不泄露原始 traceback，非浏览器功能保持完全可用；
   - `storage.py` 优化迁移异常时自动关闭数据库句柄（避免 Windows 文件锁）并新增 `Database.restore_backup` 回滚方法；
   - `main.rs` 改进 sidecar 启动失败容错（记录启动错误供界面提示与重连，避免直接 panic 闪退）；
   - 抽取公共错误格式化工具 `apps/desktop/src/errors.ts` 统一友好中文报错。
-- **文档与验收矩阵**：补充用户手册、开发构建说明、课程维护说明、已知限制清单及 32 项验收矩阵报告。
+- **文档与验收矩阵**：补充用户手册、开发构建说明、课程维护说明、已知限制清单及 32 项验收矩阵报告（现归档于 [archive/P7_ACCEPTANCE_REPORT.md](archive/P7_ACCEPTANCE_REPORT.md)）。
 
 ### P6 个性化学习记忆与第 10 章发布（已合并基线）
 - SQLite v7 迁移新增 `profiles`、`learning_evidence`、`memory_candidates`、`learning_state`；
 - 落地 `MEM-01`（AI/环境错误不归因给学生）、`MEM-02`（AI 完整生成最高只记 `with_hint`）、`MEM-03`（删除/清空同步抹除 `runs.result` 提示缓存防复活）；
 - 实现第 10 章全站链接/外链/敏感信息/素材许可检查、静态发布导出及未配置外部适配器诚实状态（`REL-01`/`REL-02`）；
-- 新增前端「学习记忆与发布」主视图（`memory.tsx`）。
+- 新增前端「学习记忆与发布」视图模块（`apps/desktop/src/memory.tsx`）。
 
 ### P4–P5 第 1–9 章能力与隔离浏览器工具（已合并基线）
 - 实现只读 Git 辅助与无 Git 优雅降级（`git_assist.py`）；
@@ -30,22 +51,22 @@
 ### P3 第 3 章智能体闭环与课程导入 UI（已合并基线）
 - 落地 17 节点 LangGraph 编排流程、预算与协作式取消、staging 事务提交、`CompatibleChatClient` 与 SQLite v6；
 - 采集第 3 章真实教材语料 73 项 CSS 候选规则并固化教材矛盾 C17 回归测试；
-- 新增「教学智能体」交互面板（`agent.tsx`）与「导入课程包」界面入口。
+- 新增「教学智能体」交互面板（`apps/desktop/src/agent.tsx`）与课程包导入能力。
 
 ### P2 课程与中文检索（已合并基线）
 - 课程目录包 schema v1、安全目录导入与 SQLite v3/v4/v5 迁移；
 - 实现 Markdown/TXT、DOCX、PDF 文本层、HTML 静态提取与汉字二元组 FTS5 权限过滤检索（Recall@5 达 100%）；
-- 交付第 1–10 章教材课程包草稿（`0.1.0-draft` → `0.1.1-draft`）与前端课程主视图（`course.tsx`）。
+- 交付第 1–10 章教材课程包草稿（`0.1.0-draft` → `0.1.1-draft`）与历史课程主视图（后于 P7+ 整合为静默知识库装配与三栏工作台）。
 
 ---
 
 ## [0.2.0] — 2026-11-17（P1 本地项目工作台）
 - 项目创建/打开、Monaco 读写与本地草稿、外部修改冲突检测与对比、快照 diff 与单次恢复票据、媒体签名导入、最小静态导出、SQLite v2 迁移与事务中断恢复、事件游标续读、模型设置与 Windows Credential Manager 系统凭据保护。
-- 构建并保留独立安装包 `artifacts/FrontendLearningAgent-P1-0.2.0-x64-setup.exe`。
+- 构建并保留独立安装包 `artifacts/releases/archive/FrontendLearningAgent-P1-0.2.0-x64-setup.exe`。
 
 ---
 
 ## [0.1.0] — 2026-11-16（P0 技术可行性样机）
 - 锁定 Tauri 2 + React + TS + Monaco + Python 3.13 + LangGraph + Playwright 独立 Chromium 技术基线（ADR-001）。
 - 验证 stdio JSONL v1 协议、Windows Job 进程树清理、隔离浏览器截图与基础 AST 策略可行性。
-- 构建并保留独立样机包 `artifacts/FrontendLearningAgent-P0-x64-setup.exe`。
+- 构建并保留独立样机包 `artifacts/releases/archive/FrontendLearningAgent-P0-x64-setup.exe`。

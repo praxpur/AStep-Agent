@@ -143,4 +143,57 @@ fn window_control(action:String,window:tauri::WebviewWindow)->Result<bool,String
   _=>Err("INVALID_WINDOW_ACTION".into()),
  }
 }
-fn main(){tauri::Builder::default().setup(|app|{let executable=app.path().resource_dir()?.join("agent/fla-agent.exe");let data_dir=app.path().app_data_dir()?.join("agent");let (agent,startup_error)=match Agent::start(&executable,&data_dir,app.handle().clone()){Ok(a)=>(Some(Arc::new(a)),None),Err(e)=>(None,Some(e))};app.manage(Host{agent:Mutex::new(agent),startup_error:Mutex::new(startup_error),grants:Mutex::new(HashMap::new()),executable,data_dir});Ok(())}).invoke_handler(tauri::generate_handler![agent_request,select_path,provider_save_config,agent_restart,task_start,window_control]).build(tauri::generate_context!()).expect("Desktop startup failed").run(|app,event|{if matches!(event,tauri::RunEvent::Exit){if let Some(host)=app.try_state::<Host>(){host.stop();}}});}
+fn compute_work_area_bounds(work_x:i32,work_y:i32,work_w:u32,work_h:u32,scale:f64,req_w:u32,req_h:u32)->(u32,u32,i32,i32){
+ let scale=scale.max(1.0);
+ let margin_x=(24.0*scale).round() as u32;
+ let margin_y=(20.0*scale).round() as u32;
+ let max_w=work_w.saturating_sub(margin_x*2).max(work_w.min((640.0*scale).round() as u32));
+ let max_h=work_h.saturating_sub(margin_y*2).max(work_h.min((520.0*scale).round() as u32));
+ let w=req_w.min(max_w);
+ let h=req_h.min(max_h);
+ let x=work_x+((work_w as i32-w as i32)/2).max(0);
+ let y=work_y+((work_h as i32-h as i32)/2).max(0);
+ (w,h,x,y)
+}
+fn fit_main_window(app:&tauri::App){
+ let Some(window)=app.webview_windows().values().next().cloned() else{return};
+ let Some(monitor)=window.current_monitor().ok().flatten().or_else(||window.primary_monitor().ok().flatten()) else{return};
+ let work=monitor.work_area();
+ let scale=monitor.scale_factor().max(1.0);
+ let logical_w=work.size.width as f64/scale;
+ let logical_h=work.size.height as f64/scale;
+ if logical_w<900.0||logical_h<600.0{
+  let min_w=logical_w.min(900.0).max(320.0);
+  let min_h=logical_h.min(600.0).max(320.0);
+  let _=window.set_min_size(Some(tauri::LogicalSize::new(min_w,min_h)));
+ }
+ let Ok(cur)=window.outer_size() else{return};
+ let (w,h,_,_)=compute_work_area_bounds(work.position.x,work.position.y,work.size.width,work.size.height,scale,cur.width,cur.height);
+ if w<cur.width||h<cur.height{
+  let _=window.set_size(tauri::PhysicalSize::new(w,h));
+ }
+ let actual=window.outer_size().unwrap_or(tauri::PhysicalSize::new(w,h));
+ let x=work.position.x+((work.size.width as i32-actual.width as i32)/2).max(0);
+ let y=work.position.y+((work.size.height as i32-actual.height as i32)/2).max(0);
+ let _=window.set_position(tauri::PhysicalPosition::new(x,y));
+}
+fn main(){tauri::Builder::default().setup(|app|{let executable=app.path().resource_dir()?.join("agent/fla-agent.exe");let data_dir=app.path().app_data_dir()?.join("agent");let (agent,startup_error)=match Agent::start(&executable,&data_dir,app.handle().clone()){Ok(a)=>(Some(Arc::new(a)),None),Err(e)=>(None,Some(e))};app.manage(Host{agent:Mutex::new(agent),startup_error:Mutex::new(startup_error),grants:Mutex::new(HashMap::new()),executable,data_dir});fit_main_window(app);Ok(())}).invoke_handler(tauri::generate_handler![agent_request,select_path,provider_save_config,agent_restart,task_start,window_control]).build(tauri::generate_context!()).expect("Desktop startup failed").run(|app,event|{if matches!(event,tauri::RunEvent::Exit){if let Some(host)=app.try_state::<Host>(){host.stop();}}});}
+#[cfg(test)]
+mod tests{
+ use super::compute_work_area_bounds;
+ #[test]
+ fn work_area_centers_and_fits_above_taskbar_on_1280x800_hidpi(){
+  let (w,h,x,y)=compute_work_area_bounds(0,0,2560,1504,2.0,2400,1400);
+  assert_eq!((w,h,x,y),(2400,1400,80,52));
+  assert!(y>=0&&y+(h as i32)<=1504);
+ }
+ #[test]
+ fn work_area_clamps_tall_window_on_1080p_150pct(){
+  let (w,h,x,y)=compute_work_area_bounds(0,0,1920,1008,1.5,1800,1050);
+  assert_eq!(w,1800);
+  assert_eq!(h,948);
+  assert_eq!(x,60);
+  assert_eq!(y,30);
+  assert!(y+(h as i32)<=1008);
+ }
+}

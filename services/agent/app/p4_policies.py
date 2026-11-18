@@ -220,6 +220,7 @@ _CH04_CSS_PROPERTIES: dict[str, list[str]] = {
     "object-fit": ["fill", "contain", "cover", "none", "scale-down"],
     "object-position": [],
     "cursor": ["auto", "default", "pointer", "text", "not-allowed"],
+    "list-style": [],
 }
 
 _CH05_MOTION_PROPERTIES: dict[str, list[str]] = {

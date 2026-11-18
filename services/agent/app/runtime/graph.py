@@ -1,6 +1,6 @@
 """LangGraph 主流程。
 
-十七个节点全部注册，顺序与 ``docs/P3_CONTRACTS.md`` 第 4 节一致。路由只读取
+十七个节点全部注册，顺序与 ``docs/ARCHITECTURE_AND_CONTRACTS.md``（归档原稿见 ``docs/archive/P3_CONTRACTS.md`` 第 4 节）一致。路由只读取
 由节点写入的结构化字段（status/repair_pending/intent），不解析模型自由文本，
 因此模型无法决定跳过检查或应用节点。
 
@@ -48,6 +48,8 @@ def _after_schema(state: RunState) -> str:
 def _after_policy(state: RunState) -> str:
     if state.get("status") in TERMINAL:
         return "end"
+    if state.get("repair_pending"):
+        return "specialist"
     if state.get("intent") in {"diagnose", "design"}:
         return "record_evidence"
     return "stage"
@@ -102,7 +104,7 @@ def build_graph(nodes) -> object:
     graph.add_conditional_edges(
         "validate_policy",
         _after_policy,
-        {"end": END, "record_evidence": "record_evidence", "stage": "stage"},
+        {"end": END, "specialist": "specialist", "record_evidence": "record_evidence", "stage": "stage"},
     )
     graph.add_edge("stage", "preview_test")
     graph.add_conditional_edges(

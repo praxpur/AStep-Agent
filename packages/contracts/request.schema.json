@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "JSONL request v1 · P2 backend methods",
+  "title": "JSONL request v1 · Frontend Learning Agent backend methods (v0.3.0)",
   "type": "object",
   "additionalProperties": false,
   "required": [

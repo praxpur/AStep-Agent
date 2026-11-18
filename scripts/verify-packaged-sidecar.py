@@ -183,7 +183,9 @@ def main() -> None:
         normal = run_sidecar_session(exe, base / "data", browsers, projects)
         degraded = run_degraded_browser_check(exe, base / "data-degraded", projects2)
         summary = {"exe": str(exe), "normal": normal, "degraded": degraded}
-        (ROOT / "artifacts/p7-packaged-smoke.json").write_text(
+        smoke_out = ROOT / "artifacts" / "reports" / "p7-packaged-smoke.json"
+        smoke_out.parent.mkdir(parents=True, exist_ok=True)
+        smoke_out.write_text(
             json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         print(json.dumps(summary, ensure_ascii=False))

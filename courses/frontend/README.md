@@ -11,4 +11,4 @@ P2-F 建立了教材草稿课程包：`package/`（`course_id=frontend.textbook`
 
 - `package/`：可导入的课程包根目录（导入校验要求目录内文件与 `manifest.file_hashes` 完全一致，因此说明文档不能放在包内）。
 - `REVIEW_NOTES.md`：第1-2章教材矛盾原样抄录、ID/枚举/定位映射与白名单取舍说明。
-- `../../artifacts/p2f-import-check.json`：本次导入与文本抽取校验结果。
+- `../../artifacts/reports/p2f-import-check.json`：本次导入与文本抽取校验结果。

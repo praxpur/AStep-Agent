@@ -195,7 +195,7 @@ ROLE_CATALOG: list[dict[str, Any]] = [
         "id": "tutor",
         "title": "诊断导师",
         "short_title": "诊断导师",
-        "badge": "跨章启发",
+        "badge": "第2–10章启发",
         "category": "collaborator",
         "chapter_id": "all",
         "icon": "tutor-bulb",
@@ -209,7 +209,7 @@ ROLE_CATALOG: list[dict[str, Any]] = [
         "id": "review",
         "title": "独立审查",
         "short_title": "独立审查",
-        "badge": "跨章审查",
+        "badge": "第2–10章审查",
         "category": "collaborator",
         "chapter_id": "all",
         "icon": "review-shield",
@@ -223,7 +223,7 @@ ROLE_CATALOG: list[dict[str, Any]] = [
         "id": "asset",
         "title": "素材管家",
         "short_title": "素材管家",
-        "badge": "跨章素材",
+        "badge": "第2/10章素材",
         "category": "collaborator",
         "chapter_id": "all",
         "icon": "asset-frame",
@@ -244,7 +244,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 1,
         "title": "第1章 网站初识",
         "lead_role": "environment",
-        "collaborators": ["tutor", "review", "asset"],
+        "collaborators": [],
         "assignment_ids": ["P01"],
         "ai_section": {
             "title": "1.4.2 & 1.5–1.6 人机协作基本功与 Git 版本管理",
@@ -259,14 +259,14 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
                 {"label": "配置Git环境与仓库", "role_id": "environment", "intent": "design", "prompt": "结合当前项目的 Git 检测状态，指导我完成 Git 环境配置（user.name/user.email）、初始化 web-course 仓库、规划 docs 学习档案目录以及配置 .gitignore 保密规则。"},
                 {"label": "查询Git操作命令", "role_id": "environment", "intent": "diagnose", "prompt": "请按第1章 1.4.2 与 1.6 节要求，帮我查询并梳理 Git 核心操作命令（init/status/add/diff/commit/log/restore/revert/switch/push/tag）的作用、典型用法与回退区别。"},
                 {"label": "生成最小网页骨架", "role_id": "environment", "intent": "generate", "prompt": "按第1章仅使用基础 HTML 标签的要求，在 index.html 中整理清晰的页面标题、简介段落与相对路径配图位置。"},
-                {"label": "四要素提示与路径诊断", "role_id": "tutor", "intent": "diagnose", "prompt": "请用第1章「背景/任务/约束/输出」结构帮我检查当前 index.html 与相对路径是否符合最小网页规范，并指出可改进之处。"},
+                {"label": "四要素提示与路径诊断", "role_id": "environment", "intent": "diagnose", "prompt": "请用第1章「背景/任务/约束/输出」结构帮我检查当前 index.html 与相对路径是否符合最小网页规范，并指出可改进之处。"},
             ],
         },
         "project_prompts": {
             "P01": [
                 {"label": "搭建李白简介骨架", "role_id": "environment", "intent": "generate", "prompt": "围绕项目一「李白简介」，构建符合第1章规范的最小 index.html，包含主标题、生平段落、作品列表与配图占位（禁止写 CSS 和 JS）。"},
                 {"label": "规划Git仓库与提交命令", "role_id": "environment", "intent": "design", "prompt": "为项目一「李白简介」规划 Git 仓库目录结构（含 docs 学习档案与 .gitignore），并列出从 git init、status、add、diff 到 commit/tag 归档的完整命令步骤。"},
-                {"label": "导师检查路径规范", "role_id": "tutor", "intent": "diagnose", "prompt": "检查我在李白简介页面中的标题层级与图片相对路径写法是否合理，有哪些常见路径陷阱需要注意？"},
+                {"label": "检查路径与骨架规范", "role_id": "environment", "intent": "diagnose", "prompt": "检查我在李白简介页面中的标题层级与图片相对路径写法是否合理，有哪些常见路径陷阱需要注意？"},
             ],
         },
     },
@@ -290,6 +290,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
                 {"label": "语义结构重构", "role_id": "semantic", "intent": "generate", "prompt": "在不引入任何 CSS 或 JS 的前提下，用 HTML5 语义标签重构当前页面结构，确保标题层级连续。"},
                 {"label": "素材与链接审查", "role_id": "asset", "intent": "diagnose", "prompt": "检查页面中所有 img、audio/video 的相对路径与 alt 描述是否完整，是否存在无效外部引用。"},
                 {"label": "无障碍与表单审查", "role_id": "review", "intent": "diagnose", "prompt": "逐项审查页面标签嵌套、锚点对应关系及表单控件的 label 关联情况。"},
+                {"label": "语义与表单易错点问答", "role_id": "tutor", "intent": "diagnose", "prompt": "讲解第2章语义标签（header/nav/main/section）、表格 scope 与表单 label 绑定的常见错误及排查思路。"},
             ],
         },
         "project_prompts": {
@@ -308,7 +309,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 3,
         "title": "第3章 CSS常用属性",
         "lead_role": "visual",
-        "collaborators": ["tutor", "review", "semantic"],
+        "collaborators": ["tutor", "review"],
         "assignment_ids": ["P04", "P05"],
         "ai_section": {
             "title": "3.x 设计规范、上下文约束与局部修改",
@@ -329,10 +330,12 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
             "P04": [
                 {"label": "杜甫页面视觉美化", "role_id": "visual", "intent": "generate", "prompt": "完成项目四「杜甫个人成就页面（1）」，设置清晰的标题与正文排版层级、行高与雅致背景配色。"},
                 {"label": "先出配色排版方案", "role_id": "visual", "intent": "design", "prompt": "针对杜甫成就页面，对比两套不同色彩基调的排版方案并说明可读性理由。"},
+                {"label": "检查排版与色彩对比度", "role_id": "review", "intent": "diagnose", "prompt": "只读检查杜甫成就页面的标题字号层级、行高与文本背景色彩对比度是否清晰可读，并排查是否误用了未开放的布局属性。"},
             ],
             "P05": [
                 {"label": "表格与边框样式美化", "role_id": "visual", "intent": "generate", "prompt": "完成项目五「李白代表作品页面（2）」，用后代/类选择器为列表和表格设置协调的边框、内边距与悬停可读色。"},
                 {"label": "排查选择器层叠问题", "role_id": "review", "intent": "diagnose", "prompt": "检查样式表中元素、类、ID 与复合选择器的权重冲突并给出定位报告。"},
+                {"label": "解释选择器优先级冲突", "role_id": "tutor", "intent": "diagnose", "prompt": "结合当前样式表，用通俗步骤解释元素、类、ID 与复合选择器的权重计算规则及覆盖冲突原因。"},
             ],
         },
     },
@@ -341,7 +344,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 4,
         "title": "第4章 盒模型与网页布局",
         "lead_role": "layout",
-        "collaborators": ["visual", "tutor", "review"],
+        "collaborators": ["tutor", "review"],
         "assignment_ids": ["P06", "P07"],
         "ai_section": {
             "title": "4.x 多模态参考与方案比较",
@@ -356,6 +359,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
                 {"label": "对比布局方案利弊", "role_id": "layout", "intent": "design", "prompt": "分析当前页面结构，比较浮动定位、Flex 弹性布局和 Grid 网格布局的实现思路与维护成本。"},
                 {"label": "检查窄窗口溢出", "role_id": "review", "intent": "diagnose", "prompt": "只读检查当前 CSS 是否存在固定过宽像素、未清除浮动塌陷或提前写入 @media 的问题。"},
                 {"label": "应用盒模型与Flex布局", "role_id": "layout", "intent": "generate", "prompt": "使用 border-box 盒模型与合规的 Flex/Grid 规则优化页面分栏与卡片对齐，避免窄窗口溢出。"},
+                {"label": "盒模型与布局概念答疑", "role_id": "tutor", "intent": "diagnose", "prompt": "结合当前页面的盒模型、浮动清除与 Flex/Grid 规则，解答我遇到的对齐或高度塌陷疑问。"},
             ],
         },
         "project_prompts": {
@@ -374,7 +378,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 5,
         "title": "第5章 CSS特效",
         "lead_role": "motion",
-        "collaborators": ["visual", "tutor", "review"],
+        "collaborators": ["tutor", "review"],
         "assignment_ids": ["P08"],
         "ai_section": {
             "title": "5.x 状态规格与迭代反馈",
@@ -432,7 +436,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 7,
         "title": "第7章 DOM操作",
         "lead_role": "dom",
-        "collaborators": ["logic", "tutor", "review"],
+        "collaborators": ["tutor", "review"],
         "assignment_ids": ["P10"],
         "ai_section": {
             "title": "7.x 页面感知、工具反馈与定点修改",
@@ -461,7 +465,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 8,
         "title": "第8章 事件驱动与数据交互",
         "lead_role": "interaction",
-        "collaborators": ["dom", "logic", "tutor", "review"],
+        "collaborators": ["tutor", "review"],
         "assignment_ids": ["P11"],
         "ai_section": {
             "title": "8.x 功能拆解、状态与协作上下文",
@@ -490,7 +494,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 9,
         "title": "第9章 响应式设计（框架速览）",
         "lead_role": "responsive",
-        "collaborators": ["layout", "tutor", "review"],
+        "collaborators": ["tutor", "review"],
         "assignment_ids": ["P12"],
         "ai_section": {
             "title": "9.x 多设备验证与方案评估",
@@ -519,7 +523,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 10,
         "title": "第10章 网站建设流程与发布",
         "lead_role": "release",
-        "collaborators": ["environment", "visual", "layout", "interaction", "responsive", "asset", "review", "tutor"],
+        "collaborators": ["asset", "review", "tutor"],
         "assignment_ids": ["P13"],
         "ai_section": {
             "title": "10.x 综合编排、来源审查与发布回退",
@@ -541,12 +545,22 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
             "P13": [
                 {"label": "唐代诗人专题站整合", "role_id": "release", "intent": "generate", "prompt": "完成项目十三「唐代诗人专题站」最终整合：优化栏目导航、统一视觉与交互体验，确保站内全部链接与资源闭环可用。"},
                 {"label": "导出前独立质量审查", "role_id": "review", "intent": "diagnose", "prompt": "从独立审查员视角给出项目十三发布前的最终检查报告与手工上线前确认清单。"},
+                {"label": "素材来源与版权核对", "role_id": "asset", "intent": "diagnose", "prompt": "核对项目十三专题站内图片、音视频与字体资源的相对路径、alt 替代文本及来源许可状态，标出需补齐的 unknown 项。"},
+                {"label": "上线问题诊断与答疑", "role_id": "tutor", "intent": "diagnose", "prompt": "从学习导师视角，帮我梳理项目十三专题站在结构、样式、交互与发布准备中还存在的薄弱点。"},
             ],
         },
     },
 ]
 
 CHAPTER_SECTION_MAP: dict[str, dict[str, Any]] = {item["chapter_id"]: item for item in CHAPTER_AI_SECTIONS}
+
+
+def allowed_roles_for_chapter(chapter_id: str) -> tuple[str, ...]:
+    """返回指定章节允许调度的角色 ID 元组；未知章节返回全部 13 个角色。"""
+    sec = CHAPTER_SECTION_MAP.get(chapter_id) if isinstance(chapter_id, str) else None
+    if sec is not None:
+        return (sec["lead_role"], *sec["collaborators"])
+    return tuple(item["id"] for item in ROLE_CATALOG)
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -726,11 +740,14 @@ def _synthesize_fallback_package(dest: Path) -> None:
             fpath.parent.mkdir(parents=True, exist_ok=True)
             if fname == "index.html":
                 has_css = "style.css" in file_names
-                has_js = "app.js" in file_names
                 link_tag = '<link rel="stylesheet" href="style.css">' if has_css else ""
-                script_tag = '<script src="app.js"></script>' if has_js else ""
+                body_content = (
+                    f"  <h1>{atitle}</h1>\n  <p>请在此开始项目实践。</p>"
+                    if cid == "ch01"
+                    else f"  <main><h1>{atitle}</h1><p>请在此开始项目实践。</p></main>"
+                )
                 fpath.write_text(
-                    f'<!doctype html>\n<html lang="zh-CN">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width,initial-scale=1">\n  <title>{atitle}</title>\n  {link_tag}\n</head>\n<body>\n  <main><h1>{atitle}</h1><p>请在此开始项目实践。</p></main>\n  {script_tag}\n</body>\n</html>\n',
+                    f'<!doctype html>\n<html lang="zh-CN">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width,initial-scale=1">\n  <title>{atitle}</title>\n  {link_tag}\n</head>\n<body>\n{body_content}\n</body>\n</html>\n',
                     encoding="utf-8",
                 )
                 checks.append({"check_id": "syntax.html_p0", "path": "index.html"})
@@ -1206,14 +1223,35 @@ def _fast_project_fingerprint(root: Path) -> str:
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:24]
 
 
-def _inject_live_reload(html_bytes: bytes, project_id: str) -> bytes:
+def _inject_live_reload(html_bytes: bytes, project_id: str, root_path: Path | None = None) -> bytes:
+    text = html_bytes
+    if root_path is not None and root_path.is_dir():
+        lower = text.lower()
+        if (root_path / "style.css").is_file() and b"style.css" not in lower:
+            link_bytes = b'<link rel="stylesheet" href="style.css">\n'
+            head_idx = lower.rfind(b"</head>")
+            if head_idx >= 0:
+                text = text[:head_idx] + link_bytes + text[head_idx:]
+            else:
+                text = link_bytes + text
+        extra_scripts: list[bytes] = []
+        lower = text.lower()
+        for js_name in ("bridge.js", "app.js"):
+            if (root_path / js_name).is_file() and js_name.encode("ascii") not in lower:
+                extra_scripts.append(f'<script src="{js_name}"></script>'.encode("utf-8"))
+        if extra_scripts:
+            joined = b"".join(extra_scripts)
+            body_idx = lower.rfind(b"</body>")
+            if body_idx >= 0:
+                text = text[:body_idx] + joined + text[body_idx:]
+            else:
+                text = text + joined
     script = (
         f'<script data-fla-live="1">(function(){{var r=null,u="/__fla_revision/{quote(project_id, safe="")}";'
         'function c(){fetch(u,{cache:"no-store"}).then(function(x){return x.ok?x.json():null;})'
         '.then(function(d){if(!d||!d.revision)return;if(r===null){r=d.revision;}else if(r!==d.revision){location.reload();}})'
         '.catch(function(){});}setInterval(c,700);c();})();</script>'
     ).encode("utf-8")
-    text = html_bytes
     idx = text.lower().rfind(b"</body>")
     if idx >= 0:
         return text[:idx] + script + text[idx:]
@@ -1251,7 +1289,10 @@ class _ProjectPreviewHost:
                     self.send_header("Cache-Control", "no-store")
                     self.send_header("X-Content-Type-Options", "nosniff")
                     self.end_headers()
-                    self.wfile.write(body)
+                    try:
+                        self.wfile.write(body)
+                    except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                        pass
                     return
 
                 if raw_path.startswith("/p/"):
@@ -1284,7 +1325,7 @@ class _ProjectPreviewHost:
                         return
                     ctype = _content_type(rel)
                     if Path(rel).suffix.lower() in {".html", ".htm"}:
-                        data = _inject_live_reload(data, pid)
+                        data = _inject_live_reload(data, pid, root_path)
                     self.send_response(200)
                     self.send_header("Content-Type", ctype)
                     self.send_header("Cache-Control", "no-store")
@@ -1297,7 +1338,10 @@ class _ProjectPreviewHost:
                         "connect-src 'self'; object-src 'none'; base-uri 'none'",
                     )
                     self.end_headers()
-                    self.wfile.write(data)
+                    try:
+                        self.wfile.write(data)
+                    except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                        pass
                     return
 
                 self.send_error(404)
@@ -1593,6 +1637,7 @@ __all__ = [
     "LivePreviewServer",
     "ROLE_CATALOG",
     "ROLE_MAP",
+    "allowed_roles_for_chapter",
     "ensure_builtin_curriculum",
     "get_external_tools",
     "init_assignment_starter",

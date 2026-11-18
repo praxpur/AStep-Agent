@@ -15,4 +15,6 @@ __pycache__/
 
 *.log
 npm-audit.json
+.coverage
+coverage.xml
 apps/desktop/src-tauri/gen/

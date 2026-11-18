@@ -1,6 +1,6 @@
 """P3 运行状态机。
 
-状态集合与迁移表来自 `docs/P3_CONTRACTS.md` 第 4 节。本模块只做纯逻辑，
+状态集合与迁移表来自 ``docs/ARCHITECTURE_AND_CONTRACTS.md``（归档原稿见 ``docs/archive/P3_CONTRACTS.md`` 第 4 节）。本模块只做纯逻辑，
 不接触数据库；持久化由 service.py 负责。非法迁移一律抛 ``IllegalTransition``，
 不允许静默回退或把非法状态写成普通 failed。
 """

@@ -262,7 +262,7 @@ class Workspace:
  def provider_get(self):
   row=self.db.execute("SELECT * FROM providers WHERE id='primary'").fetchone()
   if not row:return {"status":"not_configured","id":"primary","base_url":"","model":"","native_schema":True,"secret_configured":False,"capabilities":{}}
-  return {"status":"configured","id":"primary","base_url":row["base_url"],"model":row["model"],"native_schema":bool(row["native_schema"]),"secret_reference":row["secret_reference"],"secret_configured":bool(row["secret_reference"]),"capabilities":json.loads(row["verified"])}
+  return {"status":"configured","id":"primary","base_url":row["base_url"],"model":row["model"],"native_schema":bool(row["native_schema"]),"secret_reference":row["secret_reference"],"secret_configured":bool(row["secret_reference"] and row["secret_reference"]!="not_configured"),"capabilities":json.loads(row["verified"])}
  def provider_save(self,p):
   only(p,{"base_url","model","native_schema","secret_reference","_host_nonce"})
   if not self.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")),self.host_nonce):raise Fault("AUTHORIZATION_REQUIRED","配置仅由主进程设置")

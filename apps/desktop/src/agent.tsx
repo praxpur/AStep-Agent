@@ -309,19 +309,21 @@ export default function AgentPanel({
 
   const chapterRoleIds = useMemo(() => {
     if (!chapter) return [] as string[];
-    const ids = [chapter.lead_role, ...chapter.collaborators];
-    if (selectedRoleId && roleMap.has(selectedRoleId) && !ids.includes(selectedRoleId)) {
-      ids.push(selectedRoleId);
-    }
-    return Array.from(new Set(ids)).filter((id) => roleMap.has(id));
-  }, [chapter, roleMap, selectedRoleId]);
+    return Array.from(new Set([chapter.lead_role, ...chapter.collaborators])).filter((id) => roleMap.has(id));
+  }, [chapter, roleMap]);
 
   const activeRole: RoleInfo | null = useMemo(() => {
     if (!roleMap.size) return null;
-    if (selectedRoleId && roleMap.has(selectedRoleId)) return roleMap.get(selectedRoleId)!;
-    if (chapter && roleMap.has(chapter.lead_role)) return roleMap.get(chapter.lead_role)!;
-    return curriculum?.roles[0] || null;
-  }, [roleMap, selectedRoleId, chapter, curriculum]);
+    if (selectedRoleId && chapterRoleIds.includes(selectedRoleId)) return roleMap.get(selectedRoleId)!;
+    return chapter && roleMap.has(chapter.lead_role) ? roleMap.get(chapter.lead_role)! : (curriculum?.roles[0] || null);
+  }, [roleMap, selectedRoleId, chapterRoleIds, chapter, curriculum]);
+
+  // 若当前章节已变化且选中角色不在本章允许名单中，自动回退到本章主责角色
+  useEffect(() => {
+    if (chapter && ![chapter.lead_role, ...chapter.collaborators].includes(selectedRoleId)) {
+      onSelectRole(chapter.lead_role);
+    }
+  }, [chapter, selectedRoleId, onSelectRole]);
 
   function applyRoleDefaults(role: RoleInfo | null) {
     const nextIntent = defaultIntentForRole(role);
@@ -623,19 +625,29 @@ export default function AgentPanel({
   }
 
   function applyQuickPrompt(qp: QuickPrompt) {
-    const targetRole = roleMap.get(qp.role_id) || null;
-    skipNextRoleAutoRef.current = true;
-    onSelectRole(qp.role_id);
+    const targetRole = activeRole || roleMap.get(qp.role_id) || null;
     setIntent(qp.intent);
     setMode(defaultModeFor(targetRole, qp.intent));
     setManualStrategy(false);
     setNote(qp.prompt);
+    promptInputRef.current?.focus();
   }
 
   const quickPrompts: QuickPrompt[] = useMemo(() => {
-    if (!chapter || !activeAssignment) return [];
-    return chapter.project_prompts[activeAssignment.id] || [];
-  }, [chapter, activeAssignment]);
+    if (!chapter || !activeAssignment || !activeRole) return [];
+    const projectItems = chapter.project_prompts[activeAssignment.id] || [];
+    const sectionItems = chapter.ai_section?.prompts || [];
+    const seen = new Set<string>();
+    const matched: QuickPrompt[] = [];
+    for (const qp of [...projectItems, ...sectionItems]) {
+      if (qp.role_id !== activeRole.id) continue;
+      const key = `${qp.label}::${qp.prompt}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      matched.push(qp);
+    }
+    return matched;
+  }, [chapter, activeAssignment, activeRole]);
 
   const verdict = (activeStatus?.result?.verdict as { status?: string; issues?: VerdictIssue[] } | undefined) || null;
   const diagnostic = (activeStatus?.result?.diagnostic as Record<string, unknown> | undefined) || null;
@@ -1004,31 +1016,39 @@ export default function AgentPanel({
             </div>
 
             <div className="quick-prompts">
-              <span className="section-label">推荐协同指令（点击自动匹配角色与方式）</span>
-              <div className="prompt-chips">
-                {quickPrompts.slice(0, 4).map((qp, idx) => {
-                  const qpTheme = getRoleTheme(qp.role_id);
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      className="prompt-chip"
-                      disabled={disabled}
-                      onClick={() => applyQuickPrompt(qp)}
-                      title={`${roleMap.get(qp.role_id)?.title || qp.role_id}：${qp.prompt}`}
-                    >
-                      <RoleAvatar roleId={qp.role_id} size="xs" />
-                      <span
-                        className="chip-role"
-                        style={{ background: qpTheme.bg, color: qpTheme.color }}
+              <span className="section-label">
+                {activeRole ? `「${activeRole.short_title}」推荐指令（点击填入输入框）` : '推荐指令'}
+              </span>
+              {quickPrompts.length > 0 ? (
+                <div className="prompt-chips">
+                  {quickPrompts.slice(0, 4).map((qp, idx) => {
+                    const roleTheme = activeRole ? getRoleTheme(activeRole.id) : getRoleTheme(qp.role_id);
+                    const intentLabel = INTENT_META[qp.intent]?.label || qp.intent;
+                    return (
+                      <button
+                        key={`${qp.role_id}-${qp.label}-${idx}`}
+                        type="button"
+                        className="prompt-chip"
+                        disabled={disabled}
+                        onClick={() => applyQuickPrompt(qp)}
+                        title={qp.prompt}
                       >
-                        {roleMap.get(qp.role_id)?.short_title || qp.role_id}
-                      </span>
-                      <span>{qp.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+                        <span className="prompt-chip-label">{qp.label}</span>
+                        <span
+                          className="chip-role"
+                          style={{ background: roleTheme.bg, color: roleTheme.color }}
+                        >
+                          {intentLabel}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <small className="muted">
+                  当前角色暂无预设指令，可在下方直接向「{activeRole?.short_title || '当前角色'}」提问。
+                </small>
+              )}
             </div>
             </div>
 

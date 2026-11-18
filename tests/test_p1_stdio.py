@@ -32,7 +32,9 @@ def test_real_stdio_persists_workspace_and_event_cursor(tmp_path):
    preview=client.call("preview.capture",{"project_id":id,"entry":"index.html","test_mode":False})
    assert preview["status"]=="pass" and preview["storage_isolated"]
    import base64
-   (ROOT/"artifacts/p1-packaged-project-preview.png").write_bytes(base64.b64decode(preview["png_base64"]))
+   preview_out=ROOT/"artifacts/screenshots/p1-packaged-project-preview.png"
+   preview_out.parent.mkdir(parents=True,exist_ok=True)
+   preview_out.write_bytes(base64.b64decode(preview["png_base64"]))
   events=client.call("workspace.events",{"after_seq":0})["events"];cursor=events[-1]["seq"];assert any(e["kind"]=="project.changed" for e in client.events)
  finally:client.close()
  restarted=Client(tmp_path/"data")

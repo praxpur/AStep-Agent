@@ -33,7 +33,8 @@ def test_packaged_preview_roundtrip():
   proc.stdin.write(json.dumps({"v":1,"id":"browser","method":"probe.preview","params":{}},ensure_ascii=False)+"\n");proc.stdin.flush()
   result=json.loads(proc.stdout.readline())
   assert result["result"]["storage_isolated"] and result["result"]["png_base64"]
-  out=ROOT/("artifacts/"+os.environ.get("FLA_TEST_OUTPUT_PREFIX","packaged")+"-preview.png")
+  out=ROOT/"artifacts"/"screenshots"/(os.environ.get("FLA_TEST_OUTPUT_PREFIX","packaged")+"-preview.png")
+  out.parent.mkdir(parents=True,exist_ok=True)
   import base64;out.write_bytes(base64.b64decode(result["result"]["png_base64"]))
   proc.stdin.close();assert proc.wait(timeout=5)==0
  finally:

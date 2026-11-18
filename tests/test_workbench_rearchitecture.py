@@ -655,3 +655,175 @@ def test_chat_always_carries_context_automatically_and_ui_removes_optional_toggl
     assert "--diff-del-bg" in style_css
     assert "--diff-add-bg" in style_css
 
+
+def test_fallback_starters_pass_policy_and_policy_self_repair(desk, monkeypatch, tmp_path):
+    work, project, _ = desk
+    monkeypatch.setattr(curr_mod, "resolve_source_package", lambda: None)
+
+    fb_data = tmp_path / "data-fb-check"
+    work_fb = Workspace(fb_data, "host-fb-check")
+    try:
+        work_fb.task_service = TaskService(work_fb)
+        fb = curr_mod.ensure_builtin_curriculum(work_fb)
+        inst_id = fb["installation_id"]
+        for aid in ("P01", "P10", "P11"):
+            assignment, starter_bytes = curr_mod._load_assignment_starter(work_fb, aid)
+            pol = work_fb.task_service._resolve_policy(inst_id, aid)
+            unprotected = {
+                k: v
+                for k, v in starter_bytes.items()
+                if k not in (assignment.get("protected_files") or [])
+            }
+            verdict = pol.judge_change_set(unprotected)
+            assert verdict.status == "pass", (aid, verdict.as_dict())
+    finally:
+        work_fb.close()
+
+    # _inject_live_reload 自动挂载 style.css / bridge.js / app.js
+    preview_root = tmp_path / "preview-inject"
+    preview_root.mkdir()
+    (preview_root / "style.css").write_text("body { color: #111; }\n", encoding="utf-8")
+    (preview_root / "bridge.js").write_text("// bridge\n", encoding="utf-8")
+    (preview_root / "app.js").write_text("// app\n", encoding="utf-8")
+    raw_html = b"<!doctype html><html><head><title>t</title></head><body><h1>hi</h1></body></html>"
+    injected = curr_mod._inject_live_reload(raw_html, project["project_id"], preview_root).decode("utf-8")
+    assert '<link rel="stylesheet" href="style.css">' in injected
+    assert '<script src="bridge.js"></script>' in injected
+    assert '<script src="app.js"></script>' in injected
+    assert 'data-fla-live="1"' in injected
+
+    # 真实模型（无 .remaining 属性）触发 validate_policy 违规时，写入 feedback 并自修复至 waiting_apply
+    curr = _call(work, "curriculum.bootstrap")
+
+    class _RepairingClient:
+        def __init__(self) -> None:
+            self.calls: list[list[dict[str, str]]] = []
+
+        def complete(self, messages, schema=None):
+            self.calls.append(messages)
+            if len(self.calls) == 1:
+                return {
+                    "summary": "第1次尝试使用了未开放的 display: grid",
+                    "changes": [
+                        {
+                            "path": "style.css",
+                            "content": "body { display: grid; color: #203f51; }\n",
+                            "rationale": "排版",
+                        }
+                    ],
+                    "handoff": None,
+                }
+            return {
+                "summary": "第2次按反馈改用第3章允许的颜色与字号属性",
+                "changes": [
+                    {
+                        "path": "style.css",
+                        "content": "body { color: #203f51; font-size: 16px; }\n",
+                        "rationale": "修正后符合第3章策略",
+                    }
+                ],
+                "handoff": None,
+            }
+
+    repair_client = _RepairingClient()
+    service = TaskService(work, model=repair_client, policy=None)
+    work.task_service = service
+    res = service.start(
+        project["project_id"],
+        curr["installation_id"],
+        "P04",
+        "collaborate",
+        "generate",
+        decisions={"preferred_role": "visual", "scene": "ai_section", "student_request": "美化页面"},
+    )
+    assert res["status"] == "waiting_apply"
+    assert len(repair_client.calls) == 2
+    assert "上一轮产物被系统拒绝的原因" in repair_client.calls[1][1]["content"]
+    assert "CSS_VALUE_DENIED" in repair_client.calls[1][1]["content"]
+    detail = service.run(res["run_id"])
+    assert detail["state"]["repairs"] == 1
+
+
+def test_chapter_role_gating_and_ch01_no_collaborators(desk):
+    work, project, _ = desk
+    curr = _call(work, "curriculum.bootstrap")
+
+    chapters = {c["chapter_id"]: c for c in curr["chapters"]}
+    assert chapters["ch01"]["lead_role"] == "environment"
+    assert chapters["ch01"]["collaborators"] == []
+
+    lead_roles = {c["lead_role"] for c in curr["chapters"]}
+    for c in curr["chapters"]:
+        allowed = [c["lead_role"], *c["collaborators"]]
+        allowed_set = set(allowed)
+        assert curr_mod.allowed_roles_for_chapter(c["chapter_id"]) == tuple(allowed)
+        for p in c["ai_section"]["prompts"]:
+            assert p["role_id"] in allowed_set, (c["chapter_id"], p)
+        for prompts in c["project_prompts"].values():
+            for p in prompts:
+                assert p["role_id"] in allowed_set, (c["chapter_id"], p)
+
+    for cid in (f"ch{i:02d}" for i in range(2, 11)):
+        collabs = set(chapters[cid]["collaborators"])
+        assert collabs <= {"asset", "tutor", "review"}, (cid, collabs)
+        assert not (collabs & lead_roles), (cid, collabs & lead_roles)
+
+    badges = {r["id"]: r["badge"] for r in curr["roles"]}
+    assert badges["tutor"] == "第2–10章启发"
+    assert badges["review"] == "第2–10章审查"
+    assert badges["asset"] == "第2/10章素材"
+
+    # 在 P01（ch01）强制传入跨章角色 tutor：TaskService 应自动约束回 environment
+    diag_payload = {
+        "summary": "已按第1章规范检查 index.html 结构与路径。",
+        "findings": [],
+        "suggestions": ["保持最小纯 HTML 骨架，不引入 CSS/JS"],
+    }
+    model = FakeModel([diag_payload])
+    service = TaskService(work, model=model, policy=None)
+    work.task_service = service
+
+    res = service.start(
+        project["project_id"],
+        curr["installation_id"],
+        "P01",
+        "collaborate",
+        "diagnose",
+        decisions={"preferred_role": "tutor", "scene": "ai_section"},
+    )
+    assert res["status"] == "completed"
+    assert res["role_id"] == "environment"
+    assert res["role_title"] == "环境与版本辅助"
+    assert service.status(res["run_id"])["role_id"] == "environment"
+    assert "环境与版本辅助" in model.calls[0]["messages"][0]["content"]
+
+    # 若模型在 ch01 尝试 handoff 到未授权角色 tutor，specialist 也应忽略转交并保持 environment
+    patch_payload = {
+        "summary": "更新第1章最小网页骨架",
+        "changes": [
+            {
+                "path": "index.html",
+                "content": "<!doctype html>\n<html lang=\"zh-CN\">\n<head><meta charset=\"utf-8\"><title>李白简介</title></head>\n<body><h1>李白简介</h1><p>唐代诗人。</p></body>\n</html>\n",
+                "rationale": "符合第1章基础标签规范",
+            }
+        ],
+        "handoff": {"role": "tutor", "reason": "尝试转交未开放角色"},
+    }
+    handoff_model = FakeModel([patch_payload])
+    handoff_service = TaskService(work, model=handoff_model, policy=None)
+    work.task_service = handoff_service
+    gen_res = handoff_service.start(
+        project["project_id"],
+        curr["installation_id"],
+        "P01",
+        "collaborate",
+        "generate",
+        decisions={"preferred_role": "review", "scene": "ai_section"},
+    )
+    assert gen_res["status"] == "waiting_apply"
+    assert gen_res["role_id"] == "environment"
+    gen_detail = handoff_service.run(gen_res["run_id"])
+    assert gen_detail["state"]["handoffs"] == 0
+    assert gen_detail["state"]["handoff_log"] == []
+
+

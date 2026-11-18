@@ -399,6 +399,7 @@ function DiffViewer({
 const LEFT_WIDTH_KEY = 'workbench:left_width';
 const RIGHT_WIDTH_KEY = 'workbench:right_width';
 const CODE_RATIO_KEY = 'workbench:code_ratio';
+const TERMINAL_HEIGHT_KEY = 'workbench:terminal_height';
 
 const DEFAULT_LEFT_WIDTH = 236;
 const MIN_LEFT_WIDTH = 180;
@@ -410,6 +411,10 @@ const MIN_CENTER_WIDTH = 280;
 const DEFAULT_CODE_RATIO = 52;
 const MIN_CODE_RATIO = 25;
 const MAX_CODE_RATIO = 75;
+const DEFAULT_TERMINAL_HEIGHT = 220;
+const MIN_TERMINAL_HEIGHT = 120;
+const MAX_TERMINAL_HEIGHT = 560;
+const MIN_CENTER_TOP_HEIGHT = 150;
 const GRID_FIXED_CHROME = 32; // 16px horizontal padding + two 8px resizers
 
 function clampNumber(value: number, min: number, max: number): number {
@@ -461,16 +466,24 @@ function clampPanePair(left: number, right: number, gridWidth: number): { left: 
   };
 }
 
+function maxTerminalHeight(centerHeight: number): number {
+  if (centerHeight <= 0) return MAX_TERMINAL_HEIGHT;
+  return Math.max(MIN_TERMINAL_HEIGHT, Math.min(MAX_TERMINAL_HEIGHT, centerHeight - MIN_CENTER_TOP_HEIGHT));
+}
+
 type DragSession =
   | { kind: 'left'; startX: number; startVal: number; fixedOther: number; latest: number }
   | { kind: 'right'; startX: number; startVal: number; fixedOther: number; latest: number }
-  | { kind: 'center'; startX: number; startVal: number; splitWidth: number; latest: number };
+  | { kind: 'center'; startX: number; startVal: number; splitWidth: number; latest: number }
+  | { kind: 'terminal'; startY: number; startVal: number; maxVal: number; latest: number };
 
 function Workbench() {
   const editBox = useRef<HTMLDivElement>(null);
   const ideGridRef = useRef<HTMLDivElement>(null);
+  const centerPaneRef = useRef<HTMLElement>(null);
   const centerSplitRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragSession | null>(null);
+  const terminalPrevHeightRef = useRef<number>(DEFAULT_TERMINAL_HEIGHT);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const fileRef = useRef<FileData | null>(null);
   const projectRef = useRef<Project | null>(null);
@@ -513,7 +526,10 @@ function Workbench() {
   const [codeRatio, setCodeRatio] = useState(() =>
     readStoredNumber(CODE_RATIO_KEY, DEFAULT_CODE_RATIO, MIN_CODE_RATIO, MAX_CODE_RATIO)
   );
-  const [resizing, setResizing] = useState<'left' | 'right' | 'center' | null>(null);
+  const [terminalHeight, setTerminalHeight] = useState(() =>
+    readStoredNumber(TERMINAL_HEIGHT_KEY, DEFAULT_TERMINAL_HEIGHT, MIN_TERMINAL_HEIGHT, MAX_TERMINAL_HEIGHT)
+  );
+  const [resizing, setResizing] = useState<'left' | 'right' | 'center' | 'terminal' | null>(null);
   const [livePreview, setLivePreview] = useState<LivePreviewInfo | null>(null);
   const [previewEntry, setPreviewEntry] = useState('index.html');
   const [previewNonce, setPreviewNonce] = useState(1);
@@ -644,7 +660,7 @@ function Workbench() {
   }, [modalOpen, dialog, externalDiff, restore, proposalDiff]);
 
   function closeModal() {
-    if (busy) return;
+    if (busyRef.current) return;
     if (dialog) {
       setSecret('');
       setDialog(null);
@@ -656,6 +672,15 @@ function Workbench() {
       setProposalDiff(null);
     }
   }
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modalOpen, dialog, externalDiff, restore, proposalDiff]);
 
   async function syncEvents() {
     if (!databaseId.current) return;
@@ -1220,17 +1245,24 @@ function Workbench() {
 
   useEffect(() => {
     const grid = ideGridRef.current;
-    if (!grid) return;
+    const center = centerPaneRef.current;
     const adjust = () => {
-      const width = grid.clientWidth;
-      setPaneWidths((prev) => {
-        const next = clampPanePair(prev.left, prev.right, width);
-        return next.left === prev.left && next.right === prev.right ? prev : next;
-      });
+      if (grid) {
+        const width = grid.clientWidth;
+        setPaneWidths((prev) => {
+          const next = clampPanePair(prev.left, prev.right, width);
+          return next.left === prev.left && next.right === prev.right ? prev : next;
+        });
+      }
+      if (center) {
+        const maxH = maxTerminalHeight(center.clientHeight);
+        setTerminalHeight((prev) => (prev > maxH ? maxH : prev));
+      }
     };
     adjust();
     const observer = new ResizeObserver(adjust);
-    observer.observe(grid);
+    if (grid) observer.observe(grid);
+    if (center) observer.observe(center);
     return () => observer.disconnect();
   }, []);
 
@@ -1239,6 +1271,13 @@ function Workbench() {
     const onPointerMove = (ev: PointerEvent) => {
       const session = dragRef.current;
       if (!session) return;
+      if (session.kind === 'terminal') {
+        const dy = ev.clientY - session.startY;
+        const next = clampNumber(Math.round(session.startVal - dy), MIN_TERMINAL_HEIGHT, session.maxVal);
+        session.latest = next;
+        setTerminalHeight(next);
+        return;
+      }
       const dx = ev.clientX - session.startX;
       if (session.kind === 'center') {
         const next = clampNumber(
@@ -1266,7 +1305,13 @@ function Workbench() {
       const session = dragRef.current;
       if (session) {
         const key =
-          session.kind === 'left' ? LEFT_WIDTH_KEY : session.kind === 'right' ? RIGHT_WIDTH_KEY : CODE_RATIO_KEY;
+          session.kind === 'left'
+            ? LEFT_WIDTH_KEY
+            : session.kind === 'right'
+            ? RIGHT_WIDTH_KEY
+            : session.kind === 'center'
+            ? CODE_RATIO_KEY
+            : TERMINAL_HEIGHT_KEY;
         writeStoredNumber(key, session.latest);
         dragRef.current = null;
       }
@@ -1284,10 +1329,15 @@ function Workbench() {
     };
   }, [resizing]);
 
-  function startResize(kind: 'left' | 'right' | 'center', e: React.PointerEvent<HTMLDivElement>) {
+  function startResize(kind: 'left' | 'right' | 'center' | 'terminal', e: React.PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return;
     e.preventDefault();
-    if (kind === 'center') {
+    if (kind === 'terminal') {
+      const centerH = centerPaneRef.current?.getBoundingClientRect().height || window.innerHeight;
+      const maxVal = maxTerminalHeight(centerH);
+      const startVal = clampNumber(terminalHeight, MIN_TERMINAL_HEIGHT, maxVal);
+      dragRef.current = { kind, startY: e.clientY, startVal, maxVal, latest: startVal };
+    } else if (kind === 'center') {
       const splitWidth = centerSplitRef.current?.getBoundingClientRect().width || 0;
       if (splitWidth <= 0) return;
       dragRef.current = { kind, startX: e.clientX, startVal: codeRatio, splitWidth, latest: codeRatio };
@@ -1308,7 +1358,14 @@ function Workbench() {
     writeStoredNumber(kind === 'left' ? LEFT_WIDTH_KEY : RIGHT_WIDTH_KEY, next);
   }
 
-  function resetResize(kind: 'left' | 'right' | 'center') {
+  function resetResize(kind: 'left' | 'right' | 'center' | 'terminal') {
+    if (kind === 'terminal') {
+      const maxVal = maxTerminalHeight(centerPaneRef.current?.clientHeight || 0);
+      const next = clampNumber(DEFAULT_TERMINAL_HEIGHT, MIN_TERMINAL_HEIGHT, maxVal);
+      setTerminalHeight(next);
+      writeStoredNumber(TERMINAL_HEIGHT_KEY, next);
+      return;
+    }
     if (kind === 'center') {
       setCodeRatio(DEFAULT_CODE_RATIO);
       writeStoredNumber(CODE_RATIO_KEY, DEFAULT_CODE_RATIO);
@@ -1317,7 +1374,30 @@ function Workbench() {
     applySideChange(kind, kind === 'left' ? DEFAULT_LEFT_WIDTH : DEFAULT_RIGHT_WIDTH);
   }
 
-  function handleResizerKeyDown(kind: 'left' | 'right' | 'center', e: React.KeyboardEvent<HTMLDivElement>) {
+  function toggleTerminalExpand() {
+    const maxVal = maxTerminalHeight(centerPaneRef.current?.clientHeight || 0);
+    if (terminalHeight >= maxVal - 16) {
+      const restore = clampNumber(terminalPrevHeightRef.current || DEFAULT_TERMINAL_HEIGHT, MIN_TERMINAL_HEIGHT, maxVal - 32);
+      setTerminalHeight(restore);
+      writeStoredNumber(TERMINAL_HEIGHT_KEY, restore);
+    } else {
+      terminalPrevHeightRef.current = terminalHeight;
+      setTerminalHeight(maxVal);
+      writeStoredNumber(TERMINAL_HEIGHT_KEY, maxVal);
+    }
+  }
+
+  function handleResizerKeyDown(kind: 'left' | 'right' | 'center' | 'terminal', e: React.KeyboardEvent<HTMLDivElement>) {
+    if (kind === 'terminal') {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      const dir = e.key === 'ArrowUp' ? 1 : -1;
+      const maxVal = maxTerminalHeight(centerPaneRef.current?.clientHeight || 0);
+      const next = clampNumber(terminalHeight + dir * 16, MIN_TERMINAL_HEIGHT, maxVal);
+      setTerminalHeight(next);
+      writeStoredNumber(TERMINAL_HEIGHT_KEY, next);
+      return;
+    }
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
     const dir = e.key === 'ArrowRight' ? 1 : -1;
@@ -1368,7 +1448,7 @@ function Workbench() {
   const safeRolePage = Math.min(rolePage, roleTotalPages - 1);
 
   function resizerProps(
-    kind: 'left' | 'right' | 'center',
+    kind: 'left' | 'right' | 'center' | 'terminal',
     label: string,
     value: number,
     min: number,
@@ -1377,7 +1457,7 @@ function Workbench() {
   ): React.HTMLAttributes<HTMLDivElement> {
     return {
       role: 'separator',
-      'aria-orientation': 'vertical',
+      'aria-orientation': kind === 'terminal' ? 'horizontal' : 'vertical',
       'aria-label': label,
       'aria-valuenow': value,
       'aria-valuemin': min,
@@ -1392,7 +1472,11 @@ function Workbench() {
   }
 
   return (
-    <div className={`workbench-shell${resizing ? ' is-resizing' : ''}`}>
+    <div
+      className={`workbench-shell${
+        resizing ? ` is-resizing ${resizing === 'terminal' ? 'is-resizing-row' : 'is-resizing-col'}` : ''
+      }`}
+    >
       <header
         className="topbar"
         onMouseDown={(e) => {
@@ -1625,7 +1709,7 @@ function Workbench() {
           )}
         />
 
-        <main className="center-pane" aria-label="代码编辑器与实时浏览器预览">
+        <main ref={centerPaneRef} className="center-pane" aria-label="代码编辑器与实时浏览器预览">
           <div className="center-toolbar">
             <div className="file-title-group">
               <strong>
@@ -1854,8 +1938,23 @@ function Workbench() {
           </div>
 
           {terminalOpen && (
-            <section className="terminal-drawer" aria-label="项目内置终端">
-              <div className="terminal-bar">
+            <>
+              <div
+                {...resizerProps(
+                  'terminal',
+                  '调整终端面板高度',
+                  terminalHeight,
+                  MIN_TERMINAL_HEIGHT,
+                  maxTerminalHeight(centerPaneRef.current?.clientHeight || 0),
+                  'terminal-resizer'
+                )}
+              />
+              <section
+                className="terminal-drawer"
+                aria-label="项目内置终端"
+                style={{ height: `${terminalHeight}px`, flex: `0 0 ${terminalHeight}px` }}
+              >
+                <div className="terminal-bar">
                 <div className="terminal-bar-left">
                   <strong>项目终端</strong>
                   <span className="terminal-cwd" title={project?.root || '沙盒目录'}>
@@ -1912,6 +2011,14 @@ function Workbench() {
                     onClick={() => void handleExecTerminal('git diff')}
                   >
                     git diff
+                  </button>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    title="在最大高度与默认高度之间切换"
+                    onClick={toggleTerminalExpand}
+                  >
+                    {terminalHeight >= maxTerminalHeight(centerPaneRef.current?.clientHeight || 0) - 16 ? '还原' : '展开'}
                   </button>
                   <button
                     type="button"
@@ -1994,6 +2101,7 @@ function Workbench() {
                 </button>
               </div>
             </section>
+            </>
           )}
 
           <div className="center-footer">
@@ -2095,8 +2203,8 @@ function Workbench() {
                   项目名称
                   <input value={projectName} onChange={(e) => setProjectName(e.target.value)} />
                 </label>
-                <label>
-                  存放目录
+                <div className="modal-field">
+                  <span className="modal-field-label">存放目录</span>
                   <div className="path-picker">
                     <span>{parent?.display_path || '尚未选择'}</span>
                     <button
@@ -2107,7 +2215,7 @@ function Workbench() {
                       选择目录
                     </button>
                   </div>
-                </label>
+                </div>
                 <p className="muted">创建独立子目录，包含 index.html、styles.css 和 main.js。同名目录不会被覆盖。</p>
                 <button
                   type="button"
@@ -2139,8 +2247,8 @@ function Workbench() {
                   新副本名称
                   <input value={deriveName} onChange={(e) => setDeriveName(e.target.value)} />
                 </label>
-                <label>
-                  存放目录
+                <div className="modal-field">
+                  <span className="modal-field-label">存放目录</span>
                   <div className="path-picker">
                     <span>{parent?.display_path || '尚未选择'}</span>
                     <button
@@ -2151,7 +2259,7 @@ function Workbench() {
                       选择派生目录
                     </button>
                   </div>
-                </label>
+                </div>
                 <p className="muted">复制当前项目文件与素材来源记录到新目录，原项目不会被修改。</p>
                 <button
                   type="button"
@@ -2384,10 +2492,11 @@ function Workbench() {
                         <option value="custom">自定义本地编辑器程序</option>
                       </select>
                     </label>
-                    <label>
-                      自定义编辑器路径（.exe / .cmd）
+                    <div className="modal-field">
+                      <label htmlFor="custom-editor-path">自定义编辑器路径（.exe / .cmd）</label>
                       <div className="path-picker">
                         <input
+                          id="custom-editor-path"
                           value={toolsCfg.editor_path}
                           placeholder="留空或点击右侧选择本机编辑器程序…"
                           onChange={(e) => setToolsCfg({ ...toolsCfg, editor_path: e.target.value })}
@@ -2411,7 +2520,7 @@ function Workbench() {
                           选择程序
                         </button>
                       </div>
-                    </label>
+                    </div>
                     <label>
                       默认实时预览方式
                       <select
@@ -2429,10 +2538,11 @@ function Workbench() {
                         <option value="external_custom">自定义外置浏览器实时预览</option>
                       </select>
                     </label>
-                    <label>
-                      自定义浏览器路径（仅外置自定义模式使用）
+                    <div className="modal-field">
+                      <label htmlFor="custom-browser-path">自定义浏览器路径（仅外置自定义模式使用）</label>
                       <div className="path-picker">
                         <input
+                          id="custom-browser-path"
                           value={toolsCfg.browser_path}
                           placeholder="例如 msedge.exe / chrome.exe / firefox.exe…"
                           onChange={(e) => setToolsCfg({ ...toolsCfg, browser_path: e.target.value })}
@@ -2456,7 +2566,7 @@ function Workbench() {
                           选择程序
                         </button>
                       </div>
-                    </label>
+                    </div>
                     <div className="actions">
                       <button
                         type="button"
@@ -2731,6 +2841,16 @@ function Workbench() {
                                 const firstAid = curriculum?.chapters.find((c) => c.chapter_id === r.chapter_id)
                                   ?.assignment_ids[0];
                                 if (firstAid) handleSelectAssignment(firstAid);
+                              } else {
+                                const currentCh = curriculum.chapters.find((c) =>
+                                  c.assignment_ids.includes(selectedAssignmentId)
+                                );
+                                if (!currentCh || !currentCh.collaborators.includes(r.id)) {
+                                  const targetCh = curriculum.chapters.find((c) => c.collaborators.includes(r.id));
+                                  if (targetCh?.assignment_ids[0]) {
+                                    handleSelectAssignment(targetCh.assignment_ids[0]);
+                                  }
+                                }
                               }
                               setSelectedRoleId(r.id);
                               setDialog(null);

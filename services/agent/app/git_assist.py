@@ -1,11 +1,19 @@
-"""P4 只读 Git 辅助与优雅降级模块。
+"""Git 辅助、第 1 章受控环境部署与项目隔离终端模块（含本地快照降级）。
 
-安全边界：
-- 仅使用 ``shutil.which("git")`` 与 ``subprocess.run(..., shell=False, timeout=5)`` 执行只读命令；
-- 绝不执行写操作（add/commit/checkout/reset/clean/push 等）或任意终端命令；
-- 拒绝路径穿越、UNC/设备路径、符号链接与目录联接；
-- 当本机缺失 Git 或目标目录不是 Git 仓库时，优雅降级为 ``local_snapshots``，
-  保证本地工作台快照与恢复可独立运行。
+分层与安全边界：
+1. 只读检测层（``detect_git`` / ``git_status_summary``）：
+   - 仅使用 ``shutil.which("git")`` 与 ``subprocess.run(..., shell=False, timeout=5)`` 执行白名单只读子命令
+     （``--version`` / ``rev-parse`` / ``symbolic-ref`` / ``status`` / ``log`` / ``diff``）；
+   - 当本机缺失 Git 或目标目录不是 Git 仓库时，优雅降级为 ``local_snapshots``，保证本地工作台快照与恢复独立运行。
+2. 第 1 章受控 Git 部署层（``setup_git_environment``）：
+   - 仅在已授权项目目录内执行受控初始化流程（``git init``、仓库级 ``user.name`` / ``user.email`` 配置、
+     生成 ``.gitignore`` 与 ``docs/learning-log.md`` 及可选首次提交，禁止交互提示并设 10 秒超时）；
+   - 本机无 Git 时降级生成 ``.gitignore`` 与学习档案并启用 ``local_snapshots``（``status="degraded_no_git"``）。
+3. 项目根目录隔离终端层（``exec_project_terminal``）：
+   - 严格限定在当前授权项目根目录（无项目时限定于 ``data_dir/sandboxes``）内执行非交互命令，
+     内建处理 ``cd`` / ``pwd`` / ``cls`` / ``clear`` 并阻止目录逃逸，强制 ``timeout=30`` 秒与输出截断；
+   - 公共路径校验（``_validate_project_root`` / ``_resolve_terminal_cwd`` / ``no_links``）拒绝路径穿越、
+     UNC/设备路径、控制字符以及符号链接与目录联接。
 """
 from __future__ import annotations
 

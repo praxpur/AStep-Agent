@@ -1,6 +1,6 @@
 """P3 编排内核：TaskService。
 
-公开方法严格按 ``docs/P3_CONTRACTS.md`` 第 4 节：
+公开方法严格按 ``docs/ARCHITECTURE_AND_CONTRACTS.md``（归档原稿见 ``docs/archive/P3_CONTRACTS.md`` 第 4 节）：
 ``start / status / cancel / decide / proposal / apply / runs / run``。
 
 设计要点：
@@ -20,6 +20,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from ..curriculum import allowed_roles_for_chapter
 from ..git_assist import git_status_summary
 from ..paths import inside
 from ..policy import PASS, Verdict
@@ -136,7 +137,16 @@ class TaskService:
         self._cancels[run_id] = threading.Event()
         preferred_role = decisions.get("preferred_role")
         default_role = getattr(policy, "role_id", "visual") if policy is not None else "visual"
-        initial_role = preferred_role if isinstance(preferred_role, str) and preferred_role in ROLES else default_role
+        chapter_id = (getattr(policy, "chapter_id", "") or "") if policy is not None else ""
+        if chapter_id:
+            allowed_roles = self._allowed_roles(chapter_id)
+            initial_role = (
+                preferred_role
+                if isinstance(preferred_role, str) and preferred_role in ROLES and preferred_role in allowed_roles
+                else default_role
+            )
+        else:
+            initial_role = preferred_role if isinstance(preferred_role, str) and preferred_role in ROLES else default_role
         state: RunState = {
             "run_id": run_id,
             "project_id": project_id,
@@ -596,13 +606,17 @@ class TaskService:
         if self.model is None:
             raise ProviderError("provider_unavailable", "未配置模型客户端，不能生成内容")
         output = output_for_intent(state["intent"])
-        role_id = state.get("role_id") or "visual"
-        if not get_role(role_id).outputs or output not in get_role(role_id).outputs:
-            policy_role = (state.get("policy_snapshot") or {}).get("role_id", "")
-            if isinstance(policy_role, str) and policy_role in ROLES and output in get_role(policy_role).outputs:
-                role_id = policy_role
-            else:
-                role_id = role_for(state["intent"], role_id).id
+        policy_snapshot = state.get("policy_snapshot") or {}
+        chapter_id = policy_snapshot.get("chapter_id", "") or ""
+        allowed_roles = self._allowed_roles(chapter_id)
+        policy_role = policy_snapshot.get("role_id", "")
+        role_id = self._resolve_role(
+            state.get("role_id") or "visual",
+            output=output,
+            allowed_roles=allowed_roles,
+            policy_role=policy_role,
+            intent=state["intent"],
+        )
         state["role_id"] = role_id
         state["repair_pending"] = False
         budget = self._budget(state)
@@ -631,20 +645,25 @@ class TaskService:
                 and handoff.get("role") in ROLES
                 and handoffs < 2
             ):
-                handoffs += 1
-                target = handoff["role"]
-                if output not in get_role(target).outputs:
-                    target = role_for(state["intent"], target).id
-                log = list(state.get("handoff_log") or [])
-                log.append({"from": role_id, "to": target, "reason": str(handoff.get("reason", ""))[:300]})
-                state["handoff_log"] = log
-                state["handoffs"] = handoffs
-                state["role_id"] = target
-                role_id = target
-                self._event(state, "role.handoff", {"to": target, "count": handoffs})
-                continue
+                target = self._resolve_role(
+                    handoff["role"],
+                    output=output,
+                    allowed_roles=allowed_roles,
+                    policy_role=policy_role,
+                    intent=state["intent"],
+                )
+                if target != role_id:
+                    handoffs += 1
+                    log = list(state.get("handoff_log") or [])
+                    log.append({"from": role_id, "to": target, "reason": str(handoff.get("reason", ""))[:300]})
+                    state["handoff_log"] = log
+                    state["handoffs"] = handoffs
+                    state["role_id"] = target
+                    role_id = target
+                    self._event(state, "role.handoff", {"to": target, "count": handoffs})
+                    continue
             if isinstance(handoff, dict):
-                # 超过转交上限：忽略转交字段，仍按原权限继续。
+                # 超过转交上限或目标角色未获本章授权：忽略转交字段，仍按原权限继续。
                 raw = dict(raw)
                 raw["handoff"] = None
                 state["draft"] = raw
@@ -701,6 +720,7 @@ class TaskService:
 
     def validate_policy(self, state: RunState) -> RunState:  # 9
         self._tick(state, "validate_policy")
+        state["repair_pending"] = False
         output = output_for_intent(state["intent"])
         policy = self._policy_for(state)
         if output == "patch_proposal":
@@ -715,6 +735,28 @@ class TaskService:
                 path: 0 if data is None else len(data) for path, data in sorted(changes.items())
             }
             if verdict.blocked:
+                repairs = int(state.get("repairs", 0))
+                budget = self._budget(state)
+                can_repair = (
+                    self.model is not None
+                    and not hasattr(self.model, "remaining")
+                    and repairs < budget.repair_limit
+                )
+                if can_repair:
+                    errors = [issue.as_dict() for issue in verdict.issues[:10]]
+                    repairs += 1
+                    state["repairs"] = repairs
+                    budget.repairs = repairs
+                    state["feedback"] = errors
+                    state["repair_pending"] = True
+                    state["status"] = "running"
+                    self._persist(state)
+                    self._event(
+                        state,
+                        "policy.rejected",
+                        {"round": repairs, "issues": errors, "paths": sorted(changes)},
+                    )
+                    return state
                 self._fail(
                     state,
                     "policy_denied",
@@ -726,6 +768,7 @@ class TaskService:
             state["verdict"] = Verdict(PASS, (), getattr(policy, "hash", "")).as_dict()
             if output in {"diagnostic_report", "design_spec"}:
                 state["diagnostic"] = state.get("validated")
+        state["feedback"] = []
         state["status"] = "running"
         self._persist(state)
         self._event(state, "policy.validated", {"status": (state.get("verdict") or {}).get("status")})
@@ -1301,6 +1344,44 @@ class TaskService:
         if not state.get("context"):
             state["context"] = {}
         return state  # type: ignore[return-value]
+
+    def _allowed_roles(self, chapter_id: str) -> tuple[str, ...]:
+        """返回指定章节允许调度的角色 ID 元组。"""
+        return allowed_roles_for_chapter(chapter_id)
+
+    @staticmethod
+    def _resolve_role(
+        candidate: Any,
+        *,
+        output: str,
+        allowed_roles: tuple[str, ...],
+        policy_role: Any,
+        intent: str,
+    ) -> str:
+        """在章节允许角色集与产物类型约束下解析角色，越界时回退到策略或章节允许角色。"""
+        if (
+            isinstance(candidate, str)
+            and candidate in ROLES
+            and candidate in allowed_roles
+            and output in get_role(candidate).outputs
+        ):
+            return candidate
+        if (
+            isinstance(policy_role, str)
+            and policy_role in ROLES
+            and policy_role in allowed_roles
+            and output in get_role(policy_role).outputs
+        ):
+            return policy_role
+        for role_id in allowed_roles:
+            if role_id in ROLES and output in get_role(role_id).outputs:
+                return role_id
+        if isinstance(policy_role, str) and policy_role in ROLES and policy_role in allowed_roles:
+            return policy_role
+        for role_id in allowed_roles:
+            if role_id in ROLES:
+                return role_id
+        return role_for(intent, candidate if isinstance(candidate, str) else "").id
 
     @staticmethod
     def _role_meta(state: dict[str, Any]) -> tuple[str, str]:

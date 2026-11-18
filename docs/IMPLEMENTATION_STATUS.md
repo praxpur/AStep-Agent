@@ -1,22 +1,22 @@
 # 实施状态
 
-更新：2026-11-17。目标仓库由用户指定，Git已初始化，未提交、未推送。没有修改原教材或规划文件。
+更新：2026-11-18。目标仓库由用户指定，Git 已提交至 `847c503`（工作区含最新 Tauri 高分屏适配、亮色图标及目录/文档治理增量），未推送。没有修改原教材或规划文件。
 
 ## P0
 
-技术样机0.1.0已生成并保留独立安装包、SHA256及P0_COMPATIBILITY.md。此前中文路径桌面/Monaco/截图/取消/退出验证已完成；最后包GUI复装因用户Esc停止Computer Use未继续。真实API/物理IME/干净系统未测，不能把P0说成完整v1。
+技术样机0.1.0已生成并保留独立安装包、SHA256及 [archive/P0_COMPATIBILITY.md](archive/P0_COMPATIBILITY.md)。此前中文路径桌面/Monaco/截图/取消/退出验证已完成；最后包GUI复装因用户Esc停止Computer Use未继续。真实API/物理IME/干净系统未测，不能把P0说成完整v1。
 
 ## P1
 
 本地工作台0.2.0已实现：项目创建打开、Monaco读写/本地草稿、外部冲突、独立多文件静态截图、快照/diff/安全恢复、素材签名导入、最小静态导出、SQLite v2迁移/事务恢复、持久化事件续读、模型设置与Windows系统凭据。
 
-源码60 passed/1 packaged-only skipped；最终随包exe3 passed（含真实P1项目保存/关闭重启/事件及多文件Chromium截图）；Rust原生凭据1 passed；无窗口React/Monaco十项闭环通过；前端/Rust/release/NSIS构建通过，npm audit0。新工件/校验和及精确分层证据见[P1_COMPATIBILITY.md](P1_COMPATIBILITY.md)。
+源码60 passed/1 packaged-only skipped；最终随包exe3 passed（含真实P1项目保存/关闭重启/事件及多文件Chromium截图）；Rust原生凭据1 passed；无窗口React/Monaco十项闭环通过；前端/Rust/release/NSIS构建通过，npm audit0。新工件/校验和及精确分层证据见 [archive/P1_COMPATIBILITY.md](archive/P1_COMPATIBILITY.md)。
 
 原生P1窗口、文件对话框、安装升级未实测；无窗口UI测试的原生桥是替身。用户停止Computer Use后未再做桌面操作。真实API/视觉和工具能力、物理IME、干净Windows/WebView2缺失、签名、升级/卸载仍待验收。P1不提供课程正文/策略或AI代码修改。
 
 ## P2-A（数据层批次）
 
-课程schema v1、安全目录包导入、SQLite v3迁移、课程查询及Rust/Python受控方法已实现。22项P2-A与29项受影响P1回归合计51 passed；Rust check通过；详见[P2A_COMPATIBILITY.md](P2A_COMPATIBILITY.md)。人工测试包不冒充教材，已学状态不由包设置，策略导入后仍not_approved，知识索引not_built。没有重打NSIS，P1包保留。
+课程schema v1、安全目录包导入、SQLite v3迁移、课程查询及Rust/Python受控方法已实现。22项P2-A与29项受影响P1回归合计51 passed；Rust check通过；详见 [archive/P2A_COMPATIBILITY.md](archive/P2A_COMPATIBILITY.md)。人工测试包不冒充教材，已学状态不由包设置，策略导入后仍not_approved，知识索引not_built。没有重打NSIS，P1包保留。
 
 ## P2-B（结构化提取）
 
@@ -35,19 +35,19 @@
 
 ## P2-D（中文索引与检索）
 
-SQLite v5新增`index_chunks`+FTS5（`index_fts`）；`knowledge.index/query/progress.get/progress.save`上线。检索权限先行：仅召回"已学或先修全已学"且材料可用的单元，命中带引用（来源标题+定位+片段），未建索引`index_not_built`、无命中不伪造。进度只影响之后的新查询，不回溯。评测`artifacts/p2d-eval.json`：40条相关查询Recall@5=100%、10条无关查询全部空。已知遗留：同课程双版本`unit_meta`主键会冲突；unit_meta用schema外locator kind；snippet无高亮。
+SQLite v5新增`index_chunks`+FTS5（`index_fts`）；`knowledge.index/query/progress.get/progress.save`上线。检索权限先行：仅召回"已学或先修全已学"且材料可用的单元，命中带引用（来源标题+定位+片段），未建索引`index_not_built`、无命中不伪造。进度只影响之后的新查询，不回溯。评测 `artifacts/reports/p2d-eval.json`：40条相关查询Recall@5=100%、10条无关查询全部空。已知遗留：同课程双版本`unit_meta`主键会冲突；unit_meta用schema外locator kind；snippet无高亮。
 
 详见P2D_COMPATIBILITY.md。
 
-## P2-E（课程界面）
+## P2-E（课程界面 · 历史阶段）
 
-`apps/desktop/src/course.tsx`课程主视图（与项目工作台顶部标签切换，双视图保活不卸载）：已安装课程列表（maintainer_fixture红色"人工测试夹具，非教材"徽标、policy_approval≠approved"策略未审阅"横幅）、十章章节树（材料状态/必学选学模板徽标、缺失只标注不补写）、来源提取与片段分页浏览、检索（indexed=false提示建索引、结果带引用）、进度勾选与三模式（演示/协作/审阅）。无窗口UI测试12项+P1回归10项通过，`npm run build`通过；产物`artifacts/p2e-ui-report.json`、`artifacts/p2e-course-view.png`。
+（历史阶段记录：独立课程页文件已于后续 P7+ 三栏 IDE 重构中被移除，能力整合入主工作台与静默课程知识库装配。）该批次曾实现课程主视图（与项目工作台顶部标签切换，双视图保活不卸载）：已安装课程列表（maintainer_fixture红色"人工测试夹具，非教材"徽标、policy_approval≠approved"策略未审阅"横幅）、十章章节树（材料状态/必学选学模板徽标、缺失只标注不补写）、来源提取与片段分页浏览、检索（indexed=false提示建索引、结果带引用）、进度勾选与三模式（演示/协作/审阅）。无窗口UI测试12项+P1回归10项通过，`npm run build`通过；历史产物见 `artifacts/reports/p2e-ui-report.json`、`artifacts/screenshots/p2e-course-view.png`。
 
 Rust `agent_request`白名单与`packages/contracts/request.schema.json`已补齐四个新方法（本主智能体补）。课程导入界面、原生WebView2手工验证未做；后端`course.get`的`knowledge_index_state`已由P2-D改为动态。
 
 ## P2-F（十章十三项目课程包）
 
-`courses/frontend/package/`（141文件/24MB，`content_kind="textbook_draft"`，course_id=`frontend.textbook`，version=`0.1.0-draft`）：10章、60知识点、10策略、13项目（P01-P13）、24来源。ch01/ch02正文可用（各391/1214块），ch03-ch10按目录大纲outline_only不编造；策略全部`needs_review`；Gemini草稿10条矛盾原样保留在`courses/frontend/REVIEW_NOTES.md`。真实`course.import`校验通过（`artifacts/p2f-import-check.json`），`policy_approval=not_approved`。ID映射零改名、仅Locator从草稿[P#]改为真实段落号。未重打NSIS，P1包仍为最新发行工件。
+`courses/frontend/package/`（141文件/24MB，`content_kind="textbook_draft"`，course_id=`frontend.textbook`，version=`0.1.0-draft`）：10章、60知识点、10策略、13项目（P01-P13）、24来源。ch01/ch02正文可用（各391/1214块），ch03-ch10按目录大纲outline_only不编造；策略全部`needs_review`；Gemini草稿10条矛盾原样保留在`courses/frontend/REVIEW_NOTES.md`。真实`course.import`校验通过（`artifacts/reports/p2f-import-check.json`），`policy_approval=not_approved`。ID映射零改名、仅Locator从草稿[P#]改为真实段落号。未重打NSIS，P1包仍为最新发行工件。
 
 > 2026-11-17 后续变更：方案文档目录已从 `D:/学习/大二（上）/Web前端/前端学习智能体开发方案/` 移入仓库
 > `docs/planning/前端学习智能体开发方案/`。课程包同步升到 `0.1.1-draft`，只改了 `sources/gemini-ch01-ch02-draft.md`
@@ -64,7 +64,7 @@ Rust `agent_request`白名单与`packages/contracts/request.schema.json`已补�
   未传即空规则 fail-closed。
 - **真实语料**：第3章正文（`第三章 11-16.docx`，1685 块/35 标题）由语料线逐节提取，产出 73 个 CSS 属性的
   候选策略（`display` 严格四值，`js_rules` 全空）、18 个正例、12 个反例与四档证据（正文明确/正文代码块/
-  仅示例出现/未出现）。证据与 20 条矛盾见 [P3_CH03_CORPUS.md](P3_CH03_CORPUS.md)。
+  仅示例出现/未出现）。证据与 20 条矛盾见 [archive/P3_CH03_CORPUS.md](archive/P3_CH03_CORPUS.md)。
 - **教材矛盾 C17 已裁决而非掩盖**：13 个示例共用脚手架 `.sample{min-height:32px;display:flow-root}`，
   而正文 3.8 只讲四值。策略不放宽；教学子集（剥离脚手架）18/18 通过，原样文件的 fail 被固化为
   回归测试，谁放宽谁红。
@@ -79,14 +79,14 @@ Rust `agent_request`白名单与`packages/contracts/request.schema.json`已补�
 - **方法注册与主进程**：`task.start/status/cancel/decide/proposal/apply/runs/run` 已进 Python 白名单、Rust
   `METHODS` 与 `packages/contracts/request.schema.json`；Rust `Agent::call` 为 `task.start`/`task.decide`/`provider.probe`
   放宽至 180s 超时；模型密钥仍只由主进程临时注入并校验会话 nonce。
-- **前端界面**（`apps/desktop/src/agent.tsx`、`main.tsx`、`course.tsx`）：课程视图新增「导入课程包」按钮；
+- **前端界面**（`apps/desktop/src/agent.tsx`、`main.tsx` 及历史课程页）：历史课程视图新增「导入课程包」按钮；
   项目工作台新增 P3「教学智能体」面板，支持选课程/作业/模式/意图启动任务、`waiting_student` 交互答题、
   `waiting_apply` 预览统一 diff 并确认原子应用、取消任务、`policy_denied` 逐条违规展示、`diagnose`/`design`
   只读报告展示与 17 节点运行历史回溯。
 - **P3 试行课程包脚本**：`scripts/create-p3-course-fixture.py` 可在不改动 `courses/frontend/package/` 原稿的前提下，
   生成带第 3 章 73 项 CSS 候选策略的独立可导入试行课程包，供 P04/P05 实机联调使用。
 
-### 测试证据（分层，本轮实测）
+### 测试证据（分层，P3 阶段实测）
 
 | 层 | 命令 | 结果 |
 |---|---|---|
@@ -94,15 +94,15 @@ Rust `agent_request`白名单与`packages/contracts/request.schema.json`已补�
 | 真实独立 Chromium 测试 | `PLAYWRIGHT_BROWSERS_PATH="$PWD/.tools/browsers"` 运行 `pytest -q tests/test_browser.py tests/test_project_browser.py` | 3 passed（26.95s） |
 | 前端构建 | `npm run build`（`tsc --noEmit && vite build`） | 通过 |
 | Rust 测试 | `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline` | 1 passed（`windows_credential_roundtrip`，0.02s） |
-| P3 无窗口 UI 端到端 | `scripts/verify-p3-ui.py` | 通过（`artifacts/p3-ui-report.json`、`artifacts/p3-ui-view.png`，`page_errors=[]`） |
-| P1 / P2-E 无窗口 UI 回归 | `scripts/verify-p1-ui.py`、`scripts/verify-p2e-ui.py` | 均通过（`page_errors=[]`） |
+| P3 无窗口 UI 端到端 | `scripts/archive/verify-p3-ui.py` | 通过（`artifacts/reports/p3-ui-report.json`、`artifacts/screenshots/p3-ui-view.png`，`page_errors=[]`） |
+| P1 / P2-E 无窗口 UI 回归 | `scripts/archive/verify-p1-ui.py`、`scripts/archive/verify-p2e-ui.py` | 均通过（`page_errors=[]`） |
 
 ### 仍需本机外部条件或后续决定的事项
 
 1. **真实模型 API 联调**：仓库内无真实 API 密钥，`CompatibleChatClient` 目前由 mock transport 验证；需在桌面端「模型与设置」填入真实 HTTPS 地址、模型 ID 与密钥，实机跑通一次 P04 CSS 生成应用与一次越界阻断。
 2. **原生桌面窗口实测与重打包**：本轮仅验证了 `npm run build`、Rust 编译单测与无窗口 React/Chromium 流程；尚未重新执行 `./scripts/build-windows.ps1` 打新安装包及原生窗口录屏/截图。
 3. **取消限制**：取消仍为协作式，进行中的 HTTP 请求返回后丢弃结果。
-4. **待裁决口径**：CSS `url()` 是否收紧、`visibility` 是否放行 `visible`、`font-weight` 是否改为精确取值、多值属性组合、`P05/assignment.json` 中 `"test_report"` 与 `"diagnostic_report"` 对齐——见 [P3_CONTRACTS.md](P3_CONTRACTS.md) 3.5，未单方面改动。
+4. **待裁决口径**：CSS `url()` 是否收紧、`visibility` 是否放行 `visible`、`font-weight` 是否改为精确取值、多值属性组合、`P05/assignment.json` 中 `"test_report"` 与 `"diagnostic_report"` 对齐——见 [archive/P3_CONTRACTS.md](archive/P3_CONTRACTS.md) 3.5，未单方面改动。
 
 ## P4（第 1–5 章完整能力，代码、接线与离线/集成验证完成）
 
@@ -124,7 +124,7 @@ Rust `agent_request`白名单与`packages/contracts/request.schema.json`已补�
 | Python 全量回归（含 P0–P5 与真实 Chromium） | `PLAYWRIGHT_BROWSERS_PATH="$PWD/.tools/browsers"` 运行 `.venv/Scripts/python.exe -m pytest -q` | **454 passed, 1 skipped**（289.93s；skipped 为仅打包 exe 用例） |
 | 前端构建 | `npm run build` | **通过** |
 | Rust 测试 | `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline` | **1 passed**（`windows_credential_roundtrip`，0.04s） |
-| P1 / P2-E / P3 无窗口 UI 验证 | `scripts/verify-p1-ui.py`、`verify-p2e-ui.py`、`verify-p3-ui.py` | **均通过**（`page_errors=[]`） |
+| P1 / P2-E / P3 无窗口 UI 验证 | `scripts/archive/` 中对应阶段脚本 | **均通过**（`page_errors=[]`） |
 
 > 仍待后续完成：真实云端 API 联调、原生桌面窗口实测与安装包重打；**P6（学习证据/画像与第 10 章 P13）** 与 **P7（干净 Windows 交付验收）**。
 
@@ -141,47 +141,74 @@ Rust `agent_request`白名单与`packages/contracts/request.schema.json`已补�
   - `external_adapters_status` 如实返回 `AssetSearch.search`、`ImageGenerate.generate`、`Deployment.publish` 为 `not_configured`（REL-02）并附手工静态发布指引。
 - **主干与界面接入**：新增 `memory.*` 与 `release.*` 12 项受控 RPC（Python、Rust `METHODS`/`select_path`、`request.schema.json`）；前端新增第 3 个主视图标签「学习记忆与发布」（`apps/desktop/src/memory.tsx`）。
 
-### P6 整合后全量实测结果（本轮实测）
+### P6 整合后全量实测结果（P6 阶段实测）
 
 | 层 | 命令 | 结果 |
 |---|---|---|
 | Python 全量回归（含 P0–P6 与真实 Chromium） | `PLAYWRIGHT_BROWSERS_PATH="$PWD/.tools/browsers"` 运行 `.venv/Scripts/python.exe -m pytest -q` | **461 passed, 1 skipped**（137.90s；skipped 为仅打包 exe 用例） |
 | 前端构建 | `npm run build` | **通过** |
 | Rust 测试 | `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline` | **1 passed**（`windows_credential_roundtrip`，0.02s） |
-| P1 / P2-E / P3 / P6 无窗口 UI 验证 | `scripts/verify-p1-ui.py`、`verify-p2e-ui.py`、`verify-p3-ui.py`、`verify-p6-ui.py` | **全部通过**（`artifacts/p6-ui-report.json`、`artifacts/p6-ui-view.png`，`page_errors=[]`） |
+| P1 / P2-E / P3 / P6 无窗口 UI 验证 | `scripts/archive/` 中对应阶段脚本 | **全部通过**（`artifacts/reports/p6-ui-report.json`、`artifacts/screenshots/p6-ui-view.png`，`page_errors=[]`） |
 
 > 阶段 P6 已完成；以下为 **P7（Windows 交付与教学验收）** 实施与实测状态。
 
 ## P7（Windows 交付、无障碍/降级加固与发布打包，代码/文档/随包验收完成；待外部干净机与真实 API 联调）
 
 - **版本一致性与安装配置**：统一根 `package.json`、`package-lock.json`、`apps/desktop/package.json`、`Cargo.toml`、`tauri.conf.json`、`pyproject.toml` 与 `system.health` 为 `0.3.0`；更新窗口标题（`apps/desktop/index.html`）与 `Cargo.toml` 描述；核实 NSIS `currentUser` 配置无任何删除 AppData 或用户项目目录的卸载钩子。
-- **前端无障碍、键盘操作、缩放与长文本体验**（`apps/desktop/src/main.tsx`、`course.tsx`、`agent.tsx`、`memory.tsx`、`errors.ts`、`style.css`）：
+- **前端无障碍、键盘操作、缩放与长文本体验**（初版 P7 对 `main.tsx`、`agent.tsx`、`memory.tsx`、`errors.ts`、`style.css` 及原历史课程页的加固）：
   - 补齐 `role="tablist"` / `tab` / `tabpanel` 语义关联及 `ArrowLeft`/`ArrowRight`/`Home`/`End` 键盘切换、顶部跳过链接、弹窗 `Escape` 关闭与焦点恢复、`aria-labelledby` 与实时播报区（`role="status"`/`aria-live`）；
   - 统一 `:focus-visible` 高对比焦点环，抽取公共 `formatRpcError` 友好中文错误格式化；
   - 修复 `min-width: 0` 与响应式断点（含 `1024×700`、`900×650` 及 `680px` 150%+ 缩放），确保长中文项目名/长路径不触发横向滚动条且不裁剪操作按钮。
 - **降级环境与组件故障加固**（`services/agent/app/browser.py`、`p5_browser_tools.py`、`main.py`、`storage.py`、`apps/desktop/src-tauri/src/main.rs`）：
   - `check_browser_installation` / `ensure_browser_ready` 预检及 worker 异常拦截：缺失或损坏内置 Chromium 时输出结构化中文提示（`BROWSER_UNAVAILABLE`，不泄原始 traceback），非浏览器功能保持完全可用；
   - `storage.py` 迁移失败自动关闭句柄并支持 `Database.restore_backup` 回滚；`main.rs` 记录 sidecar 启动异常而非直接 panic 退出。
-- **P7 文档与验收产物**：交付 [USER_GUIDE.md](USER_GUIDE.md)、[BUILD_AND_DEV.md](BUILD_AND_DEV.md)、[COURSE_MAINTENANCE.md](COURSE_MAINTENANCE.md)、[CHANGELOG.md](CHANGELOG.md)、[KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) 与 32 项矩阵验收报告 [P7_ACCEPTANCE_REPORT.md](P7_ACCEPTANCE_REPORT.md)，刷新 `324` 条第三方许可调查。
+- **P7 文档与验收产物**：交付 [USER_GUIDE.md](USER_GUIDE.md)、[BUILD_AND_DEV.md](BUILD_AND_DEV.md)、[COURSE_MAINTENANCE.md](COURSE_MAINTENANCE.md)、[CHANGELOG.md](CHANGELOG.md)、[KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) 与 32 项矩阵验收报告 [archive/P7_ACCEPTANCE_REPORT.md](archive/P7_ACCEPTANCE_REPORT.md)，刷新 `324` 条第三方许可调查。
 
-### P7 整合后全量实测结果（本轮实测）
+### P7 整合后全量实测结果（2026-11-17 历史实测基线）
 
 | 层 | 命令 | 结果 |
 |---|---|---|
 | 前端构建与类型检查 | `npm.cmd run build`（`tsc --noEmit && vite build`） | **通过**（`2.39s`） |
 | Rust 离线单测 | `cargo.exe test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline` | **1 passed**（`windows_credential_roundtrip`，`0.02s`） |
 | npm 安全审计 | `npm.cmd audit --json` | **0 vulnerabilities** |
-| Python 全量回归（P0–P7 + Chromium） | `PLAYWRIGHT_BROWSERS_PATH="$PWD/.tools/browsers"` `.venv\Scripts\python.exe -m pytest -q --junitxml=artifacts/p7-tests.xml` | **468 passed, 1 skipped**（`188.50s`；skipped 为仅打包 exe 用例） |
-| P1 / P2-E / P3 / P6 / P7 无窗口 UI 验证 | `verify-p1-ui.py`、`verify-p2e-ui.py`、`verify-p3-ui.py`、`verify-p6-ui.py`、`verify-p7-ui.py` | **5 项全部通过**（`artifacts/p7-ui-report.json`、`artifacts/p7-ui-view.png`，`page_errors=[]`） |
-| Windows Sidecar + Tauri NSIS 完整构建 | `scripts/build-windows.ps1` | **通过**（`artifacts/FrontendLearningAgent-P7-0.3.0-x64-setup.exe`，`279.27 MiB`，SHA-256 `9f14d63d030f9bbf0b60bba7c591c845f477ab073d5f169fc6fdb54657617a79`） |
-| 随包 `fla-agent.exe` 分层与冒烟测试 | `FLA_TEST_SIDECAR=...fla-agent.exe` 运行 `pytest -q tests/test_stdio.py tests/test_p1_stdio.py` 与 `scripts/verify-packaged-sidecar.py` | **3 passed（14.03s）** + 随包正常/降级冒烟通过（`artifacts/p7-packaged-smoke.json`、`artifacts/p7-release-manifest.json`） |
+| Python 全量回归（P0–P7 + Chromium） | `PLAYWRIGHT_BROWSERS_PATH="$PWD/.tools/browsers"` `.venv\Scripts\python.exe -m pytest -q --junitxml=artifacts/reports/p7-tests.xml` | **468 passed, 1 skipped**（`188.50s`；skipped 为仅打包 exe 用例） |
+| P1 / P2-E / P3 / P6 / P7 历史无窗口 UI 验证 | `scripts/archive/` 下历史阶段脚本（`verify-p1-ui.py` 等 5 项） | **5 项全部通过**（`artifacts/reports/p7-ui-report.json`、`artifacts/screenshots/p7-ui-view.png`，`page_errors=[]`） |
+| Windows Sidecar + Tauri NSIS 完整构建 | `scripts/build-windows.ps1` | **通过**（历史 P7 包已归档于 `artifacts/releases/archive/`，`279.27 MiB`，SHA-256 `9f14d63d030f9bbf0b60bba7c591c845f477ab073d5f169fc6fdb54657617a79`） |
+| 随包 `fla-agent.exe` 分层与冒烟测试 | `FLA_TEST_SIDECAR=...fla-agent.exe` 运行 `pytest -q tests/test_stdio.py tests/test_p1_stdio.py` 与 `scripts/verify-packaged-sidecar.py` | **3 passed（14.03s）** + 随包正常/降级冒烟通过（`artifacts/reports/p7-packaged-smoke.json`、`artifacts/releases/archive/p7-release-manifest.json`） |
 
 > 仍待外部环境人工验收：独立干净 Windows 机器（无开发工具/缺 WebView2）安装升级卸载实测、真实云端大模型 API 全 10 章联调、原生窗口与物理中文 IME 操作、以及安装包数字签名。
 
-## 后续依赖
+## P7+ 工作台重构、交互升级与全量治理（2026-11-17 ~ 2026-11-18）
 
-P2六批全部完成（A数据层、B提取、C PDF/HTML/URL、D索引检索、E界面、F课程包）；`knowledge.index/query/progress.*`四个方法进白名单。P3第3章AI闭环依赖P1/P2；P4覆盖1–5章；P5覆盖6–9章；P6学习证据/第10章；P7干净Windows交付。P3需继续落实角色/节点动态工具白名单、执行二检、无进展熔断、上下文敏感检查和任务幂等，不能直接把P1用户工作台权限交给模型。
+在初版 P7 基线之后，项目完成了面向一线教学使用体验的 IDE 级工作台重构、多轮对话与 Diff 审查升级、高分屏窗口/图标打磨，以及全仓目录与文档治理：
 
-## 测试证据
+1. **三栏一体化 IDE 工作台重构（提交 `cb7d373`）**：
+   - 新增 `apps/desktop/src/explorer.tsx`（可折叠项目树、分页、外置编辑器/资源管理器联动与沙盒入口）、`apps/desktop/src/role_icons.tsx`（13 个专属 SVG 角色头像与主题色板）、`apps/desktop/src/types.ts`、`apps/desktop/src/errors.ts`，移除旧版独立课程标签视图，形成「左栏资源管理器 + 中栏 Monaco/本地实时预览/内置项目终端 + 右栏多角色 AI 协同与记录画像」三栏可拖拽布局。
+   - 新增 `services/agent/app/curriculum.py`（`ensure_builtin_curriculum` / `curriculum.bootstrap`），启动即静默装配并索引 `frontend.builtin@0.3.0-workbench`（整合 `p4_policies.py`、`p5_policies.py`、`p6_release.py` 全十章策略与 13 角色目录），并提供 `P01–P13` 互不叠加的独立项目沙盒（`curriculum.open_sandbox`、`curriculum.init_starter`）及 `project.close`。
+   - 上线每项目独立端口静态预览服务 `LivePreviewServer`（`preview.live`，同源 `localStorage` 隔离 + 轻量目录指纹热刷新 + 多视口切换）与外部工具集成（`workspace.tools.get`/`save`、`workspace.open_external`）。
+   - 上线第 1 章 `git.setup` 一键部署（仓库初始化、身份配置、`.gitignore`、`docs/learning-log.md` 与首次提交；无 Git 时保留模板生成并降级本地快照）及受控非交互项目终端 `terminal.exec`（锁定当前项目目录，30s 超时）。
+   - 允许本机回环地址（`127.0.0.1`、`localhost`、`[::1]`）以 `http://` 连接本地模型网关（`providers.py`、`runtime/model.py`、`main.rs`），远程地址仍强制 HTTPS；顶栏新增无边框窗口控制（`window_control`）与系统/亮色/暗色三态主题切换。JSONL v1 后端受控方法扩充至 **73 项**（`request.schema.json` 与 `app/main.py` 对齐，Rust `agent_request` 开放 **71 项**）。
+2. **13 角色图谱大卡片分页（提交 `bc3eacd`）**：
+   - 放大「13 位专业智能体角色图谱」弹窗卡片尺寸并调整为每页展示 **9 张**角色卡片，支持全部 / 1–10 章主责 / 跨章协同筛选与一键切换。
+3. **双栏红蓝 Diff 视图与默认连续多轮对话上下文（提交 `847c503`）**：
+   - 重写 `DiffViewer`（`apps/desktop/src/main.tsx` + `style.css`）：左栏展示原代码只读编辑器、右栏展示红删蓝增 Monaco Diff 并同步滚动，统一覆盖 AI 提案审查、快照对比恢复与外部文件冲突；后端 `TaskService._diff_project` 与 `Workspace.diff` 同步返回完整 `before`/`after` 原文。
+   - 移除可选对话开关，改为默认在 `TaskService.load_context`（`_recent_conversation_context`）与 `agent.tsx` 自动衔接同一项目最近最多 6 轮对话上下文，点击「新对话」提交 `fresh_conversation="1"` 即可清零开启新会话。
+4. **Tauri 高分屏工作区自适应与亮色应用图标（最新工作区更新）**：
+   - `apps/desktop/src-tauri/tauri.conf.json` 将默认窗口调整为 `1200×700`（最小 `900×600`、`center: true`），并在 `apps/desktop/src-tauri/src/main.rs` 新增 `fit_main_window` 与 `compute_work_area_bounds`，按显示器 `work_area` 与 DPI 缩放留边钳位，防止高缩放屏底部被任务栏遮挡（附 `work_area_centers_and_fits_above_taskbar_on_1280x800_hidpi` 与 `work_area_clamps_tall_window_on_1080p_150pct` Rust 单测，及 `test_desktop_window_workarea_defaults_and_light_icon_config` 校验）。
+   - 新增并配置 `32x32.png`、`128x128.png`、`128x128@2x.png` 与多尺寸亮色 `icon.ico`（同步配置 `bundle.windows.nsis.installerIcon`）。
+5. **目录整理、统一 E2E 脚本与文档体系重构**：
+   - 新建统一架构契约文档 [ARCHITECTURE_AND_CONTRACTS.md](ARCHITECTURE_AND_CONTRACTS.md)，补全 ADR-003/ADR-004（[DECISIONS.md](DECISIONS.md)）与其余活跃文档。
+   - 12 份 P0–P7 历史阶段文档归档至 `docs/archive/`（含 `docs/archive/README.md`），8 份旧 UI/证据脚本归档至 `scripts/archive/`，并由统一无窗口三栏工作台 E2E 脚本 `scripts/verify-workbench-ui.py` 取代旧阶段 UI 脚本；`artifacts/` 整理为根目录最新安装工件 + `releases/archive/`、`reports/`、`screenshots/` 三类子目录，清理根目录下遗留 `.pytest-*` 临时目录与构建日志。
+   - **全量复测与最新安装包重打结果（2026-11-18，复用 `D:\Codes\Projects\readest\.build-tools` 中 Rust `1.99.1` 编译器）**：
 
-`artifacts/p2-final-tests.xml`为P2整合全量回归（含P0/P1/P2共166项）。注：测试运行时WorkBuddy沙箱的`safe-delete`保护会拦截`shutil.rmtree`（单turn删除>50文件触发`SAFE_DELETE_BULK_CONFIRM_REQUIRED`），导致`test_import_failure_rolls_back_database_and_store`在默认环境下误报；以`CODEBUDDY_SAFE_DELETE_ENABLED=0`运行即可还原真实结果（该测试本意是验证导入失败回滚清理，清理逻辑正确）。单个测试或按文件跑均通过，非产品代码缺陷。
+| 验证层级 | 命令 / 工具链 | 实测结果 | 产物证据 |
+|---|---|---|---|
+| 前端构建与类型检查 | `npm.cmd run build`（`tsc --noEmit && vite build`） | **通过**（exit `0`） | `apps/desktop/dist/` |
+| Rust 离线单测 | `cargo.exe test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline`（Readest `rustc 1.99.1`） | **3 passed, 0 failed**（`windows_credential_roundtrip` + 2 项 HiDPI 窗口钳制单测，`0.02s`） | — |
+| Python 源码全量回归 | `pytest -q`（重定向缓存与临时目录至 `$env:TEMP`） | **483 passed, 1 skipped**（skipped 为仅随包 exe 用例） | — |
+| 三栏工作台无窗口 UI E2E | `scripts/verify-workbench-ui.py` | **通过**（`status: "pass"`，`1200×700`/`900×600` 零溢出零裁剪，`page_errors: []`） | `artifacts/reports/workbench-ui-report.json`、`artifacts/screenshots/workbench-ui-view.png` |
+| Windows 完整重打包 | `scripts/build-windows.ps1`（自动复用 Readest `.build-tools` 并清理临时 `build/`） | **通过**（`292,912,433` 字节 / `279.34 MiB`，SHA-256 `74abecaae501314e87e66b4fbbc8fc276b0cba90fc6d8bac107e66ab5326f879`） | `artifacts/FrontendLearningAgent-0.3.0-x64-setup.exe`、`artifacts/SHA256SUMS.txt` |
+| 随包 `fla-agent.exe` 分层与冒烟 | `FLA_TEST_SIDECAR=...fla-agent.exe` 运行 `pytest -q tests/test_stdio.py tests/test_p1_stdio.py` 与 `scripts/verify-packaged-sidecar.py` | **3 passed**（`11.59s`）+ 正常（Chromium `159.0.8154.6`）/ 降级（`BROWSER_UNAVAILABLE`）冒烟通过 | `artifacts/reports/p7-packaged-smoke.json`、`artifacts/screenshots/p1-packaged-project-preview.png` |
+| Markdown 相对链接审计 | 全仓 29 份文档相对路径静态扫描 | **138/138 有效（0 断链）** | — |
+
+   > 外部环境人工验收项（独立干净 Windows 虚拟机/缺失 WebView2 实测、真实云端大模型 API 全 10 章联调、原生窗口与物理中文 IME 操作、安装包代码签名）仍待后续实机验证。

@@ -15,7 +15,7 @@ CH03_PACKAGE = ROOT.parent / "courses" / "frontend" / "package" / "policies" / "
 GOOD_HTML = '<!doctype html><html lang="zh-CN"><body><p style="color:red">h</p></body></html>'
 GOOD_CSS = "p { color: #220000; display: block }"
 
-# 语料线 12 个反例：期望状态 + 必须出现的错误码（首条码见 docs/P3_CH03_CORPUS.md §6）
+# 语料线 12 个反例：期望状态 + 必须出现的错误码（首条码见 docs/archive/P3_CH03_CORPUS.md §6）
 CORPUS_NEGATIVES = {
     "n01.display-flex.html": ("fail", {"CSS_VALUE_DENIED"}),
     "n02.display-grid.css": ("fail", {"CSS_VALUE_DENIED"}),

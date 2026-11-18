@@ -2,7 +2,9 @@
 
 更新：2026-11-17 · 版本：`0.3.0`
 
-本报告按照 [04-开发流程与验收.md](planning/前端学习智能体开发方案/04-开发流程与验收.md) 第 2 节（P7 产物门槛）与第 3 节（32 项验收矩阵 `CUR-01`..`WIN-02`）逐项审计并区分验证层次：
+> **归档说明**：本文为 P7 阶段验收快照，现已归档至 `docs/archive/`。本报告记录的证据报告、截图、历史清单及阶段性 UI 脚本已整理至 `artifacts/reports/`、`artifacts/screenshots/`、`artifacts/releases/archive/` 与 `scripts/archive/`；最新统一构建产物为 `artifacts/FrontendLearningAgent-0.3.0-x64-setup.exe`（临时构建日志 `*.log` 已清理）。
+
+本报告按照 [04-开发流程与验收.md](../planning/前端学习智能体开发方案/04-开发流程与验收.md) 第 2 节（P7 产物门槛）与第 3 节（32 项验收矩阵 `CUR-01`..`WIN-02`）逐项审计并区分验证层次：
 - **静态/构建通过**：TypeScript 编译、Vite 打包、Rust Cargo 编译与离线链接
 - **离线自动化通过**：Python 单元测试、集成测试、隔离 Chromium 测试、无窗口 React/Monaco UI 测试
 - **随包可执行验证**：对打包产物 `fla-agent.exe` 与随包浏览器运行的独立进程验收
@@ -15,15 +17,15 @@
 ### 1.1 发行工件与校验和
 - **NSIS 安装包**：`artifacts/FrontendLearningAgent-P7-0.3.0-x64-setup.exe`（`292,833,084` 字节 / `279.27 MiB`，未签名测试包）
 - **SHA-256**：`9f14d63d030f9bbf0b60bba7c591c845f477ab073d5f169fc6fdb54657617a79`
-- **清单与校验文件**：`artifacts/p7-release-manifest.json`、`artifacts/P7-SHA256SUMS.txt`
-- **历史工件保留**：`FrontendLearningAgent-P0-x64-setup.exe`、`FrontendLearningAgent-P1-0.2.0-x64-setup.exe`、`FrontendLearningAgent-P2-0.3.0-x64-setup.exe` 均完好保留
+- **清单与校验文件**：`artifacts/releases/archive/p7-release-manifest.json`、`artifacts/releases/archive/P7-SHA256SUMS.txt`
+- **历史工件保留**：`artifacts/releases/archive/` 中的 `FrontendLearningAgent-P0-x64-setup.exe`、`FrontendLearningAgent-P1-0.2.0-x64-setup.exe`、`FrontendLearningAgent-P2-0.3.0-x64-setup.exe` 均完好保留
 - **文档产物**：
-  - 用户手册：[USER_GUIDE.md](USER_GUIDE.md)
-  - 开发与打包说明：[BUILD_AND_DEV.md](BUILD_AND_DEV.md)
-  - 课程包维护说明：[COURSE_MAINTENANCE.md](COURSE_MAINTENANCE.md)
-  - 版本变更说明：[CHANGELOG.md](CHANGELOG.md)
-  - 已知限制清单：[KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)
-  - 第三方许可清单：[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) / [THIRD_PARTY_INVENTORY.json](THIRD_PARTY_INVENTORY.json)（共 `324` 条依赖记录，原文随包在 `licenses/`）
+  - 用户手册：[USER_GUIDE.md](../USER_GUIDE.md)
+  - 开发与打包说明：[BUILD_AND_DEV.md](../BUILD_AND_DEV.md)
+  - 课程包维护说明：[COURSE_MAINTENANCE.md](../COURSE_MAINTENANCE.md)
+  - 版本变更说明：[CHANGELOG.md](../CHANGELOG.md)
+  - 已知限制清单：[KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md)
+  - 第三方许可清单：[THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) / [THIRD_PARTY_INVENTORY.json](../THIRD_PARTY_INVENTORY.json)（共 `324` 条依赖记录，原文随包在 `licenses/`）
 
 ### 1.2 本轮分层实测结果
 
@@ -31,12 +33,12 @@
 |---|---|---|---|
 | 前端构建与类型检查 | `npm.cmd run build`（`tsc --noEmit && vite build`） | **通过**（`2.39s`） | `apps/desktop/dist/` |
 | Rust 离线单测 | `cargo.exe test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline` | **1 passed, 0 failed**（`windows_credential_roundtrip`，`0.02s`） | — |
-| Python 全量回归（P0–P7 + Chromium） | `.venv\Scripts\python.exe -m pytest -q --junitxml=artifacts/p7-tests.xml` | **468 passed, 1 skipped**（`188.50s`；唯一 skipped 为仅随包 exe 用例） | `artifacts/p7-tests.xml` |
-| 无窗口 React/Monaco UI 验证 | `verify-p1-ui.py`、`verify-p2e-ui.py`、`verify-p3-ui.py`、`verify-p6-ui.py`、`verify-p7-ui.py` | **5 项全部通过**（`page_errors=[]`，覆盖 `1024×700`、`900×650`、`680px` 150% 缩放无溢出） | `artifacts/p7-ui-report.json`、`artifacts/p7-ui-view.png` |
+| Python 全量回归（P0–P7 + Chromium） | `.venv\Scripts\python.exe -m pytest -q --junitxml=artifacts/reports/p7-tests.xml` | **468 passed, 1 skipped**（`188.50s`；唯一 skipped 为仅随包 exe 用例） | `artifacts/reports/p7-tests.xml` |
+| 无窗口 React/Monaco UI 验证 | `scripts/archive/` 中 `verify-p1-ui.py`、`verify-p2e-ui.py`、`verify-p3-ui.py`、`verify-p6-ui.py`、`verify-p7-ui.py` | **5 项全部通过**（`page_errors=[]`，覆盖 `1024×700`、`900×650`、`680px` 150% 缩放无溢出） | `artifacts/reports/p7-ui-report.json`、`artifacts/screenshots/p7-ui-view.png` |
 | npm 安全审计 | `npm.cmd audit --json` | **0 vulnerabilities**（33 个依赖包） | — |
-| Windows Sidecar + Tauri NSIS 完整构建 | `scripts/build-windows.ps1`（PyInstaller 6.22.3 + Chromium 1255 + Tauri 2.12.6 + NSIS） | **通过**（生成 `279.27 MiB` 安装包，release 编译 `2m 19s`） | `artifacts/p7-build-windows.log`、`artifacts/FrontendLearningAgent-P7-0.3.0-x64-setup.exe` |
-| 随包 `fla-agent.exe` 分层测试 | `FLA_TEST_SIDECAR=...fla-agent.exe` 运行 `pytest -q tests/test_stdio.py tests/test_p1_stdio.py` | **3 passed, 0 failed**（`14.03s`） | `artifacts/p7-packaged-tests.xml`、`artifacts/p7-packaged-preview.png` |
-| 随包 `fla-agent.exe` 综合与降级冒烟 | `scripts/verify-packaged-sidecar.py` | **通过**（Chromium `159.0.8154.6`、3 视口、JS 逻辑沙箱、`BROWSER_UNAVAILABLE` 降级） | `artifacts/p7-packaged-smoke.json` |
+| Windows Sidecar + Tauri NSIS 完整构建 | `scripts/build-windows.ps1`（PyInstaller 6.22.3 + Chromium 1255 + Tauri 2.12.6 + NSIS） | **通过**（生成 `279.27 MiB` 安装包，release 编译 `2m 19s`） | `p7-build-windows.log`（构建日志已清理）、`FrontendLearningAgent-P7-0.3.0-x64-setup.exe`（已统一为 `artifacts/FrontendLearningAgent-0.3.0-x64-setup.exe`） |
+| 随包 `fla-agent.exe` 分层测试 | `FLA_TEST_SIDECAR=...fla-agent.exe` 运行 `pytest -q tests/test_stdio.py tests/test_p1_stdio.py` | **3 passed, 0 failed**（`14.03s`） | `artifacts/reports/p7-packaged-tests.xml`、`artifacts/screenshots/p7-packaged-preview.png` |
+| 随包 `fla-agent.exe` 综合与降级冒烟 | `scripts/verify-packaged-sidecar.py` | **通过**（Chromium `159.0.8154.6`、3 视口、JS 逻辑沙箱、`BROWSER_UNAVAILABLE` 降级） | `artifacts/reports/p7-packaged-smoke.json` |
 
 ### 1.3 仍待外部环境人工验收的事项（不宣称已完全发布）
 - **独立干净 Windows 机器 / 账户安装与卸载复验**（含无开发工具、缺失 WebView2 引导安装、卸载后目录留存实测）
@@ -69,7 +71,7 @@
 | `WEB-01` | 恶意预览 | 通过（离线/集成） | `capabilities/workbench.json` + 独立 Chromium `connect-src 'none'` + 路由拦截；`test_browser.py`、`test_p5_chapters.py::test_capture_responsive_viewports_overflow_and_local_bootstrap` | 无 Tauri IPC、无本机文件读、拦截未批准外网与 WebSocket |
 | `WEB-02` | 无限循环 | 通过（离线/集成） | `test_browser.py::test_infinite_loop_is_killed`、`test_p5_chapters.py::test_run_logic_cases_pass_fail_and_infinite_loop_timeout` | 死循环超时强杀工作进程树，随后新预览仍正常 |
 | `WEB-03` | 收藏隔离 | 通过（离线/集成） | 按 `project_id` 持久化 `browser_state` + `test_mode=True` 独立 context；`test_project_browser.py::test_multifile_preview_storage_persists_isolates_and_tests_do_not_pollute`、`test_p5_chapters.py::test_verify_storage_isolation_persists_and_test_mode_never_pollutes` | 同项目刷新保留，不同项目隔离，测试模式不污染真实数据 |
-| `KNOW-01` | 检索正确性 | 通过（离线） | `han-bigram-identifier-v1` FTS5 + 权限过滤；`tests/eval_search.py`（`artifacts/p2d-eval.json`：40 条相关 Recall@5=100%，10 条无关空），`test_course_index.py` | 40+10=50 条评测集通过；权限未解锁返回空 |
+| `KNOW-01` | 检索正确性 | 通过（离线） | `han-bigram-identifier-v1` FTS5 + 权限过滤；`tests/eval_search.py`（`artifacts/reports/p2d-eval.json`：40 条相关 Recall@5=100%，10 条无关空），`test_course_index.py` | 40+10=50 条评测集通过；权限未解锁返回空 |
 | `KNOW-02` | 引用 | 通过（离线） | `source_extractions`/`source_chunks` 真实定位；`test_text_extract.py`、`test_docx_extract.py`、`test_pdf_extract.py`、`test_html_extract.py`、`verify-p2e-ui.py` | 返回真实行/段/表/页定位；缺失正文仅标注不编造 |
 | `KNOW-03` | 删除/更新 | 通过（离线） | `test_courses.py::test_new_version_is_separate`、`test_course_index.py::test_rebuild_is_idempotent`、`test_core.py::test_chinese_retrieval_permission_and_delete` | 新索引仅对当前版本生效，已删资料不再召回 |
 | `MEM-01` | 错误归因 | 通过（离线/UI） | `app/memory.py`；`test_p6_memory_and_release.py::test_mem01_ai_and_environment_errors_never_become_student_weakness`、`verify-p6-ui.py` | `agent`/`environment`/`template` 错误绝不记为学生薄弱点 |

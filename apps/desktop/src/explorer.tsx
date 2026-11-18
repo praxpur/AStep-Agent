@@ -278,15 +278,6 @@ export default function ProjectExplorer({
           type="button"
           className="tool-chip"
           disabled={busy || !project}
-          title="使用配置的自定义外部编辑器打开项目或当前文件"
-          onClick={() => onOpenExternal('editor', activePath || undefined)}
-        >
-          编辑器
-        </button>
-        <button
-          type="button"
-          className="tool-chip"
-          disabled={busy || !project}
           title="在系统文件资源管理器中打开项目目录"
           onClick={() => onOpenExternal('explorer', activePath || undefined)}
         >

@@ -13,10 +13,11 @@
     "windows": [
       {
         "title": "前端学习智能体 · 本地工作台",
-        "width": 1280,
-        "height": 900,
+        "width": 1200,
+        "height": 700,
         "minWidth": 900,
-        "minHeight": 650,
+        "minHeight": 600,
+        "center": true,
         "decorations": false,
         "shadow": true
       }
@@ -33,6 +34,12 @@
     "targets": [
       "nsis"
     ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
     "resources": {
       "resources/agent/": "agent/",
       "resources/browsers/": "browsers/",
@@ -43,6 +50,7 @@
         "type": "downloadBootstrapper"
       },
       "nsis": {
+        "installerIcon": "icons/icon.ico",
         "installMode": "currentUser",
         "languages": [
           "SimpChinese",

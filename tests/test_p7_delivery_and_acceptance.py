@@ -6,7 +6,9 @@ import json
 import os
 import shutil
 import sqlite3
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 import pytest
@@ -393,3 +395,87 @@ def test_version_alignment_nsis_and_course_package_integrity(tmp_path):
     }
     assert len(policy_hashes) == 10
     assert len(set(policy_hashes.values())) == 10
+
+
+def _read_rgba_png_pixel(raw: bytes, x: int, y: int) -> tuple[int, int, int, int]:
+    assert raw[:8] == b"\x89PNG\r\n\x1a\n"
+    pos = 8
+    ihdr = None
+    idat = bytearray()
+    while pos < len(raw):
+        length, ctype = struct.unpack(">I4s", raw[pos : pos + 8])
+        data = raw[pos + 8 : pos + 8 + length]
+        pos += 12 + length
+        if ctype == b"IHDR":
+            ihdr = struct.unpack(">IIBBBBB", data)
+        elif ctype == b"IDAT":
+            idat.extend(data)
+        elif ctype == b"IEND":
+            break
+    assert ihdr is not None
+    w, h, bit_depth, color_type, _, _, interlace = ihdr
+    assert bit_depth == 8 and color_type == 6 and interlace == 0
+    decompressed = zlib.decompress(bytes(idat))
+    bpp = 4
+    stride = w * bpp
+    rows: list[bytearray] = []
+    for row_idx in range(h):
+        ftype = decompressed[row_idx * (stride + 1)]
+        row = bytearray(decompressed[row_idx * (stride + 1) + 1 : (row_idx + 1) * (stride + 1)])
+        prev = rows[row_idx - 1] if row_idx > 0 else bytearray(stride)
+        if ftype == 1:
+            for i in range(bpp, stride):
+                row[i] = (row[i] + row[i - bpp]) & 0xFF
+        elif ftype == 2:
+            for i in range(stride):
+                row[i] = (row[i] + prev[i]) & 0xFF
+        elif ftype == 3:
+            for i in range(stride):
+                left = row[i - bpp] if i >= bpp else 0
+                row[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
+        elif ftype == 4:
+            for i in range(stride):
+                a = row[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i - bpp] if i >= bpp else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                row[i] = (row[i] + pr) & 0xFF
+        rows.append(row)
+    off = x * bpp
+    r, g, b, a = rows[y][off : off + bpp]
+    return (r, g, b, a)
+
+
+def test_desktop_window_workarea_defaults_and_light_icon_config():
+    tauri_conf = json.loads((ROOT / "apps/desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
+    win = tauri_conf["app"]["windows"][0]
+    assert win["width"] == 1200
+    assert win["height"] == 700
+    assert win["height"] <= 720
+    assert win["minHeight"] == 600
+    assert win["center"] is True
+
+    bundle = tauri_conf["bundle"]
+    assert "icons/icon.ico" in bundle["icon"]
+    assert bundle["windows"]["nsis"]["installerIcon"] == "icons/icon.ico"
+
+    icons_dir = ROOT / "apps/desktop/src-tauri/icons"
+    ico_bytes = (icons_dir / "icon.ico").read_bytes()
+    assert len(ico_bytes) != 11278
+    reserved, img_type, count = struct.unpack_from("<HHH", ico_bytes, 0)
+    assert reserved == 0 and img_type == 1 and count >= 4
+
+    png_256 = None
+    for idx in range(count):
+        w, h, _, _, _, _, size, offset = struct.unpack_from("<BBBBHHII", ico_bytes, 6 + idx * 16)
+        if (w or 256) == 256 and (h or 256) == 256:
+            png_256 = ico_bytes[offset : offset + size]
+            break
+    assert png_256 is not None
+    assert _read_rgba_png_pixel(png_256, 0, 0)[3] == 0
+    assert _read_rgba_png_pixel(png_256, 40, 40) == (245, 247, 255, 255)
+
+    png_128 = (icons_dir / "128x128.png").read_bytes()
+    assert _read_rgba_png_pixel(png_128, 20, 20) == (245, 247, 255, 255)
