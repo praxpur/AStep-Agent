@@ -1012,5 +1012,27 @@ def test_live_starters_directory_auto_discovery_and_hot_reload(desk, monkeypatch
     assert "项目一说明" in work.read({"project_id": sb_pid, "path": "docs/notes.md"})["text"]
 
 
+def test_custom_sandbox_root_setting_and_overlap_guard(desk, tmp_path):
+    work, _, _ = desk
+    custom_sb = tmp_path / "my-sandboxes"
+    custom_sb.mkdir()
+
+    # 1. 不允许把沙盒目录设到应用数据目录内
+    nested = work.data_dir / "nested"
+    nested.mkdir(parents=True, exist_ok=True)
+    with pytest.raises(Fault) as exc_info:
+        _call(work, "workspace.tools.save", {"sandbox_root": str(nested)})
+    assert exc_info.value.code == "PATH_DENIED"
+
+    # 2. 设置自定义沙盒根目录后，open_assignment_sandbox 必须在该目录下创建 P01..P13 沙盒
+    saved = _call(work, "workspace.tools.save", {"sandbox_root": str(custom_sb)})
+    assert saved["sandbox_root"] == str(custom_sb.resolve())
+    assert saved["effective_sandbox_root"] == str(custom_sb.resolve())
+
+    opened = _call(work, "curriculum.open_sandbox", {"assignment_id": "P01"})
+    assert Path(opened["project"]["root"]).resolve() == (custom_sb / "P01").resolve()
+    assert (custom_sb / "P01" / "index.html").is_file()
+
+
 
 

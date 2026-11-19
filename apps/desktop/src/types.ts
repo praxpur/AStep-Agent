@@ -131,6 +131,8 @@ export type ExternalToolsConfig = {
   editor_path: string;
   preview_mode: 'split' | 'browser_tab' | 'external_default' | 'external_custom';
   browser_path: string;
+  sandbox_root?: string;
+  effective_sandbox_root?: string;
   detected: {
     vscode: string;
     cursor: string;

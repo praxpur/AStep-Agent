@@ -1155,6 +1155,17 @@ def init_assignment_starter(
     }
 
 
+def _resolve_sandbox_parent(work) -> Path:
+    saved = work.setting("external_tools") or {}
+    custom_raw = str(saved.get("sandbox_root") or "").strip() if isinstance(saved, dict) else ""
+    if custom_raw:
+        candidate = selected_local(custom_raw)
+        no_links(candidate)
+        if not overlaps(candidate, work.data_dir):
+            return candidate
+    return selected_local(str(work.data_dir.parent / "sandboxes"))
+
+
 def open_assignment_sandbox(
     work,
     assignment_id: str,
@@ -1162,7 +1173,7 @@ def open_assignment_sandbox(
 ) -> dict[str, Any]:
     """为指定项目（P01–P13）创建或切换到独立沙盒目录，互不叠加。"""
     assignment, starter_bytes = _load_assignment_starter(work, assignment_id)
-    sandbox_parent = selected_local(str(work.data_dir.parent / "sandboxes"))
+    sandbox_parent = _resolve_sandbox_parent(work)
     sandbox_parent.mkdir(parents=True, exist_ok=True)
     sandbox_dir = sandbox_parent / assignment_id
     no_links(sandbox_dir)
@@ -1584,11 +1595,14 @@ def get_external_tools(work) -> dict[str, Any]:
     preview_mode = saved.get("preview_mode", "split")
     if preview_mode not in PREVIEW_MODES:
         preview_mode = "split"
+    sandbox_root = str(saved.get("sandbox_root") or "")
     return {
         "editor_preset": editor_preset,
         "editor_path": str(saved.get("editor_path") or ""),
         "preview_mode": preview_mode,
         "browser_path": str(saved.get("browser_path") or ""),
+        "sandbox_root": sandbox_root,
+        "effective_sandbox_root": str(_resolve_sandbox_parent(work)),
         "detected": {
             "vscode": _find_vscode_executable() or "",
             "cursor": _find_cursor_executable() or "",
@@ -1606,11 +1620,20 @@ def save_external_tools(work, params: dict[str, Any]) -> dict[str, Any]:
         raise Fault("INVALID_PARAMS", "preview_mode 不受支持")
     editor_path = _validate_executable_path(str(params.get("editor_path") or "").strip(), "自定义编辑器路径")
     browser_path = _validate_executable_path(str(params.get("browser_path") or "").strip(), "自定义浏览器路径")
+    raw_sandbox = str(params.get("sandbox_root") or "").strip()
+    sandbox_root = ""
+    if raw_sandbox:
+        sb_path = selected_local(raw_sandbox)
+        no_links(sb_path)
+        if overlaps(sb_path, work.data_dir):
+            raise Fault("PATH_DENIED", "沙盒存放目录不能与应用数据目录重叠")
+        sandbox_root = str(sb_path)
     payload = {
         "editor_preset": editor_preset,
         "editor_path": editor_path,
         "preview_mode": preview_mode,
         "browser_path": browser_path,
+        "sandbox_root": sandbox_root,
     }
     work.setting("external_tools", payload)
     return get_external_tools(work)

@@ -134,6 +134,10 @@ def main() -> None:
                 state["ipc_calls"].append(command)  # type: ignore[union-attr]
                 if command == "select_path":
                     kind = args["kind"]
+                    if kind == "sandbox_root":
+                        custom_sb = base / "自定义沙盒目录"
+                        custom_sb.mkdir(parents=True, exist_ok=True)
+                        return {"token": "", "display_path": str(custom_sb)}
                     if kind == "custom_editor":
                         return {"token": "", "display_path": r"C:\Windows\System32\notepad.exe"}
                     if kind == "custom_browser":
@@ -481,6 +485,11 @@ def main() -> None:
                 set_dlg.locator('input[aria-label="API密钥"]').fill(secret_token)
                 set_dlg.get_by_role("button", name="保存模型设置", exact=True).click()
                 expect(page.get_by_role("status")).to_contain_text("模型设置已保存，密钥位于 Windows 凭据中")
+                set_dlg.get_by_role("button", name="自定义编辑器与预览浏览器").click()
+                expect(set_dlg.locator('input[aria-label="沙盒存放目录"]')).to_be_visible()
+                set_dlg.locator(".modal-field", has_text="内置项目沙盒存放目录").get_by_role("button", name="选择目录").click()
+                set_dlg.get_by_role("button", name="保存工具设置", exact=True).click()
+                expect(page.get_by_role("status")).to_contain_text("沙盒目录设置已保存")
                 set_dlg.get_by_role("button", name="关闭", exact=True).click()
                 expect(set_dlg).to_be_hidden()
 

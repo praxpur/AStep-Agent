@@ -3,7 +3,9 @@
 ## [0.3.0] — 2026-11-17 / 2026-11-18（P2–P7+ 完整三栏 IDE 教学工作台与交付候选版）
 
 ### P7+ 三栏 IDE 工作台重构、协同体验升级与全仓治理（2026-11-17 ~ 2026-11-19）
-- **即插即用项目初始文件夹 `courses/starters/P01..P13` 与随包分发（2026-11-19）**：
+- **支持用户自定义内置项目沙盒目录（2026-11-19）**：
+  - `main.rs`（`select_path` 新增 `sandbox_root`）、`curriculum.py`（`_resolve_sandbox_parent`、`workspace.tools.get`/`save`）与 `main.tsx` 支持在 **「模型与工具设置」** 中自主选择或输入 `P01–P13` 内置沙盒存放目录（如 `D:\学习\前端沙盒`），并阻止与应用数据目录重叠；留空可随时恢复默认路径。
+- **即插即用项目初始文件夹 `courses/starters/P01..P13` 与随包分发（2026-11-19，`f4d18b3`）**：
   - 新增统一项目初始文件夹目录 `courses/starters/P01/`–`P13/`（及说明文档 [courses/starters/README.md](../courses/starters/README.md)），不改写只读原稿 `courses/frontend/package/`；
   - `curriculum.py` 新增 `resolve_starters_root` 与 `_scan_starter_dir`，载入/重置 `P01–P13` 沙盒或初始模板时实时递归扫描对应文件夹内的全部合法文件热生效（自动忽略隐藏文件与非法扩展名，并自动补齐 `P08 reduced-motion.css`、`P10 bridge.js`、`P12 vendor/bootstrap/bootstrap.min.css` 只读模板），无需手工编辑 `assignment.json` 或重算 `manifest.json` 哈希；
   - `scripts/package-sidecar.ps1` 同步将 `courses/starters/` 与 `courses/frontend/package/` 随 `fla-agent.exe` 打入安装包 `resources/agent/`。

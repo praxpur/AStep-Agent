@@ -63,6 +63,10 @@ impl Host{
 }
 #[tauri::command]
 async fn select_path(kind:String,host:State<'_,Host>)->Result<Option<Value>,String>{
+ if kind=="sandbox_root"{
+  let folder=rfd::AsyncFileDialog::new().set_title("选择沙盒存放目录").pick_folder().await;
+  return Ok(folder.map(|f|json!({"token":"","display_path":f.path().to_string_lossy().to_string()})));
+ }
  if kind=="custom_editor"||kind=="custom_browser"{
   let title=if kind=="custom_editor"{"选择自定义编辑器程序"}else{"选择外置浏览器程序"};
   let file=rfd::AsyncFileDialog::new().set_title(title).add_filter("可执行程序",&["exe","cmd","bat"]).pick_file().await;

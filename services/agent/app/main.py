@@ -219,7 +219,7 @@ async def dispatch(req,tasks,work):
         params_only(p,[])
         return get_external_tools(work)
     if m=="workspace.tools.save":
-        params_only(p,["editor_preset","editor_path","preview_mode","browser_path"])
+        params_only(p,["editor_preset","editor_path","preview_mode","browser_path","sandbox_root"])
         return save_external_tools(work,p)
     if m=="workspace.open_external":
         params_only(p,["target","project_id","path","entry"])

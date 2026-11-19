@@ -398,6 +398,8 @@ function DiffViewer({
 
 const LEFT_WIDTH_KEY = 'workbench:left_width';
 const RIGHT_WIDTH_KEY = 'workbench:right_width';
+const LEFT_VISIBLE_KEY = 'workbench:left_visible';
+const RIGHT_VISIBLE_KEY = 'workbench:right_visible';
 const CODE_RATIO_KEY = 'workbench:code_ratio';
 const TERMINAL_HEIGHT_KEY = 'workbench:terminal_height';
 
@@ -437,6 +439,23 @@ function readStoredNumber(key: string, fallback: number, min: number, max: numbe
 function writeStoredNumber(key: string, value: number) {
   try {
     localStorage.setItem(key, String(Math.round(value)));
+  } catch {}
+}
+
+function readStoredBool(key: string, fallback: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === '1' || raw === 'true') return true;
+    if (raw === '0' || raw === 'false') return false;
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStoredBool(key: string, value: boolean) {
+  try {
+    localStorage.setItem(key, value ? '1' : '0');
   } catch {}
 }
 
@@ -519,6 +538,8 @@ function Workbench() {
   const effectiveTheme: 'light' | 'dark' =
     themeMode === 'system' ? (systemDark ? 'dark' : 'light') : themeMode;
   const [isMaximized, setIsMaximized] = useState(false);
+  const [showExplorer, setShowExplorer] = useState<boolean>(() => readStoredBool(LEFT_VISIBLE_KEY, true));
+  const [showAgent, setShowAgent] = useState<boolean>(() => readStoredBool(RIGHT_VISIBLE_KEY, true));
   const [paneWidths, setPaneWidths] = useState<{ left: number; right: number }>(() => ({
     left: readStoredNumber(LEFT_WIDTH_KEY, DEFAULT_LEFT_WIDTH, MIN_LEFT_WIDTH, MAX_LEFT_WIDTH),
     right: readStoredNumber(RIGHT_WIDTH_KEY, DEFAULT_RIGHT_WIDTH, MIN_RIGHT_WIDTH, MAX_RIGHT_WIDTH),
@@ -540,6 +561,8 @@ function Workbench() {
     editor_path: '',
     preview_mode: 'split',
     browser_path: '',
+    sandbox_root: '',
+    effective_sandbox_root: '',
     detected: { vscode: '', cursor: '', notepad: '' },
   });
 
@@ -552,7 +575,7 @@ function Workbench() {
   const [proposalDiff, setProposalDiff] = useState<{ items: ProposalDiffItem[]; idx: number } | null>(null);
 
   const [dialog, setDialog] = useState<'create' | 'file' | 'settings' | 'derive' | 'snapshots' | 'roles' | null>(null);
-  const [settingsTab, setSettingsTab] = useState<'model' | 'tools'>('model');
+  const [settingsTab, setSettingsTab] = useState<'model' | 'tools' | 'appearance'>('model');
   const [snapshotTab, setSnapshotTab] = useState<'snaps' | 'events'>('snaps');
   const [snapPage, setSnapPage] = useState(0);
   const [eventPage, setEventPage] = useState(0);
@@ -1244,14 +1267,28 @@ function Workbench() {
   }, []);
 
   useEffect(() => {
+    writeStoredBool(LEFT_VISIBLE_KEY, showExplorer);
+  }, [showExplorer]);
+
+  useEffect(() => {
+    writeStoredBool(RIGHT_VISIBLE_KEY, showAgent);
+  }, [showAgent]);
+
+  useEffect(() => {
     const grid = ideGridRef.current;
     const center = centerPaneRef.current;
     const adjust = () => {
       if (grid) {
         const width = grid.clientWidth;
         setPaneWidths((prev) => {
-          const next = clampPanePair(prev.left, prev.right, width);
-          return next.left === prev.left && next.right === prev.right ? prev : next;
+          const next = clampPanePair(
+            showExplorer ? prev.left : 0,
+            showAgent ? prev.right : 0,
+            width
+          );
+          const left = showExplorer ? next.left : prev.left;
+          const right = showAgent ? next.right : prev.right;
+          return left === prev.left && right === prev.right ? prev : { left, right };
         });
       }
       if (center) {
@@ -1264,7 +1301,7 @@ function Workbench() {
     if (grid) observer.observe(grid);
     if (center) observer.observe(center);
     return () => observer.disconnect();
-  }, []);
+  }, [showExplorer, showAgent]);
 
   useEffect(() => {
     if (!resizing) return;
@@ -1343,7 +1380,7 @@ function Workbench() {
       dragRef.current = { kind, startX: e.clientX, startVal: codeRatio, splitWidth, latest: codeRatio };
     } else {
       const startVal = kind === 'left' ? paneWidths.left : paneWidths.right;
-      const fixedOther = kind === 'left' ? paneWidths.right : paneWidths.left;
+      const fixedOther = kind === 'left' ? (showAgent ? paneWidths.right : 0) : (showExplorer ? paneWidths.left : 0);
       dragRef.current = { kind, startX: e.clientX, startVal, fixedOther, latest: startVal };
     }
     setResizing(kind);
@@ -1352,7 +1389,7 @@ function Workbench() {
   function applySideChange(kind: 'left' | 'right', targetValue: number) {
     const gridWidth = ideGridRef.current?.clientWidth || window.innerWidth;
     const min = kind === 'left' ? MIN_LEFT_WIDTH : MIN_RIGHT_WIDTH;
-    const other = kind === 'left' ? paneWidths.right : paneWidths.left;
+    const other = kind === 'left' ? (showAgent ? paneWidths.right : 0) : (showExplorer ? paneWidths.left : 0);
     const next = clampNumber(targetValue, min, maxPaneWidth(kind, other, gridWidth));
     setPaneWidths((prev) => ({ ...prev, [kind]: next }));
     writeStoredNumber(kind === 'left' ? LEFT_WIDTH_KEY : RIGHT_WIDTH_KEY, next);
@@ -1524,24 +1561,65 @@ function Workbench() {
         </div>
 
         <nav aria-label="工作台主操作">
-          <div className="theme-switch" role="group" aria-label="界面主题模式">
-            {(
-              [
-                { id: 'system', label: '系统' },
-                { id: 'light', label: '亮色' },
-                { id: 'dark', label: '暗色' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className={themeMode === opt.id ? 'active' : ''}
-                title={opt.id === 'system' ? '跟随系统主题' : `${opt.label}模式`}
-                onClick={() => setThemeMode(opt.id)}
-              >
-                {opt.label}
-              </button>
-            ))}
+          <div className="view-toggles" role="group" aria-label="视图面板开关">
+            <button
+              type="button"
+              className={showExplorer ? 'active' : ''}
+              aria-label={showExplorer ? '隐藏左文件栏' : '显示左文件栏'}
+              aria-pressed={showExplorer}
+              title={showExplorer ? '隐藏左文件栏' : '显示左文件栏'}
+              onClick={() => setShowExplorer((v) => !v)}
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
+                {showExplorer ? (
+                  <path d="M1.5 4a1.5 1.5 0 0 1 1.5-1.5h3v11H3A1.5 1.5 0 0 1 1.5 12V4z" fill="currentColor" />
+                ) : (
+                  <path d="M6 2.5v11" stroke="currentColor" strokeWidth="1.2" />
+                )}
+              </svg>
+            </button>
+            <button
+              type="button"
+              className={showAgent ? 'active' : ''}
+              aria-label={showAgent ? '隐藏右智能体栏' : '显示右智能体栏'}
+              aria-pressed={showAgent}
+              title={showAgent ? '隐藏右智能体栏' : '显示右智能体栏'}
+              onClick={() => setShowAgent((v) => !v)}
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
+                {showAgent ? (
+                  <path d="M10 2.5h3A1.5 1.5 0 0 1 14.5 4v8a1.5 1.5 0 0 1-1.5 1.5h-3v-11z" fill="currentColor" />
+                ) : (
+                  <path d="M10 2.5v11" stroke="currentColor" strokeWidth="1.2" />
+                )}
+              </svg>
+            </button>
+            <button
+              type="button"
+              className={terminalOpen ? 'active' : ''}
+              disabled={!ready}
+              aria-label={terminalOpen ? '隐藏下终端栏' : '显示下终端栏'}
+              aria-pressed={terminalOpen}
+              title={terminalOpen ? '隐藏下终端栏' : '显示下终端栏'}
+              onClick={() => {
+                setTerminalOpen((open) => {
+                  const next = !open;
+                  if (next) setTimeout(() => terminalInputRef.current?.focus(), 0);
+                  return next;
+                });
+              }}
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
+                {terminalOpen ? (
+                  <path d="M1.5 9.5h13V12a1.5 1.5 0 0 1-1.5 1.5H3A1.5 1.5 0 0 1 1.5 12V9.5z" fill="currentColor" />
+                ) : (
+                  <path d="M1.5 9.5h13" stroke="currentColor" strokeWidth="1.2" />
+                )}
+              </svg>
+            </button>
           </div>
           <button
             type="button"
@@ -1562,7 +1640,7 @@ function Workbench() {
               setDialog('settings');
             }}
           >
-            模型与工具设置
+            模型与系统设置
           </button>
           <div className="conn-group">
             <span className={`connection ${ready ? 'ok' : ''}`}>{ready ? '已连接' : '连接中'}</span>
@@ -1636,7 +1714,7 @@ function Workbench() {
 
       <div
         ref={ideGridRef}
-        className="ide-grid"
+        className={`ide-grid${showExplorer ? '' : ' hide-left'}${showAgent ? '' : ' hide-right'}`}
         style={
           {
             '--left-pane-width': `${paneWidths.left}px`,
@@ -1705,7 +1783,7 @@ function Workbench() {
             paneWidths.left,
             MIN_LEFT_WIDTH,
             MAX_LEFT_WIDTH,
-            'pane-resizer'
+            'pane-resizer pane-resizer-left'
           )}
         />
 
@@ -2117,7 +2195,7 @@ function Workbench() {
             paneWidths.right,
             MIN_RIGHT_WIDTH,
             MAX_RIGHT_WIDTH,
-            'pane-resizer'
+            'pane-resizer pane-resizer-right'
           )}
         />
 
@@ -2190,7 +2268,7 @@ function Workbench() {
                   ? '项目快照、导出与操作记录'
                   : dialog === 'roles'
                   ? '13 位专业智能体角色图谱'
-                  : '模型连接与外部工具设置'}
+                  : '模型、工具与外观设置'}
               </h2>
               <button type="button" disabled={busy} onClick={closeModal}>
                 关闭
@@ -2340,6 +2418,13 @@ function Workbench() {
                   >
                     自定义编辑器与预览浏览器
                   </button>
+                  <button
+                    type="button"
+                    className={settingsTab === 'appearance' ? 'active' : ''}
+                    onClick={() => setSettingsTab('appearance')}
+                  >
+                    外观与主题
+                  </button>
                 </div>
 
                 {settingsTab === 'model' ? (
@@ -2468,7 +2553,7 @@ function Workbench() {
                     </div>
                     {providerResult && <div className="banner ok">{providerResult}</div>}
                   </div>
-                ) : (
+                ) : settingsTab === 'tools' ? (
                   <div className="settings-stack">
                     <label>
                       外部编辑器预设
@@ -2567,6 +2652,47 @@ function Workbench() {
                         </button>
                       </div>
                     </div>
+                    <div className="modal-field">
+                      <label htmlFor="sandbox-root-path">内置项目沙盒存放目录（P01–P13，可改到 D 盘等非系统盘）</label>
+                      <div className="path-picker">
+                        <input
+                          id="sandbox-root-path"
+                          aria-label="沙盒存放目录"
+                          value={toolsCfg.sandbox_root || ''}
+                          placeholder="留空使用默认目录，或点击右侧选择文件夹（如 D:\\学习\\前端沙盒）…"
+                          onChange={(e) => setToolsCfg({ ...toolsCfg, sandbox_root: e.target.value })}
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void operation(async () => {
+                              const picked = await select('sandbox_root');
+                              if (picked) {
+                                setToolsCfg((old) => ({
+                                  ...old,
+                                  sandbox_root: picked.display_path,
+                                }));
+                              }
+                            })
+                          }
+                        >
+                          选择目录
+                        </button>
+                        {toolsCfg.sandbox_root && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setToolsCfg((old) => ({ ...old, sandbox_root: '' }))}
+                          >
+                            恢复默认
+                          </button>
+                        )}
+                      </div>
+                      {toolsCfg.effective_sandbox_root && (
+                        <small className="muted">当前生效目录：{toolsCfg.effective_sandbox_root}</small>
+                      )}
+                    </div>
                     <div className="actions">
                       <button
                         type="button"
@@ -2579,16 +2705,44 @@ function Workbench() {
                               editor_path: toolsCfg.editor_path,
                               preview_mode: toolsCfg.preview_mode,
                               browser_path: toolsCfg.browser_path,
+                              sandbox_root: toolsCfg.sandbox_root || '',
                             });
                             setToolsCfg(saved);
                             if (saved.preview_mode === 'browser_tab') setViewMode('preview');
                             else if (saved.preview_mode === 'split') setViewMode('split');
-                            report('外部编辑器与预览浏览器设置已保存。');
+                            report('外部编辑器、预览浏览器与沙盒目录设置已保存。');
                           })
                         }
                       >
                         保存工具设置
                       </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="settings-stack">
+                    <p className="muted">
+                      选择工作台与代码编辑器的颜色主题，切换后立即生效并自动保存。
+                    </p>
+                    <div className="modal-field">
+                      <span className="settings-field-label">界面颜色主题</span>
+                      <div className="theme-switch settings-theme-switch" role="group" aria-label="界面主题模式">
+                        {(
+                          [
+                            { id: 'system', label: '跟随系统' },
+                            { id: 'light', label: '亮色模式' },
+                            { id: 'dark', label: '暗色模式' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            className={themeMode === opt.id ? 'active' : ''}
+                            onClick={() => setThemeMode(opt.id)}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 )}
