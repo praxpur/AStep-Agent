@@ -2827,10 +2827,15 @@ function Workbench() {
                                 >
                                   {r.badge}
                                 </span>
-                                <span className="badge ok">可答疑</span>
-                                <span className="badge">可诊断</span>
-                                <span className="badge">可生成</span>
-                                <span className="badge">可设计</span>
+                                {r.id === 'tutor' ? (
+                                  <span className="badge ok">全项目答疑</span>
+                                ) : (
+                                  <>
+                                    <span className="badge">可诊断</span>
+                                    <span className="badge ok">可生成</span>
+                                    <span className="badge">可设计</span>
+                                  </>
+                                )}
                               </div>
                             </div>
                           </div>

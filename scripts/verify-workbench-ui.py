@@ -459,14 +459,16 @@ def main() -> None:
                 role_strip = page.locator(".role-strip").first
                 expect(role_strip.get_by_role("button", name="全项目答疑")).to_be_visible()
                 intent_bar = page.locator(".card-intent-bar")
-                for fn_name in ("答疑", "诊断", "生成", "设计"):
+                for fn_name in ("诊断", "生成", "设计"):
                     btn = intent_bar.get_by_role("button", name=fn_name, exact=True)
                     expect(btn).to_be_visible()
                     expect(btn).to_be_enabled()
+                assert intent_bar.get_by_role("button", name="答疑", exact=True).count() == 0
+                intent_bar.get_by_role("button", name="诊断", exact=True).click()
+                expect(intent_bar.get_by_role("button", name="诊断", exact=True)).to_have_attribute("aria-pressed", "true")
                 role_strip.get_by_role("button", name="全项目答疑").click()
-                expect(intent_bar.get_by_role("button", name="答疑", exact=True)).to_have_attribute("aria-pressed", "true")
-                intent_bar.get_by_role("button", name="生成", exact=True).click()
-                expect(intent_bar.get_by_role("button", name="生成", exact=True)).to_have_attribute("aria-pressed", "true")
+                expect(page.locator(".role-card")).to_contain_text("专职功能：全项目教学答疑")
+                assert page.locator(".card-intent-bar").count() == 0
                 role_strip.get_by_role("button", name="环境助手").click()
 
                 # g) Model & Tools Settings -> loopback HTTP save without leaking secret to SQLite

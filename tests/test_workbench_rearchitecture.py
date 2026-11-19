@@ -854,12 +854,12 @@ def test_explain_diagnose_design_generate_have_real_differences_and_no_mode_ui(d
         "constraints": ["仅使用第1章白名单基础标签"],
     }
     patch_payload = {
-        "summary": "从全项目答疑卡片视角生成第1章最小网页骨架",
+        "summary": "从独立审查卡片视角生成第2章语义骨架",
         "changes": [
             {
                 "path": "index.html",
-                "content": "<!doctype html>\n<html lang=\"zh-CN\">\n<head><meta charset=\"utf-8\"><title>李白简介</title></head>\n<body><h1>李白简介</h1><p>唐代浪漫主义诗人。</p></body>\n</html>\n",
-                "rationale": "结合答疑讲解生成合规第1章最小骨架",
+                "content": "<!doctype html>\n<html lang=\"zh-CN\">\n<head><meta charset=\"utf-8\"><title>李白代表作品</title></head>\n<body><main><h1>李白代表作品</h1><p>静夜思。</p></main></body>\n</html>\n",
+                "rationale": "结合独立审查视角补充语义地标",
             }
         ],
         "handoff": None,
@@ -892,7 +892,7 @@ def test_explain_diagnose_design_generate_have_real_differences_and_no_mode_ui(d
     assert "学生本次请求/提问" in model.calls[0]["messages"][1]["content"]
     assert "explanation" in (model.calls[0]["schema"].get("properties") or {})
 
-    # 2. 诊断（diagnose）：注入真实文件摘录 file_excerpts 并要求路径行号 schema
+    # 2. 业务卡片诊断（environment + diagnose）：注入真实文件摘录 file_excerpts 并要求路径行号 schema
     r_diag = service.start(
         pid,
         curr["installation_id"],
@@ -900,7 +900,7 @@ def test_explain_diagnose_design_generate_have_real_differences_and_no_mode_ui(d
         "collaborate",
         "diagnose",
         decisions={
-            "preferred_role": "tutor",
+            "preferred_role": "environment",
             "scene": "project",
             "chapter_id": "ch01",
             "student_request": "帮我检查 index.html 的问题",
@@ -912,7 +912,7 @@ def test_explain_diagnose_design_generate_have_real_differences_and_no_mode_ui(d
     assert diag_detail["state"]["output"]["output_type"] == "diagnostic_report"
     assert "findings" in (model.calls[1]["schema"].get("properties") or {})
 
-    # 3. 设计（design）：输出 DesignSpec 蓝图，不修改文件
+    # 3. 业务卡片设计（environment + design）：输出 DesignSpec 蓝图，不修改文件
     r_design = service.start(
         pid,
         curr["installation_id"],
@@ -920,7 +920,7 @@ def test_explain_diagnose_design_generate_have_real_differences_and_no_mode_ui(d
         "collaborate",
         "design",
         decisions={
-            "preferred_role": "tutor",
+            "preferred_role": "environment",
             "scene": "project",
             "chapter_id": "ch01",
             "student_request": "规划一下李白简介的网页结构",
@@ -931,31 +931,31 @@ def test_explain_diagnose_design_generate_have_real_differences_and_no_mode_ui(d
     assert design_detail["state"]["output"]["output_type"] == "design_spec"
     assert "layout_notes" in (model.calls[2]["schema"].get("properties") or {})
 
-    # 4. 在答疑卡片（tutor）上选择「生成（generate）」：自动委派给本章主责 environment 执行，保留视角并进入 waiting_apply
+    # 4. 在只读业务卡片（ch02 的 review）上选择「生成（generate）」：自动委派给本章主责 semantic 执行，保留视角并进入 waiting_apply
     r_gen = service.start(
         pid,
         curr["installation_id"],
-        "P01",
+        "P02",
         "collaborate",
         "generate",
         decisions={
-            "preferred_role": "tutor",
+            "preferred_role": "review",
             "scene": "ai_section",
-            "chapter_id": "ch01",
-            "student_request": "帮我生成李白简介最小骨架",
+            "chapter_id": "ch02",
+            "student_request": "帮我按语义规范完善作品页结构",
         },
     )
     assert r_gen["status"] == "waiting_apply"
-    assert r_gen["role_id"] == "environment"
+    assert r_gen["role_id"] == "semantic"
     assert "协作视角提示" in model.calls[3]["messages"][1]["content"]
     assert "changes" in (model.calls[3]["schema"].get("properties") or {})
 
-    # 5. 前端静态校验：已去除模式选择，且每个卡片直接展示 答疑 / 诊断 / 生成 / 设计 四个可选功能
+    # 5. 前端静态校验：已去除模式选择；答疑卡片专职答疑，业务卡片仅展示 诊断 / 生成 / 设计 三个可选功能
     agent_tsx = (ROOT / "apps/desktop/src/agent.tsx").read_text(encoding="utf-8")
     assert "MODE_LABEL" not in agent_tsx
     assert 'aria-label="学习模式"' not in agent_tsx
     assert "card-intent-bar" in agent_tsx
-    assert "'explain', 'diagnose', 'generate', 'design'" in agent_tsx
+    assert "CARD_INTENT_ORDER: AgentIntent[] = ['diagnose', 'generate', 'design']" in agent_tsx
 
 
 

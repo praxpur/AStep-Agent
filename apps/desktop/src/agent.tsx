@@ -159,7 +159,7 @@ const INTENT_META: Record<
   },
 };
 
-const INTENT_ORDER: AgentIntent[] = ['explain', 'diagnose', 'generate', 'design'];
+const CARD_INTENT_ORDER: AgentIntent[] = ['diagnose', 'generate', 'design'];
 
 const NODE_LABEL: Record<string, string> = {
   load_context: '上下文',
@@ -187,7 +187,6 @@ function defaultIntentForRole(role: RoleInfo | null): AgentIntent {
   if (!role) return 'generate';
   if (role.id === 'tutor') return 'explain';
   const first = role.outputs[0];
-  if (first === 'explain_answer') return 'explain';
   if (first === 'diagnostic_report') return 'diagnose';
   if (first === 'design_spec') return 'design';
   if (first === 'patch_proposal') return 'generate';
@@ -536,13 +535,21 @@ export default function AgentPanel({
     fromFollowUp?: boolean;
   }) {
     if (!project || !curriculum || !activeAssignment) return;
-    const chosenRoleId = override?.roleId || activeRole?.id || chapter?.lead_role || 'visual';
+    let chosenRoleId = override?.roleId || activeRole?.id || chapter?.lead_role || 'visual';
     const rawText = override?.promptText ?? (override?.fromFollowUp ? followUpNote : note);
     const promptBody = rawText.trim();
     let chosenIntent = override?.intent || intent;
-    if (!manualIntent && !override?.intent && promptBody.length > 0 && chosenRoleId !== 'tutor') {
+    if (chosenRoleId === 'tutor' && !override?.intent) {
+      chosenIntent = 'explain';
+      if (intent !== 'explain') setIntent('explain');
+    } else if (!manualIntent && !override?.intent && promptBody.length > 0 && chosenRoleId !== 'tutor') {
       const inferred = inferIntentFromPrompt(promptBody, chosenIntent);
-      if (inferred !== chosenIntent) {
+      if (inferred === 'explain') {
+        chosenRoleId = 'tutor';
+        chosenIntent = 'explain';
+        onSelectRole('tutor');
+        setIntent('explain');
+      } else if (inferred !== chosenIntent) {
         chosenIntent = inferred;
         setIntent(inferred);
       }
@@ -867,30 +874,38 @@ export default function AgentPanel({
                 </div>
                 <p className="role-desc">{activeRole.description}</p>
                 <div className="card-intent-section">
-                  <div className="card-intent-bar" role="group" aria-label="选择卡片功能">
-                    {INTENT_ORDER.map((itemIntent) => {
-                      const active = intent === itemIntent;
-                      return (
-                        <button
-                          key={itemIntent}
-                          type="button"
-                          disabled={disabled}
-                          aria-pressed={active}
-                          className={`intent-pill${active ? ' active' : ''}`}
-                          onClick={() => handleSelectIntent(itemIntent)}
-                          title={INTENT_META[itemIntent].desc}
-                        >
-                          {INTENT_META[itemIntent].label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="intent-desc-line">
-                    {activeIntentMeta.desc}
-                    {intent === 'generate' && !activeRole.outputs.includes('patch_proposal')
-                      ? '（将保留本卡片视角，由当前章节主责权限出 Diff）'
-                      : ''}
-                  </p>
+                  {activeRole.id === 'tutor' ? (
+                    <p className="intent-desc-line">
+                      专职功能：全项目教学答疑 — {INTENT_META.explain.desc}
+                    </p>
+                  ) : (
+                    <>
+                      <div className="card-intent-bar" role="group" aria-label="选择卡片功能">
+                        {CARD_INTENT_ORDER.map((itemIntent) => {
+                          const active = intent === itemIntent;
+                          return (
+                            <button
+                              key={itemIntent}
+                              type="button"
+                              disabled={disabled}
+                              aria-pressed={active}
+                              className={`intent-pill${active ? ' active' : ''}`}
+                              onClick={() => handleSelectIntent(itemIntent)}
+                              title={INTENT_META[itemIntent].desc}
+                            >
+                              {INTENT_META[itemIntent].label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="intent-desc-line">
+                        {activeIntentMeta.desc}
+                        {intent === 'generate' && !activeRole.outputs.includes('patch_proposal')
+                          ? '（将保留本卡片视角，由当前章节主责权限出 Diff）'
+                          : ''}
+                      </p>
+                    </>
+                  )}
                 </div>
                 {activeRole.id === 'environment' && (
                   <div className="env-git-panel">
@@ -998,12 +1013,12 @@ export default function AgentPanel({
                         className="role-cap-pill"
                         disabled={disabled}
                         onClick={() => {
-                          setIntent('explain');
+                          setIntent('diagnose');
                           setManualIntent(true);
-                          setNote('帮我查询并解释第1章必学 Git 操作命令（init/status/add/diff/commit/log/restore/revert/switch/push/tag）的作用、使用顺序与安全回退方法。');
+                          setNote('帮我查询并检查当前项目第1章必学 Git 操作命令（init/status/add/diff/commit/log/restore/revert/switch/push/tag）的状态与安全回退方法。');
                         }}
                       >
-                        Git命令答疑
+                        Git命令查询
                       </button>
                     </div>
                   </div>
@@ -1067,7 +1082,11 @@ export default function AgentPanel({
                 aria-label="向当前智能体角色提问或下达任务"
                 rows={5}
                 disabled={disabled}
-                placeholder={`以「背景 / 任务 / 约束」向 ${activeRole?.title || '智能体'} 下达请求…`}
+                placeholder={
+                  activeRole?.id === 'tutor'
+                    ? '直接输入你的前端概念、Git 命令、语法或报错疑问…'
+                    : `以「背景 / 任务 / 约束」向 ${activeRole?.title || '智能体'} 下达请求…`
+                }
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 onKeyDown={(e) => {
@@ -1092,6 +1111,8 @@ export default function AgentPanel({
                       ? '角色协作执行中…'
                       : !project
                       ? '请先载入项目沙盒或打开本地项目'
+                      : activeRole?.id === 'tutor'
+                      ? '发起全项目答疑'
                       : `由「${activeRole?.short_title || '智能体'}」执行${INTENT_META[intent].label}`}
                   </span>
                 </button>
@@ -1506,24 +1527,26 @@ export default function AgentPanel({
                         13角色
                       </button>
                     </div>
-                    <div className="followup-intent-bar" role="group" aria-label="切换后续功能">
-                      {INTENT_ORDER.map((itemIntent) => {
-                        const active = intent === itemIntent;
-                        return (
-                          <button
-                            key={itemIntent}
-                            type="button"
-                            disabled={disabled}
-                            aria-pressed={active}
-                            className={`intent-pill compact${active ? ' active' : ''}`}
-                            onClick={() => handleSelectIntent(itemIntent)}
-                            title={INTENT_META[itemIntent].desc}
-                          >
-                            {INTENT_META[itemIntent].label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {activeRole?.id !== 'tutor' && (
+                      <div className="followup-intent-bar" role="group" aria-label="切换后续功能">
+                        {CARD_INTENT_ORDER.map((itemIntent) => {
+                          const active = intent === itemIntent;
+                          return (
+                            <button
+                              key={itemIntent}
+                              type="button"
+                              disabled={disabled}
+                              aria-pressed={active}
+                              className={`intent-pill compact${active ? ' active' : ''}`}
+                              onClick={() => handleSelectIntent(itemIntent)}
+                              title={INTENT_META[itemIntent].desc}
+                            >
+                              {INTENT_META[itemIntent].label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                   <div className="followup-input-row">
                     <textarea

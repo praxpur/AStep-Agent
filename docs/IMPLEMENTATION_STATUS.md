@@ -201,19 +201,19 @@ Rust `agent_request`白名单与`packages/contracts/request.schema.json`已补�
    - 12 份 P0–P7 历史阶段文档归档至 `docs/archive/`（含 `docs/archive/README.md`），8 份旧 UI/证据脚本归档至 `scripts/archive/`，并由统一无窗口三栏工作台 E2E 脚本 `scripts/verify-workbench-ui.py` 取代旧阶段 UI 脚本；`artifacts/` 整理为根目录最新安装工件 + `releases/archive/`、`reports/`、`screenshots/` 三类子目录，清理根目录下遗留 `.pytest-*` 临时目录与构建日志。
 
 
-6. **去除模式选择、全项目答疑卡片与四项功能真实差异（最新提交）**：
+6. **去除模式选择、全项目答疑卡片与四项功能真实差异（`5c5f9c8`）及方案 A 正交收口（最新提交）**：
    - 前端（`apps/desktop/src/agent.tsx`、`main.tsx`、`style.css`、`types.ts`）移除无实际差异的「模式（协作/演示/审阅）」选择器与策略微调面板；
-   - 将 `tutor`（`全项目答疑`）开放至第 1–10 章全部项目（`P01–P13`），并在每张协同卡片上直接提供 **「答疑 / 诊断 / 生成 / 设计」** 四个可选功能，且在 `当前响应` 面板区分渲染「全项目教学答疑」（含原理讲解、核心要点、可复制/实操示例与下一步建议）、「代码与环境诊断报告」与「架构与设计方案」；
-   - 后端（`services/agent/app/roles/schemas.py`、`__init__.py`、`prompts.py`、`runtime/graph.py`、`runtime/service.py`、`curriculum.py`）新增 `explain` 意图与 `ExplainAnswer` 严格契约，`retrieve` 优先结合 `student_request` 检索全教材，`load_context` 对纯概念答疑不强行注入空白模板摘录，`build_messages` 将学生提问置顶，且从只读/答疑卡片触发「生成」时保留原卡片视角并委派章节授权写角色经 AST 裁决执行。
-   - **本轮全量验证与最新安装包重打结果（2026-11-18）**：
+   - 按方案 A 彻底正交拆分卡片职责：`tutor`（`全项目答疑`）开放至第 1–10 章全部项目（`P01–P13`）并专职负责教学答疑（`explain`，不再重复挂 `诊断 / 生成 / 设计` 按钮）；其余 12 张业务卡片各自提供 **「诊断 / 生成 / 设计」** 三个可选功能（在业务卡片未手动选功能而直接提问概念时自动转入 `tutor + explain`），且在 `当前响应` 面板区分渲染「全项目教学答疑」（含原理讲解、核心要点、可复制/实操示例与下一步建议）、「代码与环境诊断报告」与「架构与设计方案」；
+   - 后端（`services/agent/app/roles/schemas.py`、`__init__.py`、`p4_roles.py`、`p5_roles.py`、`p6_roles.py`、`prompts.py`、`runtime/graph.py`、`runtime/service.py`、`curriculum.py`）新增 `explain` 意图与 `ExplainAnswer` 严格契约并将 `"explain_answer"` 唯一收敛归属 `tutor`；`retrieve` 优先结合 `student_request` 检索全教材，`load_context` 对纯概念答疑不强行注入空白模板摘录，`build_messages` 将学生提问置顶，且从只读业务卡片触发「生成」时保留原卡片视角并委派章节授权写角色经 AST 裁决执行。
+   - **本轮全量验证与最新安装包重打结果（2026-11-19）**：
 
 | 验证层级 | 命令 / 工具链 | 实测结果 | 产物证据 |
 |---|---|---|---|
-| 前端构建与类型检查 | `npm.cmd run build`（`tsc --noEmit && vite build`） | **通过**（`2.49s`） | `apps/desktop/dist/` |
+| 前端构建与类型检查 | `npm.cmd run build`（`tsc --noEmit && vite build`） | **通过**（`2.36s`） | `apps/desktop/dist/` |
 | Rust 离线单测 | `cargo.exe test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline` | **3 passed, 0 failed**（`0.02s`） | — |
-| Python 源码全量回归 | `pytest -q`（含 `tests/test_workbench_rearchitecture.py` 新增四意图差异与去模式校验） | **486 passed, 1 skipped**（`198.10s`；skipped 为仅随包 exe 用例） | — |
-| 三栏工作台无窗口 UI E2E | `scripts/verify-workbench-ui.py` | **通过**（`status: "pass"`，含无模式选择、全项目答疑卡片及四功能切换，`1200×700`/`900×600` 零溢出零裁剪，`page_errors: []`） | `artifacts/reports/workbench-ui-report.json`、`artifacts/screenshots/workbench-ui-view.png` |
-| Windows 完整重打包 | `scripts/build-windows.ps1` | **通过**（`279.36 MiB`，SHA-256 `06fc9777581239d7fdf6ef62cfbbf9ec0dd5840e71b6c51f30681786991ebc2b`） | `artifacts/FrontendLearningAgent-0.3.0-x64-setup.exe`、`artifacts/SHA256SUMS.txt` |
-| 随包 `fla-agent.exe` 分层与冒烟 | `FLA_TEST_SIDECAR=...fla-agent.exe` 运行 `pytest -q tests/test_stdio.py tests/test_p1_stdio.py` 与 `scripts/verify-packaged-sidecar.py` | **3 passed**（`20.32s`）+ 正常（Chromium `159.0.8154.6`）/ 降级（`BROWSER_UNAVAILABLE`）冒烟通过 | `artifacts/reports/p7-packaged-smoke.json`、`artifacts/screenshots/p1-packaged-project-preview.png` |
+| Python 源码全量回归 | `pytest -q`（含 `tests/test_workbench_rearchitecture.py` 方案 A 角色正交与四意图差异校验） | **486 passed, 1 skipped**（`264.67s`；skipped 为仅随包 exe 用例） | — |
+| 三栏工作台无窗口 UI E2E | `scripts/verify-workbench-ui.py` | **通过**（`status: "pass"`，含无模式选择、全项目答疑专职卡片及业务卡片三功能切换，`1200×700`/`900×600` 零溢出零裁剪，`page_errors: []`） | `artifacts/reports/workbench-ui-report.json`、`artifacts/screenshots/workbench-ui-view.png` |
+| Windows 完整重打包 | `scripts/build-windows.ps1` | **通过**（`279.36 MiB`，SHA-256 `56410cf2940697bef0a9b27d2e5d63ccd99c6d229dfb1010106b69d919c02fc0`） | `artifacts/FrontendLearningAgent-0.3.0-x64-setup.exe`、`artifacts/SHA256SUMS.txt` |
+| 随包 `fla-agent.exe` 分层与冒烟 | `FLA_TEST_SIDECAR=...fla-agent.exe` 运行 `pytest -q tests/test_stdio.py tests/test_p1_stdio.py` 与 `scripts/verify-packaged-sidecar.py` | **3 passed**（`24.00s`）+ 正常（Chromium `159.0.8154.6`）/ 降级（`BROWSER_UNAVAILABLE`）冒烟通过 | `artifacts/reports/p7-packaged-smoke.json`、`artifacts/screenshots/p1-packaged-project-preview.png` |
 
    > 外部环境人工验收项（独立干净 Windows 虚拟机/缺失 WebView2 实测、真实云端大模型 API 全 10 章联调、原生窗口与物理中文 IME 操作、安装包代码签名）仍待后续实机验证。
