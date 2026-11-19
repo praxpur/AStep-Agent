@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions),windows_subsystem="windows")]
 mod credentials;
+mod terminal;
 use serde::Deserialize;
 use serde_json::{json,Value};
 use std::{collections::HashMap,io::{BufRead,BufReader,Read,Write},path::PathBuf,process::{Child,ChildStdin,Command,Stdio},sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}},time::{Duration,Instant}};
@@ -181,7 +182,7 @@ fn fit_main_window(app:&tauri::App){
  let y=work.position.y+((work.size.height as i32-actual.height as i32)/2).max(0);
  let _=window.set_position(tauri::PhysicalPosition::new(x,y));
 }
-fn main(){tauri::Builder::default().setup(|app|{let executable=app.path().resource_dir()?.join("agent/fla-agent.exe");let data_dir=app.path().app_data_dir()?.join("agent");let (agent,startup_error)=match Agent::start(&executable,&data_dir,app.handle().clone()){Ok(a)=>(Some(Arc::new(a)),None),Err(e)=>(None,Some(e))};app.manage(Host{agent:Mutex::new(agent),startup_error:Mutex::new(startup_error),grants:Mutex::new(HashMap::new()),executable,data_dir});fit_main_window(app);Ok(())}).invoke_handler(tauri::generate_handler![agent_request,select_path,provider_save_config,agent_restart,task_start,window_control]).build(tauri::generate_context!()).expect("Desktop startup failed").run(|app,event|{if matches!(event,tauri::RunEvent::Exit){if let Some(host)=app.try_state::<Host>(){host.stop();}}});}
+fn main(){tauri::Builder::default().setup(|app|{let executable=app.path().resource_dir()?.join("agent/fla-agent.exe");let data_dir=app.path().app_data_dir()?.join("agent");let (agent,startup_error)=match Agent::start(&executable,&data_dir,app.handle().clone()){Ok(a)=>(Some(Arc::new(a)),None),Err(e)=>(None,Some(e))};app.manage(Host{agent:Mutex::new(agent),startup_error:Mutex::new(startup_error),grants:Mutex::new(HashMap::new()),executable,data_dir});app.manage(terminal::TerminalManager::default());fit_main_window(app);Ok(())}).invoke_handler(tauri::generate_handler![agent_request,select_path,provider_save_config,agent_restart,task_start,window_control,terminal::terminal_create,terminal::terminal_write,terminal::terminal_resize,terminal::terminal_close]).build(tauri::generate_context!()).expect("Desktop startup failed").run(|app,event|{if matches!(event,tauri::RunEvent::Exit){if let Some(host)=app.try_state::<Host>(){host.stop();}}});}
 #[cfg(test)]
 mod tests{
  use super::compute_work_area_bounds;

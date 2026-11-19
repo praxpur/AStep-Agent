@@ -291,13 +291,17 @@ def main() -> None:
                 assert bootstrap == {"chapters": 10, "assignments": 13, "roles": 13}, bootstrap
                 assert page.locator('select[aria-label="切换项目"] option').count() == 13
 
-                theme_group = page.get_by_role("group", name="界面主题模式")
+                page.get_by_role("button", name="模型与系统设置", exact=True).click()
+                set_theme_dlg = page.get_by_role("dialog")
+                set_theme_dlg.get_by_role("button", name="外观与主题", exact=True).click()
+                theme_group = set_theme_dlg.get_by_role("group", name="界面主题模式")
                 theme_group.get_by_role("button", name="暗色").click()
                 expect(page.locator("html")).to_have_attribute("data-theme", "dark")
                 theme_group.get_by_role("button", name="亮色").click()
                 expect(page.locator("html")).to_have_attribute("data-theme", "light")
                 theme_group.get_by_role("button", name="系统").click()
                 expect(theme_group.get_by_role("button", name="系统")).to_have_class("active")
+                set_theme_dlg.get_by_role("button", name="关闭", exact=True).click()
 
                 # b) Create & open project via ProjectExplorer, edit index.html in Monaco + Ctrl+S, live preview & viewports
                 explorer = page.locator("aside.explorer-pane")
@@ -311,10 +315,15 @@ def main() -> None:
 
                 # Close project then open existing local directory via ProjectExplorer
                 explorer.get_by_role("button", name="关闭").click()
-                expect(page.locator(".topbar-project-pill")).to_have_text("未打开项目")
+                expect(page.locator(".topbar-project-pill")).to_have_count(0)
                 explorer.get_by_role("button", name="打开").click()
                 expect(page.locator(".topbar-project-pill.active")).to_have_text("已存在本地项目")
                 expect(page.locator(".file-title-group strong")).to_have_text("index.html")
+                # Switch to Source Control (版本管理) view and back to Explorer (文件资源管理器)
+                explorer.get_by_role("button", name="源代码管理（版本管理）").click()
+                expect(explorer.get_by_label("源代码管理视图")).to_be_visible()
+                explorer.get_by_role("button", name="文件资源管理器").click()
+                expect(explorer.get_by_role("tree", name="项目目录树")).to_be_visible()
 
                 # Edit index.html in Monaco and save via Ctrl+S
                 page.locator(".code-column .monaco-editor .view-lines").click()
@@ -348,7 +357,7 @@ def main() -> None:
                 vp_group.get_by_role("button", name="自适应", exact=True).click()
                 assert "width: 100%" in (iframe_loc.get_attribute("style") or "")
 
-                # c) Open built-in terminal (`终端`), run `pwd`, close terminal
+                # c) Open built-in terminal (`终端`), run `pwd`, test multi-tab PowerShell + CMD, close terminal
                 page.locator(".center-actions").get_by_role("button", name="终端", exact=True).click()
                 term = page.get_by_role("region", name="项目内置终端")
                 expect(term).to_be_visible()
@@ -357,6 +366,11 @@ def main() -> None:
                 term_input.press("Enter")
                 expect(term.locator(".terminal-entry")).to_contain_text("exit 0")
                 expect(term.locator(".terminal-stdout")).to_contain_text("已存在本地项目")
+                term.get_by_label("选择终端类型").select_option("cmd")
+                term.get_by_role("button", name="＋新建终端", exact=True).click()
+                expect(term.get_by_role("tab")).to_have_count(2)
+                term.get_by_role("button", name="关闭 CMD 1", exact=True).click()
+                expect(term.get_by_role("tab")).to_have_count(1)
                 term.get_by_role("button", name="收起", exact=True).click()
                 expect(term).to_be_hidden()
 
@@ -477,7 +491,7 @@ def main() -> None:
 
                 # g) Model & Tools Settings -> loopback HTTP save without leaking secret to SQLite
                 secret_token = "sk-workbench-loopback-secret-never-leak"
-                page.locator("header.topbar nav").get_by_role("button", name="模型与工具设置", exact=True).click()
+                page.locator("header.topbar nav").get_by_role("button", name="模型与系统设置", exact=True).click()
                 set_dlg = page.get_by_role("dialog")
                 expect(set_dlg).to_be_visible()
                 set_dlg.locator('input[aria-label="API地址"]').fill("http://127.0.0.1:8045/v1")

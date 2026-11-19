@@ -14,4 +14,4 @@ rfd = "=0.18.0"
 uuid = { version = "=1.29.2", features = ["v4"] }
 url = "=2.5.8"
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security", "Win32_Security_Credentials"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security", "Win32_Security_Credentials", "Win32_System_Console", "Win32_System_Pipes", "Win32_Storage_FileSystem"] }

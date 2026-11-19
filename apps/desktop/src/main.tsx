@@ -11,6 +11,7 @@ import tsWorker from 'monaco-editor/language/typescript/ts.worker.js?worker';
 import './style.css';
 import AgentPanel, { type ProposalDiffItem } from './agent';
 import ProjectExplorer from './explorer';
+import TerminalDrawer from './terminal';
 import { formatRpcError } from './errors';
 import { RoleAvatar, getRoleTheme } from './role_icons';
 import {
@@ -28,18 +29,7 @@ import {
   type Provider,
   type RestoreDiff,
   type Snapshot,
-  type TerminalExecResult,
 } from './types';
-
-type TerminalEntry = {
-  id: string;
-  cwd: string;
-  command: string;
-  stdout: string;
-  stderr: string;
-  exitCode: number;
-  durationMs?: number;
-};
 
 type ThemeMode = 'system' | 'light' | 'dark';
 const THEME_KEY = 'fla.theme';
@@ -601,14 +591,7 @@ function Workbench() {
   const [deriveName, setDeriveName] = useState('');
 
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const [terminalBusy, setTerminalBusy] = useState(false);
-  const [terminalCwdRel, setTerminalCwdRel] = useState('');
-  const [terminalInput, setTerminalInput] = useState('');
-  const [terminalEntries, setTerminalEntries] = useState<TerminalEntry[]>([]);
-  const [terminalHistory, setTerminalHistory] = useState<string[]>([]);
-  const [historyIdx, setHistoryIdx] = useState(-1);
-  const terminalScrollRef = useRef<HTMLDivElement>(null);
-  const terminalInputRef = useRef<HTMLInputElement>(null);
+  const [terminalPendingCmd, setTerminalPendingCmd] = useState<string | undefined>(undefined);
 
   const activeAssignmentMeta = useMemo(
     () => curriculum?.assignments.find((a) => a.id === selectedAssignmentId) || null,
@@ -804,7 +787,6 @@ function Workbench() {
 
   async function openRecent(id: string, path?: string, checkLeave = true, currOverride?: CurriculumInfo) {
     if (checkLeave && !canLeave()) return;
-    setTerminalCwdRel('');
     const current = await refreshProject(id);
     const sbMatch = /[\\/]sandboxes[\\/](P(?:0[1-9]|1[0-3]))$/i.exec(current.root || '');
     if (sbMatch) {
@@ -968,7 +950,6 @@ function Workbench() {
       setPreviewEntry('index.html');
       setExternalDiff(null);
       setProposalDiff(null);
-      setTerminalCwdRel('');
       try {
         setGitInfo(await rpc('git.detect', {}));
       } catch {
@@ -1035,8 +1016,46 @@ function Workbench() {
 
   function openTerminalPanel(initialCmd?: string) {
     setTerminalOpen(true);
-    if (initialCmd !== undefined) setTerminalInput(initialCmd);
-    setTimeout(() => terminalInputRef.current?.focus(), 0);
+    if (initialCmd !== undefined) setTerminalPendingCmd(initialCmd);
+  }
+
+  async function handleRefreshGit() {
+    const p = projectRef.current;
+    if (!p) return;
+    try {
+      const gi = await rpc<GitInfo>('git.status', { project_id: p.project_id });
+      setGitInfo(gi);
+    } catch {
+      const gi = await rpc<GitInfo>('git.detect', { project_id: p.project_id }).catch(() => null);
+      setGitInfo(gi);
+    }
+  }
+
+  async function handleStageAllGit() {
+    const p = projectRef.current;
+    if (!p) return;
+    await operation(async () => {
+      await rpc('terminal.exec', { project_id: p.project_id, command: 'git add .', cwd_rel: '' });
+      await handleRefreshGit();
+      report('已暂存全部更改 (git add .)。');
+    });
+  }
+
+  async function handleCommitGit(message: string) {
+    const p = projectRef.current;
+    if (!p) return;
+    const safeMsg = message.replace(/"/g, '\\"');
+    await operation(async () => {
+      await rpc('terminal.exec', { project_id: p.project_id, command: 'git add .', cwd_rel: '' });
+      await rpc('terminal.exec', {
+        project_id: p.project_id,
+        command: `git commit -m "${safeMsg}"`,
+        cwd_rel: '',
+      });
+      await handleRefreshGit();
+      await syncEvents();
+      report(`已提交：${message}`);
+    });
   }
 
   async function handleDeployGit(opts?: { userName?: string; userEmail?: string; initialCommit?: boolean }) {
@@ -1045,9 +1064,7 @@ function Workbench() {
       report('请先打开或载入一个本地项目，再部署 Git 环境。', true);
       return;
     }
-    setTerminalOpen(true);
-    setTerminalBusy(true);
-    try {
+    await operation(async () => {
       const res = await rpc<GitSetupResult>('git.setup', {
         project_id: p.project_id,
         user_name: opts?.userName || '',
@@ -1056,106 +1073,12 @@ function Workbench() {
         initial_commit: opts?.initialCommit ?? true,
       });
       setGitInfo(res.git_info);
-      const stepLines = res.steps
-        .map((s) => `${s.ok ? '✓' : '✗'} ${s.step} — ${s.output}`)
-        .join('\n');
-      setTerminalEntries((prev) => [
-        ...prev.slice(-79),
-        {
-          id: crypto.randomUUID(),
-          cwd: p.root,
-          command: 'git.setup (一键部署 Git 环境)',
-          stdout: `${stepLines}\n${res.message}`,
-          stderr: '',
-          exitCode: res.status === 'ok' ? 0 : 0,
-        },
-      ]);
       await refreshProject(p.project_id);
       await refreshLivePreview(p.project_id);
       await syncEvents();
       report(res.message);
-    } catch (error) {
-      const msg = formatRpcError(error);
-      setTerminalEntries((prev) => [
-        ...prev.slice(-79),
-        {
-          id: crypto.randomUUID(),
-          cwd: p.root,
-          command: 'git.setup (一键部署 Git 环境)',
-          stdout: '',
-          stderr: msg,
-          exitCode: 1,
-        },
-      ]);
-      report(msg, true);
-    } finally {
-      setTerminalBusy(false);
-    }
+    });
   }
-
-  async function handleExecTerminal(cmdOverride?: string) {
-    const raw = (cmdOverride ?? terminalInput).trim();
-    if (!raw || terminalBusy || !ready) return;
-    setTerminalOpen(true);
-    setTerminalBusy(true);
-    if (cmdOverride === undefined) setTerminalInput('');
-    setHistoryIdx(-1);
-    setTerminalHistory((prev) => (prev[prev.length - 1] === raw ? prev : [...prev.slice(-49), raw]));
-    try {
-      const p = projectRef.current;
-      const res = await rpc<TerminalExecResult>('terminal.exec', {
-        project_id: p?.project_id || '',
-        command: raw,
-        cwd_rel: terminalCwdRel,
-      });
-      if (res.cleared) {
-        setTerminalEntries([]);
-        return;
-      }
-      setTerminalCwdRel(res.cwd_rel || '');
-      if (res.git_info) setGitInfo(res.git_info);
-      setTerminalEntries((prev) => [
-        ...prev.slice(-79),
-        {
-          id: crypto.randomUUID(),
-          cwd: res.cwd,
-          command: raw,
-          stdout: res.stdout,
-          stderr: res.stderr,
-          exitCode: res.exit_code,
-          durationMs: res.duration_ms,
-        },
-      ]);
-      if (p && res.revision && res.revision !== p.revision) {
-        await refreshProject(p.project_id);
-        await refreshLivePreview(p.project_id);
-      }
-      await syncEvents();
-    } catch (error) {
-      const msg = formatRpcError(error);
-      setTerminalEntries((prev) => [
-        ...prev.slice(-79),
-        {
-          id: crypto.randomUUID(),
-          cwd: projectRef.current?.root || '',
-          command: raw,
-          stdout: '',
-          stderr: msg,
-          exitCode: 1,
-        },
-      ]);
-      report(msg, true);
-    } finally {
-      setTerminalBusy(false);
-      setTimeout(() => terminalInputRef.current?.focus(), 0);
-    }
-  }
-
-  useEffect(() => {
-    if (!terminalOpen) return;
-    const el = terminalScrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [terminalOpen, terminalEntries.length]);
 
   async function checkExternal() {
     if (busyRef.current || !fileRef.current || !projectRef.current) return;
@@ -1533,9 +1456,11 @@ function Workbench() {
             <AppLogo dark={effectiveTheme === 'dark'} />
           </span>
           <h1>前端学习智能体</h1>
-          <span className={`topbar-project-pill${project ? ' active' : ''}`} title={project?.root || '未打开项目'}>
-            {project ? project.name : '未打开项目'}
-          </span>
+          {project && (
+            <span className="topbar-project-pill active" title={project.root}>
+              {project.name}
+            </span>
+          )}
         </div>
 
         <div
@@ -1603,13 +1528,7 @@ function Workbench() {
               aria-label={terminalOpen ? '隐藏下终端栏' : '显示下终端栏'}
               aria-pressed={terminalOpen}
               title={terminalOpen ? '隐藏下终端栏' : '显示下终端栏'}
-              onClick={() => {
-                setTerminalOpen((open) => {
-                  const next = !open;
-                  if (next) setTimeout(() => terminalInputRef.current?.focus(), 0);
-                  return next;
-                });
-              }}
+              onClick={() => setTerminalOpen((open) => !open)}
             >
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
@@ -1730,6 +1649,7 @@ function Workbench() {
           busy={busy}
           ready={ready}
           gitInfo={gitInfo}
+          snapshots={snapshots}
           protectedFiles={activeAssignmentMeta?.protected_files || []}
           activeAssignmentId={selectedAssignmentId}
           currentSandboxId={currentSandboxId}
@@ -1774,6 +1694,36 @@ function Workbench() {
           }
           onInitStarter={() => void handleOpenSandbox(selectedAssignmentId)}
           onOpenExternal={(t, rel) => void handleOpenExternal(t, rel)}
+          onRefreshGit={handleRefreshGit}
+          onStageAllGit={handleStageAllGit}
+          onCommitGit={handleCommitGit}
+          onInitGit={() => handleDeployGit()}
+          onCreateSnapshot={() => {
+            if (!project) return;
+            setSnapshotTab('snaps');
+            setDialog('snapshots');
+          }}
+          onRestoreSnapshot={(sid) => {
+            const p = projectRef.current;
+            if (!p || !canLeave()) return;
+            void operation(async () => {
+              await rpc('snapshot.restore', {
+                project_id: p.project_id,
+                snapshot_id: sid,
+                expected_revision: p.revision,
+                operation_id: crypto.randomUUID(),
+              });
+              await refreshProject(p.project_id);
+              if (fileRef.current) await loadFile(p.project_id, fileRef.current.path, false);
+              await refreshLivePreview(p.project_id);
+              report('已从快照恢复。');
+            });
+          }}
+          onOpenSnapshotsDialog={() => {
+            setSnapshotTab('snaps');
+            setEventPage(0);
+            setDialog('snapshots');
+          }}
         />
 
         <div
@@ -1847,13 +1797,7 @@ function Workbench() {
                 className={`mini-btn${terminalOpen ? ' active' : ''}`}
                 disabled={!ready}
                 title="显示或隐藏内置项目终端"
-                onClick={() => {
-                  setTerminalOpen((open) => {
-                    const next = !open;
-                    if (next) setTimeout(() => terminalInputRef.current?.focus(), 0);
-                    return next;
-                  });
-                }}
+                onClick={() => setTerminalOpen((open) => !open)}
               >
                 终端
               </button>
@@ -2027,163 +1971,32 @@ function Workbench() {
                   'terminal-resizer'
                 )}
               />
-              <section
-                className="terminal-drawer"
-                aria-label="项目内置终端"
-                style={{ height: `${terminalHeight}px`, flex: `0 0 ${terminalHeight}px` }}
-              >
-                <div className="terminal-bar">
-                <div className="terminal-bar-left">
-                  <strong>项目终端</strong>
-                  <span className="terminal-cwd" title={project?.root || '沙盒目录'}>
-                    {project
-                      ? `${project.root}${terminalCwdRel ? `/${terminalCwdRel}` : ''}`
-                      : '未打开项目（默认沙盒目录）'}
-                  </span>
-                </div>
-                <div className="terminal-quick-cmds">
-                  <button
-                    type="button"
-                    className="mini-btn primary"
-                    disabled={terminalBusy || !project || !ready}
-                    onClick={() => void handleDeployGit()}
-                  >
-                    一键部署Git
-                  </button>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    disabled={terminalBusy || !ready}
-                    onClick={() => void handleExecTerminal('git status')}
-                  >
-                    git status
-                  </button>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    disabled={terminalBusy || !ready}
-                    onClick={() => void handleExecTerminal('git add .')}
-                  >
-                    git add .
-                  </button>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    disabled={terminalBusy || !ready}
-                    onClick={() => setTerminalInput('git commit -m "chore: update"')}
-                  >
-                    git commit
-                  </button>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    disabled={terminalBusy || !ready}
-                    onClick={() => void handleExecTerminal('git log --oneline -n 5')}
-                  >
-                    git log
-                  </button>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    disabled={terminalBusy || !ready}
-                    onClick={() => void handleExecTerminal('git diff')}
-                  >
-                    git diff
-                  </button>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    title="在最大高度与默认高度之间切换"
-                    onClick={toggleTerminalExpand}
-                  >
-                    {terminalHeight >= maxTerminalHeight(centerPaneRef.current?.clientHeight || 0) - 16 ? '还原' : '展开'}
-                  </button>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    onClick={() => setTerminalEntries([])}
-                  >
-                    清空
-                  </button>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    onClick={() => setTerminalOpen(false)}
-                  >
-                    收起
-                  </button>
-                </div>
-              </div>
-              <div ref={terminalScrollRef} className="terminal-output">
-                {terminalEntries.length === 0 ? (
-                  <div className="terminal-welcome">
-                    已就绪：可直接运行 <code>git --version</code>、<code>git init</code>、<code>git status</code>、<code>git log</code> 等项目命令，或点击上方「一键部署Git」。
-                  </div>
-                ) : (
-                  terminalEntries.map((entry) => (
-                    <div key={entry.id} className="terminal-entry">
-                      <div className="terminal-cmd-line">
-                        <span className="terminal-prompt">PS&gt;</span>
-                        <code>{entry.command}</code>
-                        <span className={`terminal-rc ${entry.exitCode === 0 ? 'ok' : 'err'}`}>
-                          exit {entry.exitCode}
-                          {entry.durationMs !== undefined ? ` · ${entry.durationMs}ms` : ''}
-                        </span>
-                      </div>
-                      {entry.stdout && <pre className="terminal-stdout">{entry.stdout}</pre>}
-                      {entry.stderr && <pre className="terminal-stderr">{entry.stderr}</pre>}
-                    </div>
-                  ))
-                )}
-              </div>
-              <div className="terminal-input-row">
-                <span className="terminal-prompt">
-                  {terminalCwdRel ? `PS ${terminalCwdRel}>` : 'PS>'}
-                </span>
-                <input
-                  ref={terminalInputRef}
-                  aria-label="终端命令输入"
-                  disabled={terminalBusy || !ready}
-                  value={terminalInput}
-                  placeholder="输入 PowerShell / Git 命令后按 Enter 执行（支持 ↑/↓ 历史、cls 清屏）"
-                  onChange={(e) => setTerminalInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      void handleExecTerminal();
-                    } else if (e.key === 'ArrowUp' && terminalHistory.length > 0) {
-                      e.preventDefault();
-                      const nextIdx = historyIdx < 0 ? terminalHistory.length - 1 : Math.max(0, historyIdx - 1);
-                      setHistoryIdx(nextIdx);
-                      setTerminalInput(terminalHistory[nextIdx]);
-                    } else if (e.key === 'ArrowDown' && historyIdx >= 0) {
-                      e.preventDefault();
-                      const nextIdx = historyIdx + 1;
-                      if (nextIdx >= terminalHistory.length) {
-                        setHistoryIdx(-1);
-                        setTerminalInput('');
-                      } else {
-                        setHistoryIdx(nextIdx);
-                        setTerminalInput(terminalHistory[nextIdx]);
-                      }
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="mini-btn primary"
-                  disabled={terminalBusy || !ready || !terminalInput.trim()}
-                  onClick={() => void handleExecTerminal()}
-                >
-                  {terminalBusy ? '运行中…' : '运行'}
-                </button>
-              </div>
-            </section>
+              <TerminalDrawer
+                open={terminalOpen}
+                ready={ready}
+                project={project}
+                height={terminalHeight}
+                maxHeight={maxTerminalHeight(centerPaneRef.current?.clientHeight || 0)}
+                initialCommand={terminalPendingCmd}
+                onConsumeInitialCommand={() => setTerminalPendingCmd(undefined)}
+                onToggleExpand={toggleTerminalExpand}
+                onClosePanel={() => setTerminalOpen(false)}
+                onDeployGit={handleDeployGit}
+                onGitInfo={(gi) => setGitInfo(gi)}
+                onProjectMutated={async () => {
+                  const p = projectRef.current;
+                  if (!p) return;
+                  await refreshProject(p.project_id);
+                  await refreshLivePreview(p.project_id);
+                  await syncEvents();
+                }}
+                onNotice={report}
+              />
             </>
           )}
 
           <div className="center-footer">
-            <span>{dirty ? '未保存修改已暂存为本地草稿' : '代码与磁盘保持同步'}</span>
+            <span>{dirty ? '未保存修改已暂存为本地草稿' : ''}</span>
             <span>{livePreview ? `实时预览 ${livePreview.origin}` : '实时预览待机'}</span>
           </div>
         </main>

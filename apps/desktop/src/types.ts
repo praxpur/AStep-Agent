@@ -158,6 +158,7 @@ export type GitInfo = {
   branch?: string;
   dirty?: boolean;
   changed_count?: number;
+  entries?: Array<{ code: string; kind: string; path: string }>;
   recent_commit?: { short_hash: string; subject: string } | null;
   fallback?: string;
   message?: string;
