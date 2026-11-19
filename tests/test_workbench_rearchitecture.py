@@ -659,6 +659,7 @@ def test_chat_always_carries_context_automatically_and_ui_removes_optional_toggl
 def test_fallback_starters_pass_policy_and_policy_self_repair(desk, monkeypatch, tmp_path):
     work, project, _ = desk
     monkeypatch.setattr(curr_mod, "resolve_source_package", lambda: None)
+    monkeypatch.setattr(curr_mod, "resolve_starters_root", lambda: None)
 
     fb_data = tmp_path / "data-fb-check"
     work_fb = Workspace(fb_data, "host-fb-check")
@@ -956,6 +957,60 @@ def test_explain_diagnose_design_generate_have_real_differences_and_no_mode_ui(d
     assert 'aria-label="学习模式"' not in agent_tsx
     assert "card-intent-bar" in agent_tsx
     assert "CARD_INTENT_ORDER: AgentIntent[] = ['diagnose', 'generate', 'design']" in agent_tsx
+
+
+def test_live_starters_directory_auto_discovery_and_hot_reload(desk, monkeypatch, tmp_path):
+    work, project, _ = desk
+
+    # 1. 验证仓库根目录 courses/starters/P01..P13 全部存在，且各项目非受保护初始文件均符合章节策略
+    starters_dir = curr_mod.resolve_starters_root()
+    assert starters_dir is not None and starters_dir == ROOT / "courses" / "starters"
+    curr = _call(work, "curriculum.bootstrap")
+    inst_id = curr["installation_id"]
+    service = TaskService(work)
+    work.task_service = service
+
+    for idx in range(1, 14):
+        aid = f"P{idx:02d}"
+        assert (starters_dir / aid).is_dir(), aid
+        assignment, starter_bytes = curr_mod._load_assignment_starter(work, aid)
+        assert starter_bytes, aid
+        pol = service._resolve_policy(inst_id, aid)
+        unprotected = {
+            rel: data
+            for rel, data in starter_bytes.items()
+            if rel not in (assignment.get("protected_files") or [])
+        }
+        if aid == "P09":
+            unprotected = {rel: data for rel, data in unprotected.items() if rel.endswith(".js")}
+        verdict = pol.judge_change_set(unprotected)
+        assert verdict.status == "pass", (aid, verdict.as_dict())
+
+    # 2. 模拟后期直接向 courses/starters/P01/ 放入新文件并修改页面，无需修改 JSON 或重装课程包即可热生效
+    custom_starters = tmp_path / "custom-starters"
+    p01_dir = custom_starters / "P01"
+    (p01_dir / "docs").mkdir(parents=True)
+    (p01_dir / "index.html").write_text(
+        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>热更新李白简介</title></head>"
+        "<body><h1>李白简介（新版初始模板）</h1><p>已更新。</p></body></html>\n",
+        encoding="utf-8",
+    )
+    (p01_dir / "docs" / "notes.md").write_text("# 项目一说明\n请按第 1 章规范编写页面。\n", encoding="utf-8")
+    (p01_dir / ".hidden.txt").write_text("should be ignored", encoding="utf-8")
+    (p01_dir / "ignore.exe").write_bytes(b"MZ")
+
+    monkeypatch.setattr(curr_mod, "resolve_starters_root", lambda: custom_starters)
+    refreshed = _call(work, "curriculum.bootstrap")
+    p01_meta = next(a for a in refreshed["assignments"] if a["id"] == "P01")
+    assert p01_meta["starter_files"] == ["docs/notes.md", "index.html"]
+
+    opened = _call(work, "curriculum.open_sandbox", {"assignment_id": "P01"})
+    sb_pid = opened["project"]["project_id"]
+    paths = {f["path"] for f in opened["project"]["files"]}
+    assert paths == {"docs/notes.md", "index.html"}
+    assert "新版初始模板" in work.read({"project_id": sb_pid, "path": "index.html"})["text"]
+    assert "项目一说明" in work.read({"project_id": sb_pid, "path": "docs/notes.md"})["text"]
+
 
 
 

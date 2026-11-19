@@ -216,4 +216,19 @@ Rust `agent_request`白名单与`packages/contracts/request.schema.json`已补�
 | Windows 完整重打包 | `scripts/build-windows.ps1` | **通过**（`279.36 MiB`，SHA-256 `56410cf2940697bef0a9b27d2e5d63ccd99c6d229dfb1010106b69d919c02fc0`） | `artifacts/FrontendLearningAgent-0.3.0-x64-setup.exe`、`artifacts/SHA256SUMS.txt` |
 | 随包 `fla-agent.exe` 分层与冒烟 | `FLA_TEST_SIDECAR=...fla-agent.exe` 运行 `pytest -q tests/test_stdio.py tests/test_p1_stdio.py` 与 `scripts/verify-packaged-sidecar.py` | **3 passed**（`24.00s`）+ 正常（Chromium `159.0.8154.6`）/ 降级（`BROWSER_UNAVAILABLE`）冒烟通过 | `artifacts/reports/p7-packaged-smoke.json`、`artifacts/screenshots/p1-packaged-project-preview.png` |
 
+7. **即插即用项目初始文件夹 `courses/starters/P01..P13` 与随包分发（最新提交）**：
+   - 新增统一项目初始文件夹 `courses/starters/P01/`–`P13/` 及 [courses/starters/README.md](../courses/starters/README.md)，集中存放全部 13 个章末项目的初始文件（保留 `courses/frontend/package/` 原稿目录不变）；
+   - `services/agent/app/curriculum.py` 新增 `resolve_starters_root()` 与 `_scan_starter_dir()`，在内置课程装配及每次 `curriculum.open_sandbox` / `curriculum.init_starter` 载入/重置沙盒时**实时递归扫描**对应项目目录内的所有合法扩展名文件热生效（自动过滤隐藏文件与非法扩展名，并自动补齐 `P08 reduced-motion.css`、`P10 bridge.js`、`P12 vendor/bootstrap/bootstrap.min.css` 只读受保护模板），无需手工修改 `assignment.json` 或重算 `manifest.json` 哈希；
+   - `scripts/package-sidecar.ps1` 同步将 `courses/starters/` 与 `courses/frontend/package/` 打入安装包 `resources/agent/`，保证安装版同样内置完整 13 个项目初始目录；
+   - **本轮全量验证与最新安装包重打结果（2026-11-19）**：
+
+| 验证层级 | 命令 / 工具链 | 实测结果 | 产物证据 |
+|---|---|---|---|
+| 前端构建与类型检查 | `npm.cmd run build`（`tsc --noEmit && vite build`） | **通过**（`2.09s`） | `apps/desktop/dist/` |
+| Rust 离线单测 | `cargo.exe test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline` | **3 passed, 0 failed**（`0.02s`） | — |
+| Python 源码全量回归 | `pytest -q`（含 `test_live_starters_directory_auto_discovery_and_hot_reload`） | **487 passed, 1 skipped**（`250.79s`；skipped 为仅随包 exe 用例） | — |
+| 三栏工作台无窗口 UI E2E | `scripts/verify-workbench-ui.py` | **通过**（`status: "pass"`，`1200×700`/`900×600` 零溢出零裁剪，`page_errors: []`） | `artifacts/reports/workbench-ui-report.json`、`artifacts/screenshots/workbench-ui-view.png` |
+| Windows 完整重打包 | `scripts/build-windows.ps1` | **通过**（`301.85 MiB`，SHA-256 `c736bd8382232b4053036eedef688e800b73fb60879036e85cce2a33a38e1fda`） | `artifacts/FrontendLearningAgent-0.3.0-x64-setup.exe`、`artifacts/SHA256SUMS.txt` |
+| 随包 `fla-agent.exe` 分层与冒烟 | `FLA_TEST_SIDECAR=...fla-agent.exe` 运行 `pytest -q tests/test_stdio.py tests/test_p1_stdio.py` 与 `scripts/verify-packaged-sidecar.py` | **3 passed**（`36.18s`）+ 正常（Chromium `159.0.8154.6`）/ 降级（`BROWSER_UNAVAILABLE`）冒烟通过 | `artifacts/reports/p7-packaged-smoke.json`、`artifacts/screenshots/p1-packaged-project-preview.png` |
+
    > 外部环境人工验收项（独立干净 Windows 虚拟机/缺失 WebView2 实测、真实云端大模型 API 全 10 章联调、原生窗口与物理中文 IME 操作、安装包代码签名）仍待后续实机验证。

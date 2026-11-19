@@ -3,7 +3,11 @@
 ## [0.3.0] — 2026-11-17 / 2026-11-18（P2–P7+ 完整三栏 IDE 教学工作台与交付候选版）
 
 ### P7+ 三栏 IDE 工作台重构、协同体验升级与全仓治理（2026-11-17 ~ 2026-11-19）
-- **方案 A 卡片与功能正交收口（2026-11-19）**：
+- **即插即用项目初始文件夹 `courses/starters/P01..P13` 与随包分发（2026-11-19）**：
+  - 新增统一项目初始文件夹目录 `courses/starters/P01/`–`P13/`（及说明文档 [courses/starters/README.md](../courses/starters/README.md)），不改写只读原稿 `courses/frontend/package/`；
+  - `curriculum.py` 新增 `resolve_starters_root` 与 `_scan_starter_dir`，载入/重置 `P01–P13` 沙盒或初始模板时实时递归扫描对应文件夹内的全部合法文件热生效（自动忽略隐藏文件与非法扩展名，并自动补齐 `P08 reduced-motion.css`、`P10 bridge.js`、`P12 vendor/bootstrap/bootstrap.min.css` 只读模板），无需手工编辑 `assignment.json` 或重算 `manifest.json` 哈希；
+  - `scripts/package-sidecar.ps1` 同步将 `courses/starters/` 与 `courses/frontend/package/` 随 `fla-agent.exe` 打入安装包 `resources/agent/`。
+- **方案 A 卡片与功能正交收口（2026-11-19，`dc9cb22`）**：
   - 将「全项目答疑（`tutor`）」收敛为专职全项目教学答疑卡片（仅执行 `explain`，不再重复挂载 `诊断 / 生成 / 设计` 按钮）；
   - 其余业务卡片（各章主责、`review`、`asset`）收敛为专职提供 **「诊断 / 生成 / 设计」** 三项可选功能，从角色注册表（`roles/__init__.py`、`p4_roles.py`、`p5_roles.py`、`p6_roles.py`、`curriculum.py`）到前端交互彻底消除答疑重叠；若用户在业务卡片下直接提出概念性疑问，自动转交 `tutor + explain` 作答。
 - **移除模式选择、全项目答疑卡片与四大能力真实差异（2026-11-18，`5c5f9c8`）**：

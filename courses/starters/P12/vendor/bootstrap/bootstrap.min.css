@@ -1,0 +1,12 @@
+/* 课程包固定本地 Bootstrap 栅格与响应式基础子集（离线无外链） */
+*, *::before, *::after { box-sizing: border-box; }
+.container { width: 100%; max-width: 1140px; margin-left: auto; margin-right: auto; padding-left: 16px; padding-right: 16px; }
+.row { display: flex; flex-wrap: wrap; gap: 16px; }
+.col-12 { flex: 0 0 100%; max-width: 100%; }
+.img-fluid { max-width: 100%; height: auto; display: block; }
+@media (min-width: 768px) {
+  .col-md-6 { flex: 0 0 48%; max-width: 48%; }
+}
+@media (min-width: 1024px) {
+  .col-lg-4 { flex: 0 0 31%; max-width: 31%; }
+}

@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -41,6 +42,7 @@ from .protocol import Fault
 BUILTIN_COURSE_ID = "frontend.builtin"
 BUILTIN_COURSE_VERSION = "0.3.0-workbench"
 BUILTIN_COURSE_TITLE = "Web前端智能体辅助知识库（第1–10章）"
+STARTERS_ROOT = Path(__file__).resolve().parents[3] / "courses" / "starters"
 
 EDITOR_PRESETS = frozenset({"auto", "vscode", "cursor", "notepad", "custom"})
 PREVIEW_MODES = frozenset({"split", "browser_tab", "external_default", "external_custom"})
@@ -819,8 +821,65 @@ def _synthesize_fallback_package(dest: Path) -> None:
     )
 
 
+def resolve_starters_root() -> Path | None:
+    """按源码目录、可执行文件旁资源与当前工作目录依次查找 P01–P13 初始项目文件夹。"""
+    candidates = [
+        STARTERS_ROOT,
+        Path(sys.executable).resolve().parent / "starters",
+        Path(sys.executable).resolve().parent.parent / "starters",
+        Path.cwd() / "courses" / "starters",
+    ]
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def _scan_starter_dir(starters_root: Path | None, assignment_id: str) -> dict[str, bytes]:
+    """实时递归扫描指定项目（P01–P13）初始文件夹内的合法文件，免维护 JSON 清单。"""
+    if starters_root is None or not isinstance(assignment_id, str):
+        return {}
+    proj_dir = starters_root / assignment_id
+    if not proj_dir.is_dir():
+        return {}
+    no_links(proj_dir)
+    resolved_dir = proj_dir.resolve()
+    files: dict[str, bytes] = {}
+    for item in sorted(resolved_dir.rglob("*")):
+        if not item.is_file() or item.is_symlink():
+            continue
+        rel = item.relative_to(resolved_dir).as_posix()
+        parts = rel.split("/")
+        if any(not part or part.startswith(".") for part in parts):
+            continue
+        try:
+            package_path(rel)
+        except Exception:
+            continue
+        if Path(rel).suffix.lower() not in ALLOWED_EXT:
+            continue
+        no_links(item)
+        files[rel] = item.read_bytes()
+    if not files:
+        return {}
+    if assignment_id == "P08":
+        files.setdefault(REDUCED_MOTION_FILE, REDUCED_MOTION_TEMPLATE.encode("utf-8"))
+        if "index.html" in files:
+            html_text = files["index.html"].decode("utf-8", errors="replace")
+            if REDUCED_MOTION_FILE not in html_text and "</head>" in html_text:
+                files["index.html"] = html_text.replace(
+                    "</head>",
+                    f'  <link rel="stylesheet" href="{REDUCED_MOTION_FILE}">\n</head>',
+                ).encode("utf-8")
+    elif assignment_id == "P10":
+        files.setdefault("bridge.js", _P10_BRIDGE_JS.encode("utf-8"))
+    elif assignment_id == "P12":
+        files.setdefault("vendor/bootstrap/bootstrap.min.css", _LOCAL_BOOTSTRAP_CSS.encode("utf-8"))
+    return files
+
+
 def _build_builtin_package(dest: Path) -> None:
-    """基于教材原稿（或兜底构造器）生成统一 1–10 章完整策略与 13 项目起始包。"""
+    """基于教材原稿（或兜底构造器）与实时初始目录生成统一 1–10 章完整策略与 13 项目起始包。"""
     source_pkg = resolve_source_package()
     if source_pkg is not None:
         shutil.copytree(source_pkg, dest, dirs_exist_ok=True)
@@ -837,15 +896,27 @@ def _build_builtin_package(dest: Path) -> None:
         _write_json(dest / "policies" / f"{ch}.json", p5_policy_for(ch, include_electives=False))
     _write_json(dest / "policies" / "ch10.json", p6_policy_for("ch10", include_electives=False))
 
-    # 2. 对齐 P01–P13 写保护边界与受保护模板（仅保留 P08 reduced-motion / P10 bridge.js / P12 bootstrap）
+    # 2. 对齐 P01–P13 初始项目文件夹与受保护模板（仅保留 P08 reduced-motion / P10 bridge.js / P12 bootstrap）
+    starters_root = resolve_starters_root()
     for idx in range(1, 14):
         aid = f"P{idx:02d}"
         a_path = dest / "assignments" / aid / "assignment.json"
         assignment = json.loads(a_path.read_text(encoding="utf-8"))
+        starter_dir = dest / "assignments" / aid / "starter"
+        live_starter = _scan_starter_dir(starters_root, aid)
+        if live_starter:
+            if starter_dir.exists():
+                shutil.rmtree(starter_dir)
+            starter_map: dict[str, str] = {}
+            for rel, data in sorted(live_starter.items()):
+                target = starter_dir.joinpath(*rel.split("/"))
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+                starter_map[rel] = f"assignments/{aid}/starter/{rel}"
+            assignment["starter_files"] = starter_map
         if aid == "P08":
-            p08_starter = dest / "assignments" / "P08" / "starter"
-            (p08_starter / REDUCED_MOTION_FILE).write_text(REDUCED_MOTION_TEMPLATE, encoding="utf-8")
-            p08_index = p08_starter / "index.html"
+            (starter_dir / REDUCED_MOTION_FILE).write_text(REDUCED_MOTION_TEMPLATE, encoding="utf-8")
+            p08_index = starter_dir / "index.html"
             if p08_index.is_file():
                 html_text = p08_index.read_text(encoding="utf-8")
                 if REDUCED_MOTION_FILE not in html_text and "</head>" in html_text:
@@ -857,12 +928,11 @@ def _build_builtin_package(dest: Path) -> None:
             assignment["starter_files"][REDUCED_MOTION_FILE] = f"assignments/P08/starter/{REDUCED_MOTION_FILE}"
             assignment["protected_files"] = [REDUCED_MOTION_FILE]
         elif aid == "P10":
-            p10_starter = dest / "assignments" / "P10" / "starter"
-            (p10_starter / "bridge.js").write_text(_P10_BRIDGE_JS, encoding="utf-8")
+            (starter_dir / "bridge.js").write_text(_P10_BRIDGE_JS, encoding="utf-8")
             assignment["starter_files"]["bridge.js"] = "assignments/P10/starter/bridge.js"
             assignment["protected_files"] = ["bridge.js"]
         elif aid == "P12":
-            p12_bs = dest / "assignments" / "P12" / "starter" / "vendor" / "bootstrap"
+            p12_bs = starter_dir / "vendor" / "bootstrap"
             p12_bs.mkdir(parents=True, exist_ok=True)
             (p12_bs / "bootstrap.min.css").write_text(_LOCAL_BOOTSTRAP_CSS, encoding="utf-8")
             assignment["starter_files"]["vendor/bootstrap/bootstrap.min.css"] = (
@@ -955,8 +1025,10 @@ def ensure_builtin_curriculum(work) -> dict[str, Any]:
                 }
             )
 
+    starters_root = resolve_starters_root()
     assignments = []
     for a in detail.get("assignments", []):
+        live_starter = _scan_starter_dir(starters_root, a["id"])
         assignments.append(
             {
                 "id": a["id"],
@@ -964,7 +1036,7 @@ def ensure_builtin_curriculum(work) -> dict[str, Any]:
                 "title": a["title"],
                 "allowed_outputs": list(a.get("allowed_outputs") or []),
                 "required_decisions": list(a.get("required_decisions") or []),
-                "starter_files": sorted((a.get("starter_files") or {}).keys()),
+                "starter_files": sorted(live_starter) if live_starter else sorted((a.get("starter_files") or {}).keys()),
                 "protected_files": list(a.get("protected_files") or []),
             }
         )
@@ -1001,6 +1073,10 @@ def _load_assignment_starter(work, assignment_id: str) -> tuple[dict[str, Any], 
     store_dir = (work.courses.store / course_row["store_name"]).resolve()
     no_links(store_dir)
     assignment = json.loads(assign_row["data"])
+    live_bytes = _scan_starter_dir(resolve_starters_root(), assignment_id)
+    if live_bytes:
+        return assignment, live_bytes
+
     starter_files: dict[str, str] = assignment.get("starter_files") or {}
     if not starter_files:
         raise Fault("ASSIGNMENT_NOT_FOUND", f"项目 {assignment_id} 未声明初始文件")

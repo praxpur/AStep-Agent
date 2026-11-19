@@ -1,0 +1,11 @@
+/* 受保护教材模板：尊重系统“减少动态效果”偏好（第5章只读模板，不可由 AI 修改） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

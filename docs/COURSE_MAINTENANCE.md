@@ -35,8 +35,9 @@ course-package/
    - 第 6–9 章策略调用 `app/p5_policies.py` 的 `p5_policy_for(ch, include_electives=False)`；
    - 第 10 章策略调用 `app/p6_release.py` 的 `p6_policy_for("ch10", include_electives=False)`；
    - 为 `P08` 写入只读受保护模板 `reduced-motion.css`、为 `P10` 写入只读事件桥 `bridge.js`、为 `P12` 写入本地固定离线资源 `vendor/bootstrap/bootstrap.min.css`，更新 `assignments/*/assignment.json` 的 `protected_files` 并重算全部 `file_hashes`，经 `validate_package` 严格验证后通过 `CourseStore.install_package_dir` 落入独立应用数据区 `course_store/`。
-3. **静默文本提取、FTS5 建索引与 13 角色/沙盒暴露**：
+3. **静默文本提取、FTS5 建索引与即插即用初始项目目录（`courses/starters/P01..P13`）**：
    - `ensure_builtin_curriculum` 自动提取尚未提取的来源并构建 FTS5 索引（`han-bigram-identifier-v1`），在尚无进度记录时默认开放内置知识库检索视野；
+   - `courses/starters/P01/`–`P13/` 为全课程 13 个项目的统一初始文件夹入口（随安装包打包至 `resources/agent/starters/`）。维护者可直接向对应 `Pxx/` 增删改 `index.html`、`style.css`、`app.js`、`images/*`、`docs/*` 等合法文件，**无需手工修改 `assignment.json` 或重算 `manifest.json` 哈希**；`_load_assignment_starter` 与 `curriculum.open_sandbox` / `curriculum.init_starter` 每次载入或重置沙盒时均实时递归扫描该目录热生效，并自动兜底 `P08`（`reduced-motion.css`）、`P10`（`bridge.js`）、`P12`（`vendor/bootstrap/bootstrap.min.css`）只读受保护模板。
    - 向工作台前端暴露 `CHAPTER_AI_SECTIONS`（第 1–10 章 AI 小节工作流与提示）、`ROLE_CATALOG`（13 位专业角色）及 `P01–P13` 元数据；学生点击载入或重置项目沙盒时，通过 `curriculum.open_sandbox` 在 `<data_dir>/sandboxes/P01..P13` 中按项目独立建仓并自动保存安全快照。
 
 ---
