@@ -1,0 +1,44 @@
+body{
+    background-color: #F9F4F0;    
+}
+
+header{
+    height: 60px;
+    line-height: 60px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.3);
+    font-size: 17px;   
+    overflow: hidden;
+}
+main{
+    width: 1200px;
+    margin:30px auto ;
+}
+
+
+header nav li{
+    width: 100px;
+    text-align: center;
+}
+
+
+a{
+    text-decoration: none;
+    color: inherit;
+}
+
+footer{
+    width: 100%;
+    background: linear-gradient(to right,rgb(210, 180, 140),rgb(253, 245, 230),rgb(210, 180, 140));    
+    text-align: center;
+    color:rgb(128,128,0);
+    font-size: 12px;
+}
+
+footer a{
+    color:SaddleBrown;
+}
+
+footer li{
+     list-style: none;     
+     display:inline-block;
+ }

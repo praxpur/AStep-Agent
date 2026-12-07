@@ -2,7 +2,15 @@
 
 ## [0.3.0] — 2026-11-17 / 2026-11-18（P2–P7+ 完整三栏 IDE 教学工作台与交付候选版）
 
-### P7+ 三栏 IDE 工作台重构、协同体验升级与全仓治理（2026-11-17 ~ 2026-11-19）
+### P7+ 三栏 IDE 工作台重构、协同体验升级与全仓治理（2026-11-17 ~ 2026-11-20）
+- **前端构建拆包（2026-11-20）**：
+  - `apps/desktop/vite.config.ts` 新增 `codeSplitting.groups`，将 `monaco-editor`、`react`/`react-dom` 与业务代码分为独立 chunk（`monaco-*.js`、`react-vendor-*.js`、`index-*.js`）；业务入口由约 `4.3 MB` 降至约 `137 KB`；
+  - 新增 Vite 插件 `fla-trim-monaco-languages`：仅保留 `html`/`css`/`javascript`/`typescript`/`markdown` 的 Monaco 基础语言定义，其余约 70 种语言替换为空模块，构建产物不再生成数十个无用语言 chunk；html/css/json/ts 语言服务与 worker 保持不变；
+  - `chunkSizeWarningLimit` 调整为 `4200`（Monaco 核心单块约 `4 MB`，随安装包本地加载，不走网络）。
+- **VS Code 风格侧栏与实时多标签终端（2026-11-19，`5d913a8`）**：
+  - 左栏重构为带活动栏的 `vscode-sidebar-shell`：**「文件资源管理器」** 与 **「版本管理（Git 与快照）」** 两个视图，版本管理视图提供刷新状态、暂存全部（`git add .`）、提交信息输入及最近提交展示，变更数以徽标显示；
+  - 新增 Rust 模块 `src-tauri/src/terminal.rs`（Windows ConPTY 伪终端 + `WindowsJob` 托管，命令 `terminal_create`/`terminal_write`/`terminal_resize`/`terminal_close`）与前端 `terminal.tsx`：支持多个并行 **PowerShell / CMD** 标签、交互式输入输出（ANSI 颜色、窗口缩放同步、`Ctrl+C` 复制/中断）、默认在当前项目根目录启动、关闭标签或退出应用时回收进程树；
+  - 该交互终端为**完整系统 shell，不再受 `terminal.exec` 的项目根目录锁定、30 秒超时与非交互限制约束**（见 [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) §3.2 与 [ADR-005](DECISIONS.md)；终端栏常驻提示“系统终端 · AI 不会在此执行命令”，智能体不得使用该终端）；`terminal.exec` 后端方法与 Git 一键部署仍保留。
 - **支持用户自定义内置项目沙盒目录（2026-11-19）**：
   - `main.rs`（`select_path` 新增 `sandbox_root`）、`curriculum.py`（`_resolve_sandbox_parent`、`workspace.tools.get`/`save`）与 `main.tsx` 支持在 **「模型与工具设置」** 中自主选择或输入 `P01–P13` 内置沙盒存放目录（如 `D:\学习\前端沙盒`），并阻止与应用数据目录重叠；留空可随时恢复默认路径。
 - **即插即用项目初始文件夹 `courses/starters/P01..P13` 与随包分发（2026-11-19，`f4d18b3`）**：

@@ -118,7 +118,8 @@ def test_p04_visual_design_end_to_end_with_student_choices(desk):
     assert len(model.calls) == 1
     # 确认模型拿到了项目文件内容与学生决定
     user_prompt = model.calls[0]["messages"][1]["content"]
-    assert "file_excerpts" in user_prompt
+    assert "项目源码摘录" in user_prompt
+    assert "index.html" in user_prompt
     assert "单色深浅搭配" in user_prompt
 
     prop = service.proposal(started["run_id"])
@@ -127,7 +128,7 @@ def test_p04_visual_design_end_to_end_with_student_choices(desk):
     assert applied["verified"] is True
     assert "font-size: 28px" in file_text(project, "styles.css")
     status = service.status(started["run_id"])
-    assert status["result"]["evidence"]["checks"] == ["schema", "policy", "preview", "apply", "verify"]
+    assert status["result"]["evidence"]["checks"] == ["schema", "policy", "policy_recheck", "apply", "verify"]
 
 
 def test_p05_selector_cascade_diagnose_reads_project_files_without_writing(desk):

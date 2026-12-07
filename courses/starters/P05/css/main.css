@@ -1,0 +1,38 @@
+a{
+    text-decoration: none;
+    color: inherit;
+}
+
+body{
+    background-color: #F9F4F0;
+    overflow-x: hidden;
+}
+
+header{
+    height: 60px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.3);
+    font-size: 17px;
+    line-height: 60px;
+    overflow: hidden;
+}
+
+header nav li{
+    width: 100px;
+    text-align: center;
+}
+
+main{
+    width: 1200px;
+}
+
+footer{
+    width: 100%;
+    background: linear-gradient(to right,rgb(173, 166, 166),white,rgb(173, 166, 166));
+    text-align: center;
+    color:rgb(128,128,0);
+    font-size: 12px;
+}
+
+footer a{
+    color:royalblue;
+}

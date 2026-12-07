@@ -50,7 +50,7 @@ def _after_policy(state: RunState) -> str:
         return "end"
     if state.get("repair_pending"):
         return "specialist"
-    if state.get("intent") in {"diagnose", "design", "explain"}:
+    if state.get("intent") in {"diagnose", "design", "explain"} or (state.get("validated") or {}).get("changes") == []:
         return "record_evidence"
     return "stage"
 
@@ -69,11 +69,20 @@ def _after_verify(state: RunState) -> str:
     return _end_if_terminal(state, "record_evidence")
 
 
-def build_graph(nodes) -> object:
+def _on_event_loop(node):
+    async def run(state: RunState) -> RunState:
+        return node(state)
+    return run
+
+
+def build_graph(nodes, *, asynchronous: bool = False) -> object:
     """``nodes`` 需提供与 NODES 同名的方法（TaskService 实现）。"""
     graph = StateGraph(RunState)
     for name in NODES:
-        graph.add_node(name, getattr(nodes, name))
+        node = getattr(nodes, name)
+        if asynchronous:
+            node = nodes.specialist_async if name == "specialist" else _on_event_loop(node)
+        graph.add_node(name, node)
 
     graph.set_conditional_entry_point(
         _entry,

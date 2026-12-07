@@ -1,13 +1,65 @@
-<!doctype html>
-<html lang="zh-CN">
+<!DOCTYPE html>
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<title>P08 项目八 唐代诗人首页——CSS特效（起始模板）</title>
-  <link rel="stylesheet" href="reduced-motion.css">
+    <meta charset="UTF-8">   
+    <title>Document</title>
+    <link rel="stylesheet" href="./css/main.css">
+    <link rel="stylesheet" href="./css/index.css">
 </head>
 <body>
-<h1>项目八 唐代诗人首页——CSS特效</h1>
-<p>ch05 P08 起始模板：本文件为起始模板，具体内容与步骤待教材正文确认后由学生补全。</p>
-<!-- 起始文件由课程包提供，仅含最小文档骨架 -->
+    <header>
+        <nav>
+            <img src="./images/logo.png">
+            <ul>
+                <li><a href="#">首页</a></li>
+                <li>李白</li>
+                <li>杜甫</li>
+                <li>白居易</li>
+                <li><a href="#">调查问卷</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <div id="flowers">
+        <img src="./images/flower1.png" class="flower">
+        <img src="./images/flower2.png" class="flower">
+        <img src="./images/flower3.png" class="flower">
+        <img src="./images/flowerRight.png" id="flowerRight">
+        <img src="./images/flowerLeft.png" id="flowerLeft">
+    </div>
+
+    <main>
+        <div id="content">
+            <pre id="fommer">
+                他们生活在一个辉煌的时期
+                他们有着不同的性格和风格
+                他们创造了无数的经典和奇迹
+			</pre>
+            <pre id="latter">
+                长河落日，斯人已远，我们只能从诗句中得以
+                窥见诗人们的叹息，惆怅和向往。
+                在这里，让我们走进<h3>李白</h3>、<h3>杜甫</h3>、<h3>白居易</h3>的世界。</pre>  
+            </pre>
+            <img src="./images/title.png">
+        </div>
+        <div id="poets">
+            <div class="poet"><div class="intro"><h2><a href="#">诗仙李白</a></h2></div><img src="./images/lb.png"><p class="poem"><a href="#">长风破浪会有时<br>直挂云帆济沧海</a></p></div>
+            <div class="poet"><div class="intro"><h2><a href="#">诗圣杜甫</a></h2></div><img src="./images/df.png"><p class="poem"><a href="#">无边落木萧萧下<br>不尽长江滚滚来</a></p></div>
+            <div class="poet"><div class="intro"><h2><a href="#">诗魔白居易</a></h2></div><img src="./images/bjy.png"><p class="poem"><a href="#">人间四月芳菲尽<br>山寺桃花始盛开</a></p></div>
+        </div>
+    </main>
+
+    <footer>
+        <nav>
+            <ul>
+                <li><a href="#"> 帮助中心 |</li>
+                <li> <a href="mailto:ise_Webteam@ujn.edu.cn">&nbsp;联系我们 </a>|</li>
+                <li><a href="#"> &nbsp;关于我们  </a>|</li>
+                <li><a href="#"> &nbsp;隐私声明  </a>|</li>
+                <li><a href="#"> &nbsp;意见反馈  </a></li>
+            </ul>
+        </nav>
+        <address><a href="http://www.ujn.edu.cn">Copyright &copy; 济南大学Web前端课程团队</a></address>
+    </footer>
 </body>
 </html>

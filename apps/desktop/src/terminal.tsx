@@ -672,6 +672,9 @@ export default function TerminalDrawer({
           <span className="terminal-cwd" title={activeTab?.cwd || project?.root || '默认目录'}>
             {activeTab?.cwd || project?.root || '默认目录'}
           </span>
+          <span className="terminal-hint" title="这是你本机的系统终端，由你自己操作；智能体不会在此执行命令，其文件修改必须经 Diff 确认。">
+            系统终端 · AI 不会在此执行命令
+          </span>
         </div>
 
         <div className="terminal-quick-cmds">
@@ -761,7 +764,7 @@ export default function TerminalDrawer({
           }}
         >
           {!activeTab ? (
-            <div className="terminal-welcome">点击「＋新建终端」启动 PowerShell 或 CMD</div>
+            <div className="terminal-welcome">点击「＋新建终端」启动 PowerShell 或 CMD（系统终端，AI 不会在此执行命令）</div>
           ) : parsedLines.length === 0 ? (
             <div className="terminal-welcome">正在启动 {activeTab.title}…</div>
           ) : (

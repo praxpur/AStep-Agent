@@ -18,6 +18,8 @@
 """
 from __future__ import annotations
 
+import re
+
 import esprima
 
 from . import FAIL, PASS, UNKNOWN, Issue, Verdict
@@ -102,7 +104,326 @@ def _is_string_expr(expr, string_tainted: set[str]) -> bool:
         return _is_string_expr(expr.get("left"), string_tainted) or _is_string_expr(
             expr.get("right"), string_tainted
         )
+    if kind == "LogicalExpression":
+        return _is_string_expr(expr.get("left"), string_tainted) or _is_string_expr(
+            expr.get("right"), string_tainted
+        )
+    if kind == "ConditionalExpression":
+        return _is_string_expr(expr.get("consequent"), string_tainted) or _is_string_expr(
+            expr.get("alternate"), string_tainted
+        )
     return False
+
+
+_REGEX_PRECEDING_CHARS = frozenset("=([,:;!&|?{}+-*%<>^~")
+_REGEX_PRECEDING_KEYWORDS = frozenset(
+    {
+        "return",
+        "throw",
+        "typeof",
+        "void",
+        "delete",
+        "in",
+        "instanceof",
+        "await",
+        "case",
+        "else",
+        "do",
+    }
+)
+_NUMERIC_SEP_PATTERNS = (
+    re.compile(r"0[xX][0-9a-fA-F]+(?:_[0-9a-fA-F]+)+"),
+    re.compile(r"0[bB][01]+(?:_[01]+)+"),
+    re.compile(r"0[oO][0-7]+(?:_[0-7]+)+"),
+    re.compile(r"(?:0|[1-9]\d*(?:_\d+)*)(?:\.(?:\d+(?:_\d+)*)?)?(?:[eE][+-]?\d+(?:_\d+)*)?"),
+    re.compile(r"\.\d+(?:_\d+)+(?:[eE][+-]?\d+(?:_\d+)*)?"),
+)
+
+
+def _normalize_es2020_for_esprima(source: str) -> str:
+    """将 ES2020+ 语法轻量归一为 Esprima 可解析的等价 AST 形态。
+
+    - 不修改调用方传入的 ``source``，并严格保持 ``\\n`` 行号不变；
+    - 仅在普通代码及模板表达式 ``${...}`` 内部做词法替换，跳过注释、字符串、正则与模板字面量静态片段；
+    - 可选链 ``?.`` / ``?.[`` / ``?.(`` 归一为普通成员/调用访问，空值合并 ``??`` 归一为 ``||``
+      （按标准 JS 优先级等价处理），逻辑赋值 ``??=`` / ``||=`` / ``&&=`` 归一为 ``=``，
+      合法数字分隔符 ``_`` 移除；所有权限边界与污点追踪仍由 AST 规则与 ``_is_string_expr`` 严格拦截。
+    """
+    n = len(source)
+    out: list[str] = []
+    i = 0
+    stack: list[str | list[int]] = ["normal"]
+    regex_allowed = True
+    prev_was_dot = False
+
+    while i < n:
+        top = stack[-1]
+        if top == "template":
+            ch = source[i]
+            if ch == "\\":
+                end = min(i + 2, n)
+                out.append(source[i:end])
+                i = end
+                continue
+            if ch == "$" and i + 1 < n and source[i + 1] == "{":
+                out.append("${")
+                stack.append(["expr", 1])
+                regex_allowed = True
+                prev_was_dot = False
+                i += 2
+                continue
+            if ch == "`":
+                out.append("`")
+                stack.pop()
+                regex_allowed = False
+                prev_was_dot = False
+                i += 1
+                continue
+            out.append(ch)
+            i += 1
+            continue
+
+        ch = source[i]
+
+        if ch in " \t\r\n\f\v":
+            j = i + 1
+            while j < n and source[j] in " \t\r\n\f\v":
+                j += 1
+            out.append(source[i:j])
+            i = j
+            continue
+
+        if ch == "/" and i + 1 < n and source[i + 1] == "/":
+            j = source.find("\n", i + 2)
+            if j == -1:
+                j = n
+            out.append(source[i:j])
+            i = j
+            continue
+
+        if ch == "/" and i + 1 < n and source[i + 1] == "*":
+            j = source.find("*/", i + 2)
+            j = n if j == -1 else j + 2
+            out.append(source[i:j])
+            i = j
+            continue
+
+        if ch in ("'", '"'):
+            quote = ch
+            j = i + 1
+            while j < n:
+                c = source[j]
+                if c == "\\":
+                    if j + 1 < n and source[j + 1] == "\r" and j + 2 < n and source[j + 2] == "\n":
+                        j += 3
+                    else:
+                        j = min(j + 2, n)
+                elif c == quote:
+                    j += 1
+                    break
+                elif c in "\r\n":
+                    break
+                else:
+                    j += 1
+            out.append(source[i:j])
+            regex_allowed = False
+            prev_was_dot = False
+            i = j
+            continue
+
+        if ch == "`":
+            out.append("`")
+            stack.append("template")
+            i += 1
+            continue
+
+        if ch == "/" and regex_allowed:
+            j = i + 1
+            in_class = False
+            closed = False
+            while j < n:
+                c = source[j]
+                if c == "\\":
+                    if j + 1 < n and source[j + 1] not in "\r\n":
+                        j += 2
+                        continue
+                    j += 1
+                    break
+                if c == "[":
+                    in_class = True
+                elif c == "]":
+                    in_class = False
+                elif c in "\r\n":
+                    break
+                elif c == "/" and not in_class:
+                    j += 1
+                    closed = True
+                    break
+                j += 1
+            if closed:
+                while j < n and (source[j].isalnum() or source[j] in ("_", "$")):
+                    j += 1
+            out.append(source[i:j])
+            regex_allowed = False
+            prev_was_dot = False
+            i = j
+            continue
+
+        if isinstance(top, list):
+            if ch == "{":
+                top[1] += 1
+                out.append("{")
+                regex_allowed = True
+                prev_was_dot = False
+                i += 1
+                continue
+            if ch == "}":
+                top[1] -= 1
+                out.append("}")
+                i += 1
+                if top[1] == 0:
+                    stack.pop()
+                else:
+                    regex_allowed = True
+                    prev_was_dot = False
+                continue
+
+        if source[i : i + 4] == ">>>=":
+            out.append(">>>=")
+            regex_allowed = True
+            prev_was_dot = False
+            i += 4
+            continue
+
+        tri = source[i : i + 3]
+        if tri in ("??=", "||=", "&&="):
+            out.append("=")
+            regex_allowed = True
+            prev_was_dot = False
+            i += 3
+            continue
+        if tri == "?.[":
+            out.append("[")
+            regex_allowed = True
+            prev_was_dot = False
+            i += 3
+            continue
+        if tri == "?.(":
+            out.append("(")
+            regex_allowed = True
+            prev_was_dot = False
+            i += 3
+            continue
+        if tri == "...":
+            out.append("...")
+            regex_allowed = True
+            prev_was_dot = False
+            i += 3
+            continue
+        if tri in ("===", "!==", ">>>", "**=", "<<=", ">>="):
+            out.append(tri)
+            regex_allowed = True
+            prev_was_dot = False
+            i += 3
+            continue
+
+        two = source[i : i + 2]
+        if two == "??":
+            out.append("||")
+            regex_allowed = True
+            prev_was_dot = False
+            i += 2
+            continue
+        if two == "?." and (i + 2 >= n or (not source[i + 2].isdigit() and source[i + 2] != "?")):
+            out.append(".")
+            regex_allowed = False
+            prev_was_dot = True
+            i += 2
+            continue
+        if two in ("++", "--"):
+            out.append(two)
+            regex_allowed = False
+            prev_was_dot = False
+            i += 2
+            continue
+        if two in (
+            "==",
+            "!=",
+            "<=",
+            ">=",
+            "&&",
+            "||",
+            "=>",
+            "+=",
+            "-=",
+            "*=",
+            "/=",
+            "%=",
+            "&=",
+            "|=",
+            "^=",
+            "<<",
+            ">>",
+            "**",
+        ):
+            out.append(two)
+            regex_allowed = True
+            prev_was_dot = False
+            i += 2
+            continue
+
+        if ch.isalpha() or ch in ("_", "$"):
+            j = i + 1
+            while j < n and (source[j].isalnum() or source[j] in ("_", "$")):
+                j += 1
+            ident = source[i:j]
+            out.append(ident)
+            regex_allowed = (not prev_was_dot) and (ident in _REGEX_PRECEDING_KEYWORDS)
+            prev_was_dot = False
+            i = j
+            continue
+
+        if ch.isdigit() or (ch == "." and i + 1 < n and source[i + 1].isdigit()):
+            matched = None
+            if ch == ".":
+                matched = _NUMERIC_SEP_PATTERNS[4].match(source, i)
+            else:
+                for pat in _NUMERIC_SEP_PATTERNS[:4]:
+                    m = pat.match(source, i)
+                    if m is not None:
+                        matched = m
+                        break
+            if matched is not None:
+                end = matched.end()
+                if end >= n or not (source[end].isalnum() or source[end] in ("_", "$")):
+                    token_text = matched.group(0)
+                    out.append(token_text.replace("_", "") if "_" in token_text else token_text)
+                    regex_allowed = False
+                    prev_was_dot = False
+                    i = end
+                    continue
+            j = i + 1
+            while j < n and (source[j].isalnum() or source[j] in ("_", "$", ".")):
+                j += 1
+            out.append(source[i:j])
+            regex_allowed = False
+            prev_was_dot = False
+            i = j
+            continue
+
+        out.append(ch)
+        if ch == ".":
+            regex_allowed = False
+            prev_was_dot = True
+        elif ch in _REGEX_PRECEDING_CHARS:
+            regex_allowed = True
+            prev_was_dot = False
+        else:
+            regex_allowed = False
+            prev_was_dot = False
+        i += 1
+
+    return "".join(out)
 
 
 def _is_safe_numeric_expr(expr, declared: set[str], string_tainted: set[str]) -> bool:
@@ -179,7 +500,8 @@ def judge_js(source: str, path: str, rules: dict, policy_hash: str) -> Verdict:
     if not isinstance(source, str) or len(source.encode("utf-8")) > MAX_SOURCE:
         return Verdict(FAIL, (Issue("SIZE_LIMIT", "脚本超过 128KiB 限制", path),), policy_hash, scope)
     try:
-        tree = esprima.parseScript(source, {"loc": True}).toDict()
+        normalized_source = _normalize_es2020_for_esprima(source)
+        tree = esprima.parseScript(normalized_source, {"loc": True}).toDict()
     except Exception:
         return Verdict(
             UNKNOWN,

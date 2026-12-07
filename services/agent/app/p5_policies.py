@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from .courses import capture_directory, validate_package
+from .p4_policies import p4_policy_for
 from .paths import inside, no_links, overlaps, project_name
 from .policy import CompiledPolicy, compile_policy
 from .protocol import Fault
@@ -75,6 +77,8 @@ _SAFE_JS_NODES: list[str] = [
     "UnaryExpression",
     "UpdateExpression",
     "ConditionalExpression",
+    "AwaitExpression",
+    "LabeledStatement",
 ]
 
 _SAFE_JS_GLOBALS: list[str] = [
@@ -573,9 +577,51 @@ _P10_BRIDGE_JS = (
 )
 
 
+def _dedup_list(items: list[str]) -> list[str]:
+    return list(dict.fromkeys(items))
+
+
+def _merge_html_rules(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "tags": _dedup_list([*base.get("tags", []), *extra.get("tags", [])]),
+        "attributes": _dedup_list([*base.get("attributes", []), *extra.get("attributes", [])]),
+        "url_kinds": _dedup_list([*base.get("url_kinds", []), *extra.get("url_kinds", [])]),
+    }
+
+
+def _merge_css_properties(
+    base: dict[str, list[str]],
+    extra: dict[str, list[str]],
+) -> dict[str, list[str]]:
+    merged: dict[str, list[str]] = {k: list(v) for k, v in base.items()}
+    for prop, values in extra.items():
+        if prop not in merged:
+            merged[prop] = list(values)
+            continue
+        prev = merged[prop]
+        # 空列表表示“该属性不限取值”，任一侧为空列表时合并后仍应不限取值。
+        if not prev or not values:
+            merged[prop] = []
+        else:
+            merged[prop] = _dedup_list([*prev, *values])
+    return merged
+
+
+def _merge_css_rules(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "properties": _merge_css_properties(
+            base.get("properties", {}),
+            extra.get("properties", {}),
+        ),
+        "at_rules": _dedup_list([*base.get("at_rules", []), *extra.get("at_rules", [])]),
+    }
+
+
 def p5_policy_for(chapter_id: str, *, include_electives: bool = False) -> dict[str, Any]:
-    """返回第 6–9 章可通过 ``compile_policy()`` 编译的策略字典。"""
+    """返回第 6–9 章可通过 ``compile_policy()`` 编译的策略字典（在 ch05 基础上严格累积递增）。"""
     if chapter_id == "ch06":
+        base = p4_policy_for("ch05", include_electives=include_electives)
+        base_js = base.get("js_rules") or {}
         return {
             "schema_version": 1,
             "id": "ch06.policy",
@@ -588,7 +634,7 @@ def p5_policy_for(chapter_id: str, *, include_electives: bool = False) -> dict[s
                 "ch06.4.functions_scope",
                 "ch06.5.array_object",
             ],
-            "output_types": ["patch_proposal", "test_report", "diagnostic_report"],
+            "output_types": ["patch_proposal", "design_spec", "test_report", "diagnostic_report"],
             "tool_ids": [
                 "read_project",
                 "retrieve_course",
@@ -597,14 +643,14 @@ def p5_policy_for(chapter_id: str, *, include_electives: bool = False) -> dict[s
                 "run_logic_cases",
                 "snapshot",
             ],
-            "write_scopes": ["*.js"],
-            "html_rules": {},
-            "css_rules": {},
+            "write_scopes": _dedup_list([*base["write_scopes"], "*.js"]),
+            "html_rules": copy.deepcopy(base["html_rules"]),
+            "css_rules": copy.deepcopy(base["css_rules"]),
             "js_rules": {
-                "node_types": list(_SAFE_JS_NODES),
-                "globals": list(_SAFE_JS_GLOBALS),
+                "node_types": _dedup_list([*base_js.get("node_types", []), *_SAFE_JS_NODES]),
+                "globals": _dedup_list([*base_js.get("globals", []), *_SAFE_JS_GLOBALS]),
                 "member_access": "listed",
-                "allowed_members": list(_CH06_MEMBERS),
+                "allowed_members": _dedup_list([*base_js.get("allowed_members", []), *_CH06_MEMBERS]),
             },
             "external_network": False,
             "dependency_changes": False,
@@ -614,6 +660,8 @@ def p5_policy_for(chapter_id: str, *, include_electives: bool = False) -> dict[s
         }
 
     if chapter_id == "ch07":
+        base = p5_policy_for("ch06", include_electives=include_electives)
+        base_js = base["js_rules"]
         return {
             "schema_version": 1,
             "id": "ch07.policy",
@@ -624,7 +672,7 @@ def p5_policy_for(chapter_id: str, *, include_electives: bool = False) -> dict[s
                 "ch07.2.read_modify",
                 "ch07.3.create_insert_remove",
             ],
-            "output_types": ["patch_proposal", "diagnostic_report", "test_report"],
+            "output_types": ["patch_proposal", "design_spec", "diagnostic_report", "test_report"],
             "tool_ids": [
                 "read_project",
                 "retrieve_course",
@@ -633,14 +681,14 @@ def p5_policy_for(chapter_id: str, *, include_electives: bool = False) -> dict[s
                 "capture_preview",
                 "snapshot",
             ],
-            "write_scopes": ["index.html", "*.html", "*.js"],
-            "html_rules": _CH07_HTML_RULES,
-            "css_rules": {},
+            "write_scopes": _dedup_list([*base["write_scopes"], "index.html", "*.html", "*.js"]),
+            "html_rules": _merge_html_rules(base["html_rules"], _CH07_HTML_RULES),
+            "css_rules": copy.deepcopy(base["css_rules"]),
             "js_rules": {
-                "node_types": list(_SAFE_JS_NODES),
-                "globals": list(dict.fromkeys(_SAFE_JS_GLOBALS + ["document"])),
-                "member_access": "listed",
-                "allowed_members": list(dict.fromkeys(_CH06_MEMBERS + _CH07_DOM_MEMBERS)),
+                "node_types": list(base_js["node_types"]),
+                "globals": _dedup_list([*base_js["globals"], "document"]),
+                "member_access": base_js["member_access"],
+                "allowed_members": _dedup_list([*base_js["allowed_members"], *_CH07_DOM_MEMBERS]),
             },
             "external_network": False,
             "dependency_changes": False,
@@ -650,6 +698,8 @@ def p5_policy_for(chapter_id: str, *, include_electives: bool = False) -> dict[s
         }
 
     if chapter_id == "ch08":
+        base = p5_policy_for("ch07", include_electives=include_electives)
+        base_js = base["js_rules"]
         return {
             "schema_version": 1,
             "id": "ch08.policy",
@@ -661,7 +711,7 @@ def p5_policy_for(chapter_id: str, *, include_electives: bool = False) -> dict[s
                 "ch08.3.localstorage_state",
                 "ch08.4.dynamic_a11y",
             ],
-            "output_types": ["patch_proposal", "test_report", "diagnostic_report"],
+            "output_types": ["patch_proposal", "design_spec", "test_report", "diagnostic_report"],
             "tool_ids": [
                 "read_project",
                 "retrieve_course",
@@ -671,16 +721,14 @@ def p5_policy_for(chapter_id: str, *, include_electives: bool = False) -> dict[s
                 "browser_action",
                 "snapshot",
             ],
-            "write_scopes": ["index.html", "*.html", "*.js", "*.css"],
-            "html_rules": _CH08_HTML_RULES,
-            "css_rules": _CH08_CSS_RULES,
+            "write_scopes": _dedup_list([*base["write_scopes"], "index.html", "*.html", "*.js", "*.css"]),
+            "html_rules": _merge_html_rules(base["html_rules"], _CH08_HTML_RULES),
+            "css_rules": _merge_css_rules(base["css_rules"], _CH08_CSS_RULES),
             "js_rules": {
-                "node_types": list(_SAFE_JS_NODES),
-                "globals": list(dict.fromkeys(_SAFE_JS_GLOBALS + ["document", "localStorage"])),
-                "member_access": "listed",
-                "allowed_members": list(
-                    dict.fromkeys(_CH06_MEMBERS + _CH07_DOM_MEMBERS + _CH08_INTERACTION_MEMBERS)
-                ),
+                "node_types": list(base_js["node_types"]),
+                "globals": _dedup_list([*base_js["globals"], "localStorage"]),
+                "member_access": base_js["member_access"],
+                "allowed_members": _dedup_list([*base_js["allowed_members"], *_CH08_INTERACTION_MEMBERS]),
             },
             "external_network": False,
             "dependency_changes": False,
@@ -690,13 +738,14 @@ def p5_policy_for(chapter_id: str, *, include_electives: bool = False) -> dict[s
         }
 
     if chapter_id == "ch09":
-        properties = {k: list(v) for k, v in _CH09_BASE_CSS_PROPERTIES.items()}
-        at_rules = ["media"]
+        base = p5_policy_for("ch08", include_electives=include_electives)
+        extra_properties = {k: list(v) for k, v in _CH09_BASE_CSS_PROPERTIES.items()}
+        extra_at_rules = ["media"]
         if include_electives:
-            properties["container-type"] = ["inline-size", "size", "normal"]
-            properties["container-name"] = []
-            properties["container"] = []
-            at_rules.append("container")
+            extra_properties["container-type"] = ["inline-size", "size", "normal"]
+            extra_properties["container-name"] = []
+            extra_properties["container"] = []
+            extra_at_rules.append("container")
         return {
             "schema_version": 1,
             "id": "ch09.policy",
@@ -707,7 +756,7 @@ def p5_policy_for(chapter_id: str, *, include_electives: bool = False) -> dict[s
                 "ch09.2.media_queries",
                 "ch09.3.bootstrap",
             ],
-            "output_types": ["design_spec", "patch_proposal", "test_report"],
+            "output_types": ["design_spec", "patch_proposal", "diagnostic_report", "test_report"],
             "tool_ids": [
                 "read_project",
                 "retrieve_course",
@@ -716,13 +765,16 @@ def p5_policy_for(chapter_id: str, *, include_electives: bool = False) -> dict[s
                 "capture_preview",
                 "snapshot",
             ],
-            "write_scopes": ["index.html", "*.html", "*.css"],
-            "html_rules": _CH09_HTML_RULES,
-            "css_rules": {
-                "properties": properties,
-                "at_rules": at_rules,
-            },
-            "js_rules": {},
+            "write_scopes": _dedup_list([*base["write_scopes"], "index.html", "*.html", "*.css"]),
+            "html_rules": _merge_html_rules(base["html_rules"], _CH09_HTML_RULES),
+            "css_rules": _merge_css_rules(
+                base["css_rules"],
+                {
+                    "properties": extra_properties,
+                    "at_rules": extra_at_rules,
+                },
+            ),
+            "js_rules": copy.deepcopy(base["js_rules"]),
             "external_network": False,
             "dependency_changes": False,
             "review_state": "needs_review",

@@ -38,7 +38,7 @@ def test_search_quality_on_fixture_text(tmp_path):
    (empty if not results else leaked).append(text)
   rate=len(hits)/len(QUERIES)
   artifact={"label":LABEL,"note":"评测文本为人工编写的夹具数据，不是教材正文；仅用于验证检索链路。","index":{key:indexed[key] for key in ["indexed_chunks","indexed_units","extracted_sources","pending_sources","index_version"]},"queries":len(QUERIES),"relevant_hits":len(hits),"relevant_misses":misses,"hit_rate_top5":round(rate,3),"irrelevant_queries":len(IRRELEVANT),"irrelevant_empty":len(empty),"irrelevant_leaked":leaked}
-  target=ROOT/"artifacts";target.mkdir(exist_ok=True);(target/"p2d-eval.json").write_text(json.dumps(artifact,ensure_ascii=False,indent=2),encoding="utf-8")
+  target=ROOT/"artifacts"/"reports";target.mkdir(parents=True,exist_ok=True);(target/"p2d-eval.json").write_text(json.dumps(artifact,ensure_ascii=False,indent=2),encoding="utf-8")
   assert rate>=0.9,f"top5 命中率不足：{misses}"
   assert not leaked,f"无关查询返回了结果：{leaked}"
  finally:work.close()

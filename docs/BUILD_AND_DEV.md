@@ -15,7 +15,7 @@
 | Node.js / npm | `24.22.1` / `11.20.0` | 仅开发与前端打包使用，最终安装包不需要 Node.js |
 | Tauri / tauri-build | `2.12.6` / `2.7.5` | `apps/desktop/src-tauri/Cargo.toml` |
 | React / TypeScript / Vite | `19.3.1` / `7.0.2` / `8.3.8` | `apps/desktop/package.json` |
-| Monaco Editor / DOMPurify | `0.57.0` / `3.4.18` | ESM 本地 worker，不加载任何外部 CDN；`package.json` `overrides` 锁定安全版本 |
+| Monaco Editor / DOMPurify | `0.57.0` / `3.4.18` | ESM 本地 worker，不加载任何外部 CDN；`package.json` `overrides` 锁定安全版本；`vite.config.ts` 将 Monaco / React 拆为独立 chunk 并裁剪无用语言定义 |
 | LangGraph / Pydantic / httpx | `1.2.22` / `2.14.3` / `0.28.1` | `pyproject.toml` |
 | Playwright / Chromium | `1.65.2` / `159.0.8154.6` (`chromium-1255`) | 随包分发到 `apps/desktop/src-tauri/resources/browsers/` |
 | AST 解析器 | `html5lib 1.1` / `tinycss2 1.5.1` / `esprima 4.0.1` | 确定性前端语法与章节策略裁决 |
@@ -34,8 +34,9 @@ FrontendLearningAgent/
 │   ├── index.html                   # 桌面应用入口与浅/深色 SVG 图标引用
 │   ├── package.json                 # @fla/desktop 前端构建与 Tauri CLI 脚本
 │   ├── src/
-│   │   ├── main.tsx                 # 三栏工作台主框架、无边框标题栏、实时预览、项目终端、双栏 DiffViewer 与设置弹窗
-│   │   ├── explorer.tsx             # 左栏 ProjectExplorer（项目操作、独立沙盒入口、分页文件树）
+│   │   ├── main.tsx                 # 三栏工作台主框架、无边框标题栏、实时预览、双栏 DiffViewer 与设置弹窗
+│   │   ├── explorer.tsx             # 左栏 VS Code 风格侧栏（活动栏、资源管理器、版本管理视图）
+│   │   ├── terminal.tsx             # 多标签交互式终端（PowerShell / CMD，对接 Rust `terminal_*` 命令）
 │   │   ├── agent.tsx                # 右栏 AgentPanel（13 角色图谱协同、多轮上下文、决策与提案审批）
 │   │   ├── memory.tsx               # RecordsMemoryRelease（协同记录、MEM-01..03 学习画像、Ch10 全站检查与导出）
 │   │   ├── role_icons.tsx           # 13 位专业角色的主题色板与矢量 SVG 头像组件
@@ -86,6 +87,18 @@ FrontendLearningAgent/
 ---
 
 ## 3. 日常开发与分层测试命令
+
+### 启动桌面开发版
+
+在仓库根目录运行 `npm.cmd run dev:desktop`。首次启动需要编译 Rust，此后保持开发窗口和终端打开，保存源码即可验证效果。
+
+| 修改位置 | 开发窗口行为 |
+|---|---|
+| `apps/desktop/src/` 中的 React、TypeScript 或 CSS | Vite 更新窗口界面 |
+| `services/agent/` 下的 Python 源码 | 自动重启源码后台并重新连接，编辑器草稿按原有机制恢复。正在运行的 AI 请求会中断 |
+| `apps/desktop/src-tauri/` 中的 Rust 或 Tauri 配置 | Tauri 按需重新编译并重启窗口 |
+
+开发版使用 `.tools/dev-workbench/` 中的数据库和练习沙盒，并使用单独的 Windows 模型凭据。项目依赖通过 `uv sync --frozen` 和 `npm.cmd ci --ignore-scripts` 安装，开发版的独立 Chromium 仍从 `.tools/browsers/` 加载。退出开发时关闭窗口或在启动终端按 `Ctrl+C`。需要分发给学生或验证安装升级时，再构建 Windows 安装包。
 
 ### 3.1 前端类型检查与生产构建
 在仓库根目录 `d:\Codes\Projects\FrontendLearningAgent` 执行：

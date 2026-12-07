@@ -11,6 +11,12 @@ const FRIENDLY_CODES: Record<string, string> = {
   RATE_LIMITED: '模型接口触发限流，请稍后再试。',
   PATH_AUTHORIZATION_REQUIRED: '需要通过系统目录/文件选择器重新授权本机路径。',
   PATH_AUTHORIZATION_EXPIRED: '目录授权已过期（超过 5 分钟），请重新选择目录或文件。',
+  IMAGE_MODEL_UNAVAILABLE: '当前配置的网关没有可识别的生图模型，请更换支持生图的模型网关。',
+  IMAGE_PROVIDER_ERROR: '图片生成服务请求失败或返回格式不被支持，请检查网关状态。',
+  IMAGE_INVALID: '生成结果不是受支持的 PNG/JPEG/WebP 图片格式，已拦截。',
+  IMAGE_TOO_LARGE: '生成图片大小超出安全限制，未能缓存预览。',
+  IMAGE_DRAFT_LIMIT: '待确认的生图草稿过多（最多 3 张），请先确认导入或放弃已有预览。',
+  IMAGE_DRAFT_EXPIRED: '临时生图草稿已过期或不属于当前项目，请重新生成。',
 };
 
 export function formatRpcError(error: unknown): string {

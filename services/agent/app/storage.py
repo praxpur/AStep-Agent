@@ -1,7 +1,7 @@
 import json,sqlite3,time
 from pathlib import Path
 from .protocol import Fault
-SCHEMA_VERSION=7
+SCHEMA_VERSION=8
 MIGRATIONS={1:"""
 CREATE TABLE projects(id TEXT PRIMARY KEY,root TEXT NOT NULL UNIQUE,name TEXT NOT NULL,created_at REAL NOT NULL,revision TEXT NOT NULL DEFAULT '',browser_state TEXT NOT NULL DEFAULT '{}',blocked INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -44,6 +44,8 @@ CREATE INDEX evidence_run ON learning_evidence(run_id);
 CREATE TABLE memory_candidates(id TEXT PRIMARY KEY,profile_id TEXT NOT NULL DEFAULT 'default',evidence_ids TEXT NOT NULL,claim TEXT NOT NULL,knowledge_id TEXT NOT NULL DEFAULT '',confidence TEXT NOT NULL DEFAULT 'candidate',status TEXT NOT NULL DEFAULT 'pending',updated_at REAL NOT NULL);
 CREATE INDEX candidate_profile ON memory_candidates(profile_id,status);
 CREATE TABLE learning_state(profile_id TEXT NOT NULL DEFAULT 'default',knowledge_id TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'unobserved',evidence_ids TEXT NOT NULL DEFAULT '[]',updated_at REAL NOT NULL,PRIMARY KEY(profile_id,knowledge_id));
+""",8:"""
+CREATE TABLE generated_asset_sources(project_id TEXT NOT NULL REFERENCES projects(id), path TEXT NOT NULL, hash TEXT NOT NULL, model TEXT NOT NULL, prompt TEXT NOT NULL, created_at REAL NOT NULL, PRIMARY KEY(project_id,path,hash));
 """}
 class Database:
  def __init__(self,path):

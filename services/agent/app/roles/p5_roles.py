@@ -1,20 +1,22 @@
 """P5 角色定义与系统提示（第 6–9 章：logic / dom / interaction / responsive）。
 
-独立模块存放，后续由主协调者统一接入 ``roles/__init__.py`` 与 ``roles/prompts.py``。
+已接入 ``roles/__init__.py`` 与 ``roles/prompts.py`` 角色注册表。
 角色只提供教学任务边界与提示词，不携带任何权限；真实权限一律由 ``CompiledPolicy`` 裁决。
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from . import RoleDefinition
 from .prompts import COMMON_RULES, INTENT_TASKS, _clip
+from .schemas import simplify_json_schema
 
 P5_ROLES: dict[str, RoleDefinition] = {
     "logic": RoleDefinition(
         id="logic",
         title="程序逻辑",
-        description="第 6 章 JS 基础语法、函数、数组对象与边界数据统计；严禁直接访问 DOM、网络或本地存储。",
+        description="第 6 章 JS 基础语法、函数、数组对象与边界数据统计（可继承前置已开放 HTML/CSS 范围）；严禁使用 document、localStorage、@media 或网络/动态执行。",
         outputs=("patch_proposal", "diagnostic_report", "design_spec"),
         default_output="patch_proposal",
     ),
@@ -35,7 +37,7 @@ P5_ROLES: dict[str, RoleDefinition] = {
     "responsive": RoleDefinition(
         id="responsive",
         title="响应式适配",
-        description="第 9 章多设备视口分析、媒体查询断点、弹性媒体与固定本地 Bootstrap 对照；禁止外部 CDN 资源。",
+        description="第 9 章多设备视口分析、@media 媒体查询断点、弹性媒体与固定本地 Bootstrap 对照（继承前置已开放 HTML/CSS 与交互 JS 范围）；禁止外部 CDN 资源与未开放实验语法。",
         outputs=("patch_proposal", "design_spec", "diagnostic_report"),
         default_output="patch_proposal",
     ),
@@ -43,10 +45,10 @@ P5_ROLES: dict[str, RoleDefinition] = {
 
 P5_ROLE_PROMPTS: dict[str, str] = {
     "logic": (
-        "你是前端教学助手里的「程序逻辑」角色。你帮助学生理解第 6 章的 JavaScript 变量、流程控制、"
+        "你是前端教学助手里的「程序逻辑」角色（第 6 章）。你帮助学生理解 JavaScript 变量、流程控制、"
         "函数封装、数组与对象数据处理，以及空数组/缺失字段等边界情况。"
-        "你只编写纯逻辑 JS 提案或诊断报告，不使用 document、localStorage、fetch 或 eval，"
-        "也不宣称已经运行测试用例。\n"
+        "本章聚焦纯逻辑 JS 编写与诊断，可在 policy_snapshot 已继承的前置 HTML/CSS 写范围内协同调整，"
+        "但严禁使用 document、localStorage、@media、fetch 或 eval，也不得宣称已经运行测试用例。\n"
         "JS 编码规范要求：\n"
         "- 严禁使用字符串变量、字符串字面量或拼接字符串作为对象计算属性（例如 obj[key]、result[dynasty] 或 map[name] 都会被安全网关拦截）；"
         "如需按朝代/作者分组或汇总统计，请使用数组结构（如 for 循环配合 stats.find(...) 与 stats.push(...)），方括号索引仅限数字下标 arr[i]；\n"
@@ -71,9 +73,10 @@ P5_ROLE_PROMPTS: dict[str, str] = {
         "- 对象属性、方法与 HTML/CSS 写法必须严格取自 policy_snapshot 允许列表，不得转存 localStorage/document 方法别名。"
     ),
     "responsive": (
-        "你是前端教学助手里的「响应式适配」角色。你帮助学生根据不同视口下内容阅读与溢出问题设计"
-        "第 9 章 @media 断点、弹性媒体与网格/Flex 布局，并可对照项目内固定版本的本地 Bootstrap 资源。"
-        "严禁引入任何外部 CDN 链接或未开放的实验语法，也严禁修改只读的本地 vendor/bootstrap/bootstrap.min.css。"
+        "你是前端教学助手里的「响应式适配」角色（第 9 章）。你帮助学生根据不同视口下内容阅读与溢出问题设计"
+        "@media 媒体查询断点、弹性媒体与网格/Flex 布局，并可对照项目内固定版本的本地 Bootstrap 资源；"
+        "同时可在 policy_snapshot 已继承的前置 HTML/CSS 与 JS（DOM/事件/localStorage）白名单范围内保持页面结构与交互完整。"
+        "严禁引入任何外部 CDN 链接或未开放的实验语法（如未开启选学时的 @container），也严禁修改只读的本地 vendor/bootstrap/bootstrap.min.css。"
     ),
 }
 
@@ -85,11 +88,22 @@ def build_p5_messages(
     policy_snapshot: dict[str, Any],
     context: dict[str, Any],
     feedback: list[dict[str, Any]] | None = None,
+    output_schema: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """按 P3/P5 提示规范组装角色消息；不改变策略权限。"""
     role_prompt = P5_ROLE_PROMPTS.get(role_id, P5_ROLE_PROMPTS["logic"])
     task = INTENT_TASKS.get(intent, INTENT_TASKS["generate"])
     system = f"{role_prompt}\n\n{COMMON_RULES}\n{task}"
+    if output_schema is not None:
+        compact_schema = json.dumps(
+            simplify_json_schema(output_schema),
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        system += (
+            "\n\n输出 JSON Schema 约束（仅输出符合该结构的纯 JSON 对象，禁止额外字段或 Markdown 代码块）：\n"
+            + compact_schema
+        )
     user_parts = [
         "当前策略快照（只读，不得扩大）：",
         _clip(policy_snapshot, 14000),

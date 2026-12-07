@@ -14,8 +14,18 @@ from app.runtime.state import (
     can_transition,
 )
 from app.roles import ROLES
-from app.roles.prompts import ROLE_PROMPTS
-from app.roles.schemas import DesignSpec, DiagnosticReport, ExplainAnswer, PatchProposal
+from app.roles.prompts import INTENT_TASKS, ROLE_PROMPTS, build_messages
+from app.roles.schemas import (
+    DesignSpec,
+    DiagnosticReport,
+    ExplainAnswer,
+    PatchChange,
+    PatchEdit,
+    PatchProposal,
+    SCHEMAS,
+    json_schema,
+    simplify_json_schema,
+)
 
 from test_runtime_support import make_desk, make_policy
 
@@ -164,3 +174,135 @@ def test_build_messages_includes_conversation_context():
     assert len(msgs) == 2
     assert "此前多轮对话上下文" in msgs[1]["content"]
     assert "第1轮[视觉设计]" in msgs[1]["content"]
+
+
+def test_wire_json_schemas_strip_heavy_constraints_but_keep_structure():
+    forbidden = {
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+        "pattern",
+        "format",
+    }
+
+    def _collect_keys(node, acc):
+        if isinstance(node, list):
+            for item in node:
+                _collect_keys(item, acc)
+        elif isinstance(node, dict):
+            for key, value in node.items():
+                if key in ("properties", "$defs", "definitions") and isinstance(value, dict):
+                    for child in value.values():
+                        _collect_keys(child, acc)
+                else:
+                    acc.add(key)
+                    _collect_keys(value, acc)
+
+    for output_type in SCHEMAS:
+        schema = json_schema(output_type)
+        keys = set()
+        _collect_keys(schema, keys)
+        assert not (keys & forbidden), f"{output_type} 仍包含受限解码高风险关键字: {keys & forbidden}"
+        assert schema["additionalProperties"] is False
+        assert "summary" in schema["properties"]
+
+    diag = json_schema("diagnostic_report")
+    assert set(diag["$defs"]["Finding"]["properties"]) == {
+        "code",
+        "message",
+        "path",
+        "line",
+        "hint",
+        "evidence",
+    }
+
+    preserved = simplify_json_schema(
+        {
+            "type": "object",
+            "properties": {
+                "format": {"type": "string", "maxLength": 100, "pattern": "^a$"},
+                "count": {"type": "integer", "minimum": 1, "maximum": 10},
+            },
+            "required": ["format"],
+        }
+    )
+    assert preserved["properties"]["format"] == {"type": "string"}
+    assert preserved["properties"]["count"] == {"type": "integer"}
+
+
+def test_patch_change_edits_and_mutual_exclusion():
+    with pytest.raises(ValidationError):
+        PatchEdit.model_validate({"search": "", "replace": "x"})
+
+    edit = PatchEdit.model_validate({"search": "body {", "replace": "main {"})
+    assert edit.search == "body {" and edit.replace == "main {"
+    assert PatchEdit.model_validate({"search": "remove-me"}).replace == ""
+
+    edit_change = PatchChange.model_validate(
+        {"path": "styles.css", "edits": [{"search": "a", "replace": "b"}]}
+    )
+    assert edit_change.content is None
+    assert len(edit_change.edits or []) == 1
+
+    # content=None, edits=None 必须在 Pydantic 层放行，交由 judge_change_set 裁决 PATCH_DESTRUCTIVE_DENIED
+    empty_change = PatchChange.model_validate({"path": "styles.css"})
+    assert empty_change.content is None and empty_change.edits is None
+
+    # content 与非空 edits 同时传入时必须拒绝
+    with pytest.raises(ValidationError, match="同一文件的 content 与 edits 只能二选一"):
+        PatchChange.model_validate(
+            {
+                "path": "styles.css",
+                "content": "body { color: red; }",
+                "edits": [{"search": "body", "replace": "main"}],
+            }
+        )
+
+    # 空列表 edits 不冲突
+    ok_with_empty_edits = PatchChange.model_validate(
+        {"path": "styles.css", "content": "body { color: red; }", "edits": []}
+    )
+    assert ok_with_empty_edits.content == "body { color: red; }"
+
+
+def test_build_messages_renders_truncated_files_and_handoff_notes():
+    assert "edits" in INTENT_TASKS["generate"]
+    assert "…（已截断）" in INTENT_TASKS["generate"]
+
+    long_lines = "\n".join(f"/* line {idx:04d} */" for idx in range(1200))
+    assert len(long_lines) > 18000
+    msgs = build_messages(
+        "layout",
+        intent="generate",
+        policy_snapshot={"chapter_id": "ch04"},
+        context={
+            "file_excerpts": {"styles.css": long_lines},
+            "truncated_files": ["index.html", "app.js"],
+            "handoff_notes": [
+                {
+                    "from": "visual",
+                    "to": "layout",
+                    "reason": "需要调整双栏布局",
+                    "summary": "已完成配色检查",
+                }
+            ],
+            "scope": {"write_scopes": ["*.css", "index.html"]},
+        },
+    )
+    user_msg = msgs[1]["content"]
+    # source_lines limit raised from 18000 -> 32000 so 1200 short lines (~28k chars with line prefixes) fit intact
+    assert "/* line 1199 */" in user_msg
+    assert "index.html, app.js" in user_msg
+    assert "edits" in user_msg
+    assert "visual -> layout" in user_msg
+    assert "需要调整双栏布局" in user_msg
+    assert "已完成配色检查" in user_msg
+    ctx_section = user_msg.split("项目与作业上下文：", 1)[1]
+    assert '"truncated_files"' not in ctx_section
+    assert '"handoff_notes"' not in ctx_section

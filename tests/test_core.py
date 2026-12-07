@@ -2,7 +2,7 @@ import asyncio, json
 import httpx, pytest
 from app.validators import validate
 from app.knowledge import KnowledgeIndex, DEMO, terms
-from app.providers import probe, parse_output
+from app.providers import extract_upstream_error, probe, parse_output
 from app.protocol import Fault, Request
 from app.graph import build_probe_graph
 @pytest.mark.parametrize("kind,source",[("html",'<!doctype html><html lang="zh-CN"><title>你好</title><body><h1>李白</h1><p>中文</p></body></html>'),("css",'.poem { color: red; font-size: 18px; display: inline-block }'),("javascript",'function sum(a,b){ return a+b; } var result=sum(2,3);')])
@@ -60,3 +60,56 @@ def test_browser_source_default_path(monkeypatch):
  from app.browser import browser_path
  monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH",raising=False)
  assert browser_path()==Path(__file__).resolve().parents[1]/".tools/browsers"
+
+
+def test_extract_upstream_error_formats_and_scrubbing():
+ assert extract_upstream_error(b'{"error":{"message":"bad model name"}}') == "bad model name"
+ assert extract_upstream_error(b'{"error":"bad   request\\n  details"}') == "bad request details"
+ assert extract_upstream_error(b'[{"error":{"message":"vertex style"}}]') == "vertex style"
+ assert extract_upstream_error(b'{"detail":"not allowed"}') == "not allowed"
+ assert extract_upstream_error(b'{"message":"gateway timeout"}') == "gateway timeout"
+ assert extract_upstream_error(b"plain text failure") == "plain text failure"
+ assert extract_upstream_error(b"{}") == ""
+
+ scrubbed = extract_upstream_error(
+  b'{"error":{"message":"invalid key my-secret-value Bearer other-tok-123 and sk-proj1234567890abcd"}}',
+  api_key="my-secret-value",
+ )
+ assert "my-secret-value" not in scrubbed
+ assert "other-tok-123" not in scrubbed
+ assert "sk-proj1234567890abcd" not in scrubbed
+ assert "[已隐藏凭据]" in scrubbed
+
+ assert extract_upstream_error(b'{"error":"leaked AKIAIOSFODNN7EXAMPLE here"}') == ""
+ clipped = extract_upstream_error(("x" * 100).encode(), limit=20)
+ assert len(clipped) <= 20 and clipped.endswith("…")
+
+
+def test_probe_error_sanitization_and_non_native_schema_prompt():
+ def fail_400(request):
+  return httpx.Response(400, json={"error": {"message": "unsupported key my-live-key and sk-abc1234567890xyz"}})
+
+ with pytest.raises(Fault) as fault:
+  asyncio.run(probe("https://example.test/v1", "fixture", "my-live-key", transport=httpx.MockTransport(fail_400)))
+ assert fault.value.code == "PROVIDER_UNAVAILABLE"
+ assert "my-live-key" not in str(fault.value)
+ assert "sk-abc1234567890xyz" not in str(fault.value)
+ assert "unsupported key" in str(fault.value)
+
+ def fail_429(request):
+  return httpx.Response(429, json={"detail": "rate limit hit"})
+
+ with pytest.raises(Fault) as fault_429:
+  asyncio.run(probe("https://example.test/v1", "fixture", "my-live-key", transport=httpx.MockTransport(fail_429)))
+ assert fault_429.value.code == "RATE_LIMITED"
+ assert "rate limit hit" in str(fault_429.value)
+
+ captured = []
+ def non_native_ok(request):
+  captured.append(json.loads(request.content))
+  return httpx.Response(200, json={"choices": [{"message": {"content": '{"status":"ok","message":"探测成功"}'}}]})
+
+ res = asyncio.run(probe("https://example.test/v1", "fixture", "my-live-key", native_schema=False, transport=httpx.MockTransport(non_native_ok)))
+ assert res["status"] == "ok"
+ assert "response_format" not in captured[0]
+ assert '{"status":"ok","message":"简短中文说明"}' in captured[0]["messages"][0]["content"]

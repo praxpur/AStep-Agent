@@ -15,6 +15,7 @@ from .p5_policies import derive_project_copy
 from .p6_release import export_release_bundle, external_adapters_status, release_preflight_check
 from .curriculum import ensure_builtin_curriculum, get_external_tools, init_assignment_starter, live_preview_info, open_assignment_sandbox, open_external_tool, save_external_tools
 from .providers import probe
+from .image_generation import generate_image, ImageDrafts
 from .runtime.model import CompatibleChatClient
 from .runtime.service import TaskService
 from .workspace import Workspace,only as workspace_only
@@ -22,29 +23,41 @@ import secrets
 from .storage import SCHEMA_VERSION
 WORKSPACE_METHODS={"knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","project.create","project.open","project.close","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.config.save","provider.probe","preview.capture"}
 # P3–P6 任务编排与章节工具：模型密钥仍只由主进程临时注入，UI 不能自带凭据。
-TASK_PARAMS={"task.start":{"project_id","installation_id","assignment_id","mode","intent","decisions","_api_key","_host_nonce"},"task.status":{"run_id"},"task.cancel":{"run_id"},"task.decide":{"run_id","decision_id","value"},"task.proposal":{"run_id"},"task.apply":{"run_id","proposal_id","confirm_token"},"task.runs":{"project_id"},"task.run":{"run_id"}}
+TASK_PARAMS={"task.start":{"project_id","installation_id","assignment_id","mode","intent","decisions","_api_key","_host_nonce"},"task.status":{"run_id"},"task.cancel":{"run_id"},"task.decide":{"run_id","decision_id","value","_api_key","_host_nonce"},"task.proposal":{"run_id"},"task.apply":{"run_id","proposal_id","confirm_token"},"task.runs":{"project_id"},"task.run":{"run_id"}}
 P4_P5_METHODS={"git.detect","git.status","project.derive","preview.responsive","preview.storage_verify","logic.run_cases"}
 P6_METHODS={"memory.list","memory.toggle","memory.record","memory.confirm","memory.reject","memory.edit","memory.state.set","memory.delete","memory.reset","release.check","release.adapters","release.export"}
 WORKBENCH_METHODS={"curriculum.bootstrap","curriculum.init_starter","curriculum.open_sandbox","preview.live","workspace.tools.get","workspace.tools.save","workspace.open_external","git.setup","terminal.exec"}
 TASK_METHODS=set(TASK_PARAMS)
-METHODS=WORKSPACE_METHODS|TASK_METHODS|P4_P5_METHODS|P6_METHODS|WORKBENCH_METHODS|{"system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","system.shutdown"}
-def task_dispatch(method,p,work):
+IMAGE_METHODS={"image.generate","image.chunk","image.discard","image.import"}
+METHODS=IMAGE_METHODS|WORKSPACE_METHODS|TASK_METHODS|P4_P5_METHODS|P6_METHODS|WORKBENCH_METHODS|{"system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","system.shutdown"}
+def _attach_task_model(p,work,service):
+    key=p.get("_api_key","")
+    if key or "_host_nonce" in p or "_api_key" in p:
+        if not work.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")),work.host_nonce):
+            raise Fault("AUTHORIZATION_REQUIRED","模型密钥仅由系统凭据临时注入")
+    if key:
+        if not isinstance(key,str) or len(key)>8192:
+            raise Fault("INVALID_PARAMS","模型密钥格式不合法")
+        config=work.provider_get()
+        if config.get("status")!="configured":
+            raise Fault("PROVIDER_CONFIG","未配置模型地址与模型名")
+        previous=getattr(service,"model",None)
+        if previous is not None and hasattr(previous,"close"):
+            previous.close()
+        service.model=CompatibleChatClient(config["base_url"],config["model"],key,native_schema=bool(config.get("native_schema",True)))
+def task_dispatch(method,p,work,*,background=False):
     params_only(p,TASK_PARAMS[method])
     service=work.task_service
     if method=="task.start":
-        config=work.provider_get();key=p.get("_api_key","")
-        if key or "_host_nonce" in p:
-            if not work.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")),work.host_nonce):raise Fault("AUTHORIZATION_REQUIRED","模型密钥仅由系统凭据临时注入")
-        if key:
-            if not isinstance(key,str) or len(key)>8192:raise Fault("INVALID_PARAMS","模型密钥格式不合法")
-            if config.get("status")!="configured":raise Fault("PROVIDER_CONFIG","未配置模型地址与模型名")
-            previous=getattr(service,"model",None)
-            if previous is not None and hasattr(previous,"close"):previous.close()
-            service.model=CompatibleChatClient(config["base_url"],config["model"],key,native_schema=bool(config.get("native_schema",True)))
-        return service.start(p.get("project_id",""),p.get("installation_id",""),p.get("assignment_id",""),p.get("mode","collaborate"),p.get("intent","generate"),p.get("decisions") or {})
+        if background:service.require_background_slot()
+        _attach_task_model(p,work,service)
+        return service.start(p.get("project_id",""),p.get("installation_id",""),p.get("assignment_id",""),p.get("mode","collaborate"),p.get("intent","generate"),p.get("decisions") or {},background=background)
     if method=="task.status":return service.status(p.get("run_id",""))
     if method=="task.cancel":return service.cancel(p.get("run_id",""))
-    if method=="task.decide":return service.decide(p.get("run_id",""),p.get("decision_id",""),p.get("value",""))
+    if method=="task.decide":
+        if background:service.require_background_slot()
+        _attach_task_model(p,work,service)
+        return service.decide(p.get("run_id",""),p.get("decision_id",""),p.get("value",""),background=background)
     if method=="task.proposal":return service.proposal(p.get("run_id",""))
     if method=="task.apply":return service.apply(p.get("run_id",""),p.get("proposal_id",""),p.get("confirm_token",""))
     if method=="task.runs":return service.runs(p.get("project_id"))
@@ -183,7 +196,7 @@ async def dispatch(req,tasks,work):
         return release_preflight_check(work,pid)
     if m=="release.adapters":
         params_only(p,[])
-        return external_adapters_status()
+        return external_adapters_status(work)
     if m=="release.export":
         params_only(p,["project_id","expected_revision","_authorized_path","_host_nonce"])
         pid=text_param(p,"project_id",limit=128)
@@ -224,6 +237,42 @@ async def dispatch(req,tasks,work):
     if m=="workspace.open_external":
         params_only(p,["target","project_id","path","entry"])
         return open_external_tool(work,p)
+    if m=="image.generate":
+        params_only(p,["project_id","prompt","_api_key","_host_nonce"])
+        if not work.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")), work.host_nonce):
+            raise Fault("AUTHORIZATION_REQUIRED","需要主进程注入凭据")
+        project_id=text_param(p,"project_id",limit=128)
+        prompt=text_param(p,"prompt",limit=2000)
+        _,_,_,rev=work.current(project_id)
+        config=work.provider_get()
+        result=await generate_image(config.get("base_url",""),p.get("_api_key",""),prompt)
+        return work.image_drafts.add(project_id,rev,prompt,result)
+    if m in {"image.chunk","image.discard","image.import"}:
+        params_only(p,["project_id","draft_id","offset","operation_id","author","license"])
+        project_id=text_param(p,"project_id",limit=128)
+        draft_id=text_param(p,"draft_id",limit=128)
+        if m=="image.chunk":return work.image_drafts.chunk(draft_id,project_id,p.get("offset",0))
+        if m=="image.discard":
+            work.image_drafts.discard(draft_id,project_id)
+            return {"discarded":True}
+        import base64
+        import uuid
+        from .workspace import digest
+        item=work.image_drafts.get(draft_id,project_id)
+        data=base64.b64decode(item["result"]["base64"],validate=True)
+        ext={"image/png":".png","image/jpeg":".jpg","image/webp":".webp"}[item["result"]["mime"]]
+        hash=digest(data)
+        name="assets/"+hash[:16]+ext
+        operation_id=text_param(p,"operation_id",limit=128)
+        author=text_param(p,"author",default="AI生成",limit=200).strip() or "AI生成"
+        license_val=text_param(p,"license",default="unknown",limit=500).strip() or "unknown"
+        result=work.mutate(project_id,item["revision"],{name:data},operation_id,"asset.import",{"path":name,"hash":hash,"origin":"ai_generated","model":item["result"]["model"],"prompt":item["prompt"]})
+        work.db.execute("INSERT INTO assets VALUES(?,?,?,?,?,?,?,?)",(str(uuid.uuid4()),project_id,name,hash,"AI生成："+item["result"]["model"],author,license_val,__import__("time").time()))
+        work.db.execute("INSERT OR IGNORE INTO generated_asset_sources VALUES(?,?,?,?,?,?)",(project_id,name,hash,item["result"]["model"],item["prompt"],__import__("time").time()))
+        work.db.commit()
+        work.image_drafts.discard(draft_id,project_id)
+        result.update(path=name,source_review="unknown" if license_val=="unknown" else "recorded",model=item["result"]["model"])
+        return result
     if m=="provider.probe":
         workspace_only(p,{"_api_key","_host_nonce"})
         if not work.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")),work.host_nonce):raise Fault("AUTHORIZATION_REQUIRED","模型密钥仅由系统凭据临时注入")
@@ -231,7 +280,7 @@ async def dispatch(req,tasks,work):
         result=await probe(config.get("base_url",""),config.get("model",""),p.get("_api_key",""),config.get("native_schema",True))
         if result.get("status")=="ok":work.db.execute("UPDATE providers SET verified=? WHERE id='primary'",(json.dumps(result["capabilities"]),));work.db.commit()
         return result
-    if m in TASK_METHODS:return task_dispatch(m,p,work)
+    if m in TASK_METHODS:return task_dispatch(m,p,work,background=getattr(work,"background_task_dispatch",False))
     if m in WORKSPACE_METHODS:return work.dispatch(m,p)
     if m=="system.health":
         params_only(p,[])
@@ -268,7 +317,9 @@ async def serve():
     data_dir=os.environ.get("FLA_DATA_DIR") or str(Path(os.environ.get("LOCALAPPDATA",str(Path.home()/".local/share")))/"FrontendLearningAgent"/"agent")
     work=Workspace(data_dir,os.environ.get("FLA_HOST_NONCE",""))
     # 单例编排服务：构造时会把残留的 running/validating 收敛为 interrupted，不重放副作用。
+    work.image_drafts=ImageDrafts()
     work.task_service=TaskService(work)
+    work.background_task_dispatch=True
     def send(value):
         encoded=json.dumps(value,ensure_ascii=False,separators=(",",":"))
         if len(encoded.encode())>MAX_LINE:encoded=json.dumps({"v":1,"id":value.get("id"),"error":{"code":"SIZE_LIMIT","message":"结果超过协议上限","details":{},"retryable":False}})
@@ -301,7 +352,8 @@ async def serve():
         for task in remaining:task.cancel()
         await asyncio.gather(*remaining,return_exceptions=True)
         # 模型客户端持有连接，先关闭再关数据库；密钥不在日志或数据库中。
-        model=getattr(getattr(work,"task_service",None),"model",None)
+        await work.task_service.drain()
+        model=work.task_service.model
         if model is not None and hasattr(model,"close"):model.close()
         work.close()
 def main():
@@ -315,3 +367,7 @@ def main():
             timed_out=isinstance(exc,BrowserTimeout)
             sys.stdout.write(json.dumps({"error_code":"TOOL_TIMEOUT" if timed_out else "BROWSER_UNAVAILABLE","error":"浏览器页面超时，已关闭工作进程树" if timed_out else "内置浏览器组件启动失败或已损坏，独立预览暂不可用；本地编辑、快照、课程阅读与静态导出仍可使用。","details":{"non_browser_features_available":True}},ensure_ascii=False))
     else:asyncio.run(serve())
+
+
+if __name__ == "__main__":
+    main()

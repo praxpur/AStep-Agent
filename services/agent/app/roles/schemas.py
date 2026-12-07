@@ -7,9 +7,9 @@
 """
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 RoleName = Literal[
     "environment",
@@ -39,10 +39,26 @@ class Handoff(StrictModel):
     reason: str = Field(min_length=1, max_length=300)
 
 
+class PatchEdit(StrictModel):
+    search: str = Field(min_length=1, max_length=12000)
+    replace: str = Field(default="", max_length=24000)
+
+
 class PatchChange(StrictModel):
     path: str = Field(min_length=1, max_length=240)
-    content: str | None = Field(default=None, description="null 表示删除该文件")
+    content: str | None = Field(default=None, description="文件的完整内容；新建或短文件重写时使用，与 edits 二选一")
+    edits: list[PatchEdit] | None = Field(
+        default=None,
+        max_length=30,
+        description="局部精确替换列表，与 content 二选一；对截断文件或局部修改优先使用 edits",
+    )
     rationale: str = Field(default="", max_length=600)
+
+    @model_validator(mode="after")
+    def validate_content_or_edits(self) -> "PatchChange":
+        if self.content is not None and self.edits:
+            raise ValueError("同一文件的 content 与 edits 只能二选一")
+        return self
 
     @field_validator("path")
     @classmethod
@@ -61,7 +77,7 @@ class PatchChange(StrictModel):
 
 class PatchProposal(StrictModel):
     summary: str = Field(min_length=1, max_length=2000)
-    changes: list[PatchChange] = Field(min_length=1, max_length=20)
+    changes: list[PatchChange] = Field(max_length=20, description="无法合规完成请求时返回空列表，并在 summary 中说明原因")
     handoff: Handoff | None = None
 
 
@@ -79,6 +95,7 @@ class Finding(StrictModel):
     path: str = Field(default="", max_length=240)
     line: int = Field(default=1, ge=1, le=1_000_000)
     hint: str = Field(default="", max_length=600)
+    evidence: str = Field(default="", max_length=400, description="从给出的文件摘录逐字复制一段同一行的源码；无法引用时留空")
 
 
 class DiagnosticReport(StrictModel):
@@ -103,6 +120,51 @@ SCHEMAS: dict[str, type[StrictModel]] = {
 }
 
 
+_WIRE_CONSTRAINT_STRIP_KEYS = frozenset(
+    {
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+        "pattern",
+        "format",
+    }
+)
+
+
+def simplify_json_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """裁剪会引起模型受限解码（如 Google AI Studio / Gemini FST）状态爆炸的量化与正则约束。
+
+    仅用于发送给模型接口的 wire schema；完整字段长度、数组上限与正则校验仍由 ``schema_model`` 在本地执行。
+    """
+
+    def _clean(node: Any) -> Any:
+        if isinstance(node, list):
+            return [_clean(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        cleaned: dict[str, Any] = {}
+        for key, value in node.items():
+            if key in _WIRE_CONSTRAINT_STRIP_KEYS:
+                continue
+            if key in ("properties", "$defs", "definitions") and isinstance(value, dict):
+                cleaned[key] = {
+                    prop_name: _clean(prop_schema)
+                    for prop_name, prop_schema in value.items()
+                }
+            else:
+                cleaned[key] = _clean(value)
+        return cleaned
+
+    result = _clean(schema)
+    return result if isinstance(result, dict) else {}
+
+
 def schema_model(output_type: str) -> type[StrictModel]:
     try:
         return SCHEMAS[output_type]
@@ -111,4 +173,4 @@ def schema_model(output_type: str) -> type[StrictModel]:
 
 
 def json_schema(output_type: str) -> dict:
-    return schema_model(output_type).model_json_schema()
+    return simplify_json_schema(schema_model(output_type).model_json_schema())

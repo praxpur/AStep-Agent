@@ -11,18 +11,22 @@
 """
 from __future__ import annotations
 
+import asyncio
+from contextlib import contextmanager
 import difflib
 import json
+import re
 import threading
 import time
 import uuid
+from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
 
 from ..curriculum import allowed_roles_for_chapter
 from ..git_assist import git_status_summary
-from ..paths import inside
+from ..paths import MEDIA_EXT, inside, is_reference_answer, sensitive_kinds
 from ..policy import PASS, Verdict
 from ..protocol import Fault
 from ..roles import ROLES, get_role, output_for_intent, role_for, schema_model
@@ -39,7 +43,7 @@ from .apply import (
 from .budget import Budget
 from .checkpoint import recover as recover_runs
 from .graph import build_graph
-from .model import ModelClient, ModelOutputError, ProviderError
+from .model import ModelCancelledError, ModelClient, ModelOutputError, ProviderError
 from .staging import Staging
 from .state import (
     TERMINAL,
@@ -78,6 +82,15 @@ def _jsonable(value: Any) -> Any:
     return str(value)
 
 
+class PatchApplyError(Exception):
+    """增量替换或截断防护校验失败，用于驱动模型自修复。"""
+
+    def __init__(self, errors: list[dict[str, str]]):
+        self.errors = errors
+        message = errors[0]["msg"] if errors else "补丁应用失败"
+        super().__init__(message)
+
+
 class TaskService:
     """单进程同步编排。线程安全边界：cancel 可从任意线程置位事件。"""
 
@@ -91,6 +104,10 @@ class TaskService:
         self._policies: dict[tuple[str, str], Any] = {}
         self._policy_errors: dict[tuple[str, str], dict[str, Any]] = {}
         self.graph = build_graph(self)
+        self._async_graph = None
+        self._active_task: asyncio.Task | None = None
+        self._active_run_id: str | None = None
+        self._stream_progress: dict[str, dict[str, Any]] = {}
         self.recovered = recover_runs(self)
 
     # ================================================================== 公开 API
@@ -102,7 +119,10 @@ class TaskService:
         mode: str,
         intent: str,
         decisions: dict[str, Any] = {},
+        *, background: bool = False,
     ) -> dict[str, Any]:
+        if background:
+            self.require_background_slot()
         project_id = self._text(project_id, "project_id", 128)
         installation_id = self._text(installation_id, "installation_id", 128, allow_empty=True)
         assignment_id = self._text(assignment_id, "assignment_id", 128, allow_empty=True)
@@ -168,7 +188,7 @@ class TaskService:
             "repairs": 0,
             "handoffs": 0,
             "context": {
-                "project_files": sorted(manifest),
+                "project_files": sorted(rel for rel in manifest if not is_reference_answer(rel)),
                 "project_root": str(root),
                 "mode": mode,
                 "decisions": decisions,
@@ -211,7 +231,7 @@ class TaskService:
 
         state["status"] = "running"
         self._persist(state, "load_context")
-        self._invoke(state)
+        self._launch(state, background=background)
         return self._start_result(run_id)
 
     def status(self, run_id: str) -> dict[str, Any]:
@@ -240,6 +260,7 @@ class TaskService:
             "handoff_log": list(state.get("handoff_log") or []),
             "repairs": state.get("repairs", 0),
             "handoffs": state.get("handoffs", 0),
+            "stream_progress": self._stream_progress.get(run_id),
             "result": state.get("output"),
             "finished_at": row["finished_at"],
         }
@@ -247,9 +268,11 @@ class TaskService:
     def cancel(self, run_id: str) -> dict[str, Any]:
         row = self._run_row(run_id)
         if row["status"] in TERMINAL:
+            self._stream_progress.pop(run_id, None)
             return {"run_id": run_id, "cancelled": False, "status": row["status"]}
         event = self._cancels.setdefault(run_id, threading.Event())
         event.set()
+        self._stream_progress.pop(run_id, None)
         state = self._state_from_row(row)
         state["status"] = "cancelled"
         state["reason"] = "cancelled_by_user"
@@ -262,9 +285,23 @@ class TaskService:
             self.work.emit(row["project_id"], "run.cancelled", {"run_id": run_id})
         except Exception:
             pass
+        if self._active_run_id == run_id:
+            model = self.model
+            if model is not None and hasattr(model, "close"):
+                try:
+                    model.close()
+                except Exception:
+                    pass
+            task = self._active_task
+            if task is not None and not task.done():
+                task.cancel()
+            self._active_task = None
+            self._active_run_id = None
         return {"run_id": run_id, "cancelled": True, "status": "cancelled"}
 
-    def decide(self, run_id: str, decision_id: str, value: Any) -> dict[str, Any]:
+    def decide(self, run_id: str, decision_id: str, value: Any, *, background: bool = False) -> dict[str, Any]:
+        if background:
+            self.require_background_slot()
         row = self._run_row(run_id)
         if row["status"] != "waiting_student":
             raise Fault("INVALID_STATE", "只有等待学生选择时才能提交决定")
@@ -288,7 +325,7 @@ class TaskService:
         state["entry"] = "optional_student_choice"
         state["status"] = "running"
         self._persist(state, "optional_student_choice")
-        self._invoke(state)
+        self._launch(state, background=background)
         return self._run_summary(run_id)
 
     def proposal(self, run_id: str) -> dict[str, Any]:
@@ -395,7 +432,8 @@ class TaskService:
         if not state.get("base_revision"):
             state["base_revision"] = revision
         context = dict(state.get("context") or {})
-        context["project_files"] = sorted(manifest)
+        context["project_files"] = sorted(rel for rel in manifest if not is_reference_answer(rel))
+        context["project_assets"] = self._collect_project_assets(state["project_id"], root, manifest)
         context["project_root"] = str(root)
         context["current_revision"] = revision
         context["assignment"] = self._assignment_context(
@@ -417,9 +455,14 @@ class TaskService:
             for kw in (".html", ".css", ".js", "index", "style", "app.js", "代码", "报错", "错误", "行")
         )
         if (tools is None or "read_project" in tools) and need_excerpts:
-            context["file_excerpts"] = self._read_excerpts(root, manifest)
+            excerpts = self._read_excerpts(
+                root, manifest, student_req, prefer_page=state.get("intent") == "generate"
+            )
+            context["file_excerpts"] = excerpts
+            context["truncated_files"] = self._collect_truncated_files(root, manifest, excerpts)
         else:
             context["file_excerpts"] = {}
+            context["truncated_files"] = []
         memory = getattr(self.work, "memory", None)
         if memory is not None:
             k_ids = self._policy_knowledge_ids(
@@ -612,7 +655,66 @@ class TaskService:
         self._persist(state)
         return state
 
-    def specialist(self, state: RunState) -> RunState:  # 7
+    def specialist(self, state: RunState) -> RunState:
+        steps = self._specialist_steps(state)
+        try:
+            request = next(steps)
+            while True:
+                request = steps.send(self._complete_model(state["run_id"], *request))
+        except StopIteration as result:
+            return result.value
+        finally:
+            steps.close()
+
+    async def specialist_async(self, state: RunState) -> RunState:
+        steps = self._specialist_steps(state)
+        try:
+            request = next(steps)
+            while True:
+                result = await asyncio.to_thread(self._complete_model, state["run_id"], *request)
+                request = steps.send(result)
+        except StopIteration as result:
+            return result.value
+        finally:
+            steps.close()
+
+    def _complete_model(self, run_id: str, model, messages, schema):
+        cancel_event = self._cancels.get(run_id)
+        last_update = 0.0
+
+        def on_progress(chars: int, preview: str = "") -> None:
+            nonlocal last_update
+            if cancel_event is not None and cancel_event.is_set():
+                return
+            now = time.monotonic()
+            if last_update and now - last_update < 0.2:
+                return
+            last_update = now
+            self._stream_progress[run_id] = {
+                "chars": int(chars),
+                "preview": str(preview)[-240:],
+            }
+
+        self._stream_progress[run_id] = {"chars": 0, "preview": ""}
+        try:
+            try:
+                return model.complete(
+                    messages,
+                    schema=schema,
+                    cancel_event=cancel_event,
+                    on_progress=on_progress,
+                )
+            except TypeError as exc:
+                msg = str(exc)
+                if "unexpected keyword argument" not in msg and "positional argument" not in msg:
+                    raise
+                return model.complete(messages, schema=schema)
+        except ModelOutputError as exc:
+            return {"__invalid_output__": str(exc)}
+        finally:
+            self._stream_progress.pop(run_id, None)
+
+    def _specialist_steps(self, state: RunState):  # 7
         self._tick(state, "specialist")
         if self.model is None:
             raise ProviderError("provider_unavailable", "未配置模型客户端，不能生成内容")
@@ -655,11 +757,9 @@ class TaskService:
                 policy_snapshot=state.get("policy_snapshot") or {},
                 context=state.get("context") or {},
                 feedback=state.get("feedback") or [],
+                api_key=getattr(self.model, "api_key", ""),
             )
-            try:
-                raw = self.model.complete(messages, schema=json_schema(output))
-            except ModelOutputError as exc:
-                raw = {"__invalid_output__": str(exc)}
+            raw = yield self.model, messages, json_schema(output)
             self._guard(state["run_id"])
             state["draft"] = raw
             self._persist(state)
@@ -678,10 +778,23 @@ class TaskService:
                 )
                 if target != role_id:
                     handoffs += 1
+                    reason = str(handoff.get("reason", ""))[:300]
                     log = list(state.get("handoff_log") or [])
-                    log.append({"from": role_id, "to": target, "reason": str(handoff.get("reason", ""))[:300]})
+                    log.append({"from": role_id, "to": target, "reason": reason})
                     state["handoff_log"] = log
                     state["handoffs"] = handoffs
+                    ctx = dict(state.get("context") or {})
+                    notes = list(ctx.get("handoff_notes") or [])
+                    notes.append(
+                        {
+                            "from": role_id,
+                            "to": target,
+                            "reason": reason,
+                            "summary": str(raw.get("summary", ""))[:400],
+                        }
+                    )
+                    ctx["handoff_notes"] = notes
+                    state["context"] = ctx
                     state["role_id"] = target
                     role_id = target
                     self._event(state, "role.handoff", {"to": target, "count": handoffs})
@@ -747,9 +860,46 @@ class TaskService:
         state["repair_pending"] = False
         output = output_for_intent(state["intent"])
         policy = self._policy_for(state)
-        if output == "patch_proposal":
+        if output == "patch_proposal" and state["validated"]["changes"] == []:
+            state["diagnostic"] = {"summary": state["validated"]["summary"]}
+            state["verdict"] = Verdict(PASS, (), getattr(policy, "hash", "")).as_dict()
+        elif output == "patch_proposal":
             try:
                 changes = self._changes_from_validated(state)
+            except PatchApplyError as exc:
+                repairs = int(state.get("repairs", 0))
+                budget = self._budget(state)
+                can_repair = (
+                    self.model is not None
+                    and (not hasattr(self.model, "remaining") or getattr(self.model, "remaining", 0) > 0)
+                    and repairs < budget.repair_limit
+                )
+                if can_repair:
+                    errors = list(exc.errors[:10])
+                    repairs += 1
+                    state["repairs"] = repairs
+                    budget.repairs = repairs
+                    state["feedback"] = errors
+                    state["repair_pending"] = True
+                    state["status"] = "running"
+                    self._persist(state)
+                    self._event(
+                        state,
+                        "policy.rejected",
+                        {
+                            "round": repairs,
+                            "issues": errors,
+                            "paths": [err.get("path", "") for err in errors if err.get("path")],
+                        },
+                    )
+                    return state
+                self._fail(
+                    state,
+                    "policy_denied",
+                    exc.errors[0]["msg"] if exc.errors else "补丁应用失败",
+                    {"errors": exc.errors},
+                )
+                return state
             except (KeyError, TypeError, UnicodeEncodeError):
                 self._fail(state, "schema_invalid", "提案内容无法编码为 UTF-8，已阻断")
                 return state
@@ -791,7 +941,10 @@ class TaskService:
         else:
             state["verdict"] = Verdict(PASS, (), getattr(policy, "hash", "")).as_dict()
             if output in {"diagnostic_report", "design_spec", "explain_answer"}:
-                state["diagnostic"] = state.get("validated")
+                diagnostic = state.get("validated")
+                if output == "diagnostic_report":
+                    diagnostic = self._anchor_findings(diagnostic, (state.get("context") or {}).get("file_excerpts", {}))
+                state["diagnostic"] = diagnostic
         state["feedback"] = []
         state["status"] = "running"
         self._persist(state)
@@ -800,7 +953,6 @@ class TaskService:
 
     def stage(self, state: RunState) -> RunState:  # 10
         self._tick(state, "stage")
-        changes = self._changes_from_validated(state)
         _, _, _, revision = self.work.current(state["project_id"])
         if revision != state.get("base_revision"):
             self._fail(
@@ -808,6 +960,16 @@ class TaskService:
                 "revision_conflict",
                 "生成期间项目文件发生变化，提案未暂存，未覆盖任何文件",
                 {"base_revision": state.get("base_revision"), "current_revision": revision},
+            )
+            return state
+        try:
+            changes = self._changes_from_validated(state)
+        except PatchApplyError as exc:
+            self._fail(
+                state,
+                "policy_denied",
+                exc.errors[0]["msg"] if exc.errors else "补丁应用失败",
+                {"errors": exc.errors},
             )
             return state
         proposal = self.staging.create(
@@ -866,7 +1028,7 @@ class TaskService:
         self._persist(state)
         self._event(
             state,
-            "preview.passed",
+            "policy.rechecked",
             {"checked": preview["checked"], "policy_hash": state.get("policy_hash")},
         )
         return state
@@ -966,7 +1128,7 @@ class TaskService:
             "checks": ["schema", "policy"],
         }
         if (state.get("preview") or {}).get("status") == "pass":
-            evidence["checks"].append("preview")
+            evidence["checks"].append("policy_recheck")
         if state.get("applied"):
             evidence["checks"].extend(["apply", "verify"])
         output["evidence"] = evidence
@@ -1040,33 +1202,77 @@ class TaskService:
         return state
 
     # ================================================================== 执行与持久化
-    def _invoke(self, state: RunState) -> None:
+    def require_background_slot(self) -> None:
+        if self._active_task is not None and not self._active_task.done():
+            raise Fault("BUSY", "已有智能体任务正在运行，请等待模型请求结束")
+
+    def _launch(self, state: RunState, *, background: bool) -> None:
+        if not background:
+            self._invoke(state)
+            return
+        if self._async_graph is None:
+            self._async_graph = build_graph(self, asynchronous=True)
+        self._active_run_id = state["run_id"]
+        self._active_task = asyncio.create_task(self._invoke_async(state))
+
+    async def _invoke_async(self, state: RunState) -> None:
         run_id = state["run_id"]
         try:
+            with self._handle_invocation(state):
+                await self._async_graph.ainvoke(state, {"recursion_limit": 200})
+        except asyncio.CancelledError:
+            self._cancel_state(state)
+        finally:
+            self._stream_progress.pop(run_id, None)
+            if self._active_run_id == run_id:
+                self._active_run_id = None
+                self._active_task = None
+
+    def _invoke(self, state: RunState) -> None:
+        with self._handle_invocation(state):
             self.graph.invoke(state, {"recursion_limit": 200})
-        except RunCancelled:
+
+    async def drain(self) -> None:
+        if self._active_task is not None:
+            await self._active_task
+
+    @contextmanager
+    def _handle_invocation(self, state: RunState):
+        run_id = state["run_id"]
+        try:
+            yield
+        except (RunCancelled, ModelCancelledError):
             self._cancel_state(state)
         except BudgetExceeded as exc:
             self._fail(state, "budget_exceeded", exc.message, exc.details)
         except ProviderError as exc:
-            self._fail(
-                state,
-                "provider_unavailable",
-                exc.message,
-                {"code": exc.code, "retryable": exc.retryable, **exc.details},
-            )
+            event = self._cancels.get(run_id)
+            if event is not None and event.is_set():
+                self._cancel_state(state)
+            else:
+                self._fail(
+                    state,
+                    "provider_unavailable",
+                    exc.message,
+                    {"code": exc.code, "retryable": exc.retryable, **exc.details},
+                )
         except ApplyDenied as exc:
             self._fail(state, exc.reason, exc.message, exc.details)
         except Fault as exc:
             self._fail(state, self._map_fault(exc.code), exc.message, {"code": exc.code, **exc.details})
         except Exception:
-            self._fail(state, "internal_error", "编排内部异常，已停止；未写入新文件")
+            event = self._cancels.get(run_id)
+            if event is not None and event.is_set():
+                self._cancel_state(state)
+            else:
+                self._fail(state, "internal_error", "编排内部异常，已停止；未写入新文件")
         finally:
+            self._stream_progress.pop(run_id, None)
             event = self._cancels.get(run_id)
             if event is not None and event.is_set():
                 self._cancel_state(self._state_from_row(self._run_row(run_id)))
-        self._budgets.pop(run_id, None)
-        self._cancels.pop(run_id, None)
+            self._budgets.pop(run_id, None)
+            self._cancels.pop(run_id, None)
 
     def _cancel_state(self, state: RunState) -> None:
         row = self._run_row(state["run_id"])
@@ -1220,6 +1426,8 @@ class TaskService:
             raise Fault("RUN_NOT_FOUND", "运行记录不存在")
         target = state.get("status") or row["status"]
         assert_transition(row["status"], target)
+        if target in TERMINAL or target in {"waiting_student", "waiting_apply"}:
+            self._stream_progress.pop(run_id, None)
         if node:
             state["step"] = node
             state["node"] = node
@@ -1507,14 +1715,160 @@ class TaskService:
         validated = state.get("validated") or {}
         if not isinstance(validated, dict):
             raise KeyError("validated")
+        context = state.get("context") if isinstance(state.get("context"), dict) else {}
+        truncated_files = set(context.get("truncated_files") or ())
+        raw_changes = validated.get("changes", [])
+        root: Path | None = None
+        if any(isinstance(item, dict) and item.get("edits") for item in raw_changes):
+            _, root, _, _ = self.work.current(state["project_id"])
         changes: dict[str, bytes | None] = {}
-        for item in validated.get("changes", []):
+        for idx, item in enumerate(raw_changes):
             path = item["path"]
             content = item.get("content")
-            changes[path] = None if content is None else content.encode("utf-8")
+            edits = item.get("edits")
+            if content is not None:
+                if "…（已截断）" in content:
+                    raise PatchApplyError(
+                        [
+                            {
+                                "loc": f"changes.{idx}.content",
+                                "path": path,
+                                "type": "TRUNCATION_MARKER_FORBIDDEN",
+                                "msg": f"文件 {path} 的 content 包含截断标记“…（已截断）”，禁止提交不完整内容，请改用 edits 局部替换",
+                            }
+                        ]
+                    )
+                if path in truncated_files:
+                    raise PatchApplyError(
+                        [
+                            {
+                                "loc": f"changes.{idx}.content",
+                                "path": path,
+                                "type": "TRUNCATED_FILE_REQUIRES_EDITS",
+                                "msg": f"文件 {path} 在上下文中被截断，禁止使用 content 整文件覆盖；请改用 edits 列表进行局部精确替换",
+                            }
+                        ]
+                    )
+                changes[path] = content.encode("utf-8")
+            elif edits:
+                assert root is not None
+                if path in changes and changes[path] is not None:
+                    text = changes[path].decode("utf-8")
+                else:
+                    try:
+                        target = inside(root, path)
+                    except Fault as exc:
+                        raise PatchApplyError(
+                            [
+                                {
+                                    "loc": f"changes.{idx}.path",
+                                    "path": path,
+                                    "type": exc.code,
+                                    "msg": exc.message,
+                                }
+                            ]
+                        ) from None
+                    if not target.is_file():
+                        raise PatchApplyError(
+                            [
+                                {
+                                    "loc": f"changes.{idx}.edits",
+                                    "path": path,
+                                    "type": "EDIT_TARGET_MISSING",
+                                    "msg": f"文件 {path} 不存在，无法应用 edits 局部替换；新建文件请使用 content",
+                                }
+                            ]
+                        )
+                    try:
+                        text = target.read_bytes().decode("utf-8-sig")
+                    except (OSError, UnicodeDecodeError) as exc:
+                        raise PatchApplyError(
+                            [
+                                {
+                                    "loc": f"changes.{idx}.edits",
+                                    "path": path,
+                                    "type": "EDIT_READ_FAILED",
+                                    "msg": f"无法读取现有文件 {path}：{exc}",
+                                }
+                            ]
+                        ) from None
+                text = self._apply_patch_edits(path, idx, text, edits)
+                changes[path] = text.encode("utf-8")
+            else:
+                changes[path] = None
         if not changes:
             raise KeyError("changes")
         return changes
+
+    @staticmethod
+    def _apply_patch_edits(
+        path: str, change_idx: int, text: str, edits: list[dict[str, Any]]
+    ) -> str:
+        for edit_idx, edit in enumerate(edits):
+            search = edit.get("search", "")
+            replace = edit.get("replace", "")
+            if "…（已截断）" in replace:
+                raise PatchApplyError(
+                    [
+                        {
+                            "loc": f"changes.{change_idx}.edits.{edit_idx}.replace",
+                            "path": path,
+                            "type": "TRUNCATION_MARKER_FORBIDDEN",
+                            "msg": f"文件 {path} 第 {edit_idx + 1} 条 edit 的 replace 包含截断标记“…（已截断）”，请提供完整替换文本",
+                        }
+                    ]
+                )
+            count = text.count(search)
+            if count == 1:
+                text = text.replace(search, replace, 1)
+                continue
+            if count > 1:
+                raise PatchApplyError(
+                    [
+                        {
+                            "loc": f"changes.{change_idx}.edits.{edit_idx}.search",
+                            "path": path,
+                            "type": "EDIT_AMBIGUOUS",
+                            "msg": f"文件 {path} 第 {edit_idx + 1} 条 edit 的 search 匹配到 {count} 处，请扩大 search 上下文使其在文件中唯一",
+                        }
+                    ]
+                )
+            norm_search = search.replace("\r\n", "\n")
+            norm_replace = replace.replace("\r\n", "\n")
+            pattern = re.compile(r"\r?\n".join(re.escape(part) for part in norm_search.split("\n")))
+            matches = list(pattern.finditer(text))
+            if len(matches) == 1:
+                match = matches[0]
+                matched_slice = match.group(0)
+                if "\r\n" in matched_slice or ("\n" not in matched_slice and "\r\n" in text):
+                    line_sep = "\r\n"
+                else:
+                    line_sep = "\n"
+                adapted_replace = norm_replace.replace("\n", line_sep)
+                text = text[:match.start()] + adapted_replace + text[match.end():]
+                continue
+            if len(matches) > 1:
+                raise PatchApplyError(
+                    [
+                        {
+                            "loc": f"changes.{change_idx}.edits.{edit_idx}.search",
+                            "path": path,
+                            "type": "EDIT_AMBIGUOUS",
+                            "msg": f"文件 {path} 第 {edit_idx + 1} 条 edit 的 search 匹配到 {len(matches)} 处，请扩大 search 上下文使其在文件中唯一",
+                        }
+                    ]
+                )
+            raise PatchApplyError(
+                [
+                    {
+                        "loc": f"changes.{change_idx}.edits.{edit_idx}.search",
+                        "path": path,
+                        "type": "EDIT_NOT_FOUND",
+                        "msg": f"文件 {path} 第 {edit_idx + 1} 条 edit 未找到匹配的 search 片段，请逐字核对源码（不要包含行号前缀）",
+                    }
+                ]
+            )
+        return text
 
     def _diff_project(self, project_id: str, changes: dict[str, bytes | None]) -> list[dict[str, Any]]:
         try:
@@ -1683,12 +2037,51 @@ class TaskService:
             return None
 
     @staticmethod
-    def _read_excerpts(root, manifest: dict[str, str]) -> dict[str, str]:
+    def _anchor_findings(diagnostic: dict, excerpts: dict[str, str]) -> dict:
+        findings = []
+        for finding in diagnostic.get("findings", []):
+            snippet = finding.get("evidence", "").strip()
+            path = finding.get("path", "")
+            matches = [
+                line for line, text in enumerate(excerpts.get(path, "").splitlines(), 1)
+                if len(snippet) >= 5 and snippet in text
+            ]
+            copy = dict(finding, location_verified=len(matches) == 1)
+            if copy["location_verified"]:
+                copy["line"] = matches[0]
+            else:
+                copy["path"] = path if path in excerpts else ""
+                copy.pop("line", None)
+            findings.append(copy)
+        return dict(diagnostic, findings=findings)
+
+    @staticmethod
+    def _read_excerpts(
+        root, manifest: dict[str, str], student_request: str = "", *, prefer_page: bool = False
+    ) -> dict[str, str]:
         """读取项目内有限量的 HTML/CSS/JS 文本内容供生成与诊断引用，不含二进制与敏感文件。"""
         excerpts: dict[str, str] = {}
         total = 0
-        for rel in sorted(manifest):
-            if len(excerpts) >= 6 or total >= 10000:
+        request = student_request.casefold()
+        entry_page = None
+        if prefer_page:
+            pages = (
+                rel for rel in manifest
+                if rel.lower().endswith((".html", ".htm")) and not is_reference_answer(rel)
+            )
+            entry_page = min(pages, key=lambda rel: (rel.casefold() != "index.html", rel.count("/"), rel), default=None)
+
+        def priority(rel: str) -> tuple[int, int, int, str]:
+            name = rel.rsplit("/", 1)[-1].casefold()
+            return (0 if name in request else 1,
+                    0 if ("问卷" in request or "表单" in request) and ("questionnaire" in name or "register" in name) else 1,
+                    0 if rel == entry_page else 1,
+                    rel)
+
+        for rel in sorted(manifest, key=priority):
+            if is_reference_answer(rel):
+                continue
+            if len(excerpts) >= 8 or total >= 28000:
                 break
             lower = rel.lower()
             if not lower.endswith((".html", ".htm", ".css", ".js")):
@@ -1696,17 +2089,87 @@ class TaskService:
             try:
                 target = inside(root, rel)
                 raw = target.read_bytes()
-                if len(raw) > 32768:
+                if len(raw) > 262144:
                     continue
                 text = raw.decode("utf-8-sig")
             except (Fault, OSError, UnicodeDecodeError):
                 continue
-            snippet = text[:3000]
-            if len(text) > 3000:
+            if sensitive_kinds(text):
+                continue
+            snippet = text[:12000]
+            if len(text) > 12000:
+                snippet = snippet.rsplit("\n", 1)[0] if "\n" in snippet else ""
                 snippet += "\n…（已截断）"
             excerpts[rel] = snippet
             total += len(snippet)
         return excerpts
+
+    @staticmethod
+    def _collect_truncated_files(
+        root: Path, manifest: dict[str, str], excerpts: dict[str, str]
+    ) -> list[str]:
+        truncated: list[str] = []
+        for rel in sorted(manifest):
+            if is_reference_answer(rel):
+                continue
+            if not rel.lower().endswith((".html", ".htm", ".css", ".js")):
+                continue
+            if rel in excerpts:
+                if excerpts[rel].endswith("\n…（已截断）"):
+                    truncated.append(rel)
+                continue
+            try:
+                target = inside(root, rel)
+                if target.stat().st_size > 262144:
+                    truncated.append(rel)
+                    continue
+                text = target.read_bytes().decode("utf-8-sig")
+            except (Fault, OSError, UnicodeDecodeError):
+                continue
+            if not sensitive_kinds(text):
+                truncated.append(rel)
+        return truncated
+
+    def _collect_project_assets(
+        self, project_id: str, root: Path, manifest: dict[str, str]
+    ) -> list[dict[str, Any]]:
+        """汇总项目内媒体资源与素材元数据，供全局素材助手与独立审查使用。"""
+        recorded: dict[str, dict[str, Any]] = {}
+        list_assets = getattr(self.work, "list_assets", None)
+        if callable(list_assets):
+            try:
+                for item in list_assets(project_id, manifest):
+                    recorded[item["path"]] = item
+            except Exception:
+                recorded = {}
+        items: list[dict[str, Any]] = []
+        for rel in sorted(manifest):
+            if is_reference_answer(rel):
+                continue
+            ext = Path(rel).suffix.lower()
+            is_media = ext in MEDIA_EXT
+            is_text_material = ext == ".txt" or "素材" in rel
+            if not is_media and not is_text_material and rel not in recorded:
+                continue
+            meta = recorded.get(rel)
+            entry: dict[str, Any] = {
+                "path": rel,
+                "kind": "media" if is_media else "text_material",
+                "author": meta.get("author", "unknown") if meta else "starter_or_local",
+                "license": meta.get("license", "unknown") if meta else "unknown",
+            }
+            if meta and meta.get("origin_name"):
+                entry["origin_name"] = meta["origin_name"]
+            if meta and meta.get("generated"):
+                entry["generated"] = meta["generated"]
+            try:
+                entry["size"] = inside(root, rel).stat().st_size
+            except (Fault, OSError):
+                pass
+            items.append(entry)
+            if len(items) >= 60:
+                break
+        return items
 
     def _policy_problem(
         self, key: tuple[str, str], code: str, message: str, details: dict[str, Any] | None = None

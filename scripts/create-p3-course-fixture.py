@@ -2,7 +2,7 @@
 
 不修改 `courses/frontend/package/` 原稿草稿（其第 3 章保持 outline_only 与空规则）。
 本脚本仅将 `tests/fixtures/p3-corpus/ch03.policy.candidate.json` 装入一个独立试行课程目录
-（默认输出到 `artifacts/p3-ch03-trial-course`），保留真实 10 章/13 项目结构并重算 `file_hashes`。
+（默认输出到 `artifacts/fixtures/p3-ch03-trial-course`），保留真实 10 章/13 项目结构并重算 `file_hashes`。
 """
 from __future__ import annotations
 
@@ -54,5 +54,5 @@ def build_p3_trial_course(destination: Path) -> Path:
 
 
 if __name__ == "__main__":
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "artifacts" / "p3-ch03-trial-course"
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "artifacts" / "fixtures" / "p3-ch03-trial-course"
     print(build_p3_trial_course(out))

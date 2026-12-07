@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import * as monaco from 'monaco-editor';
@@ -136,6 +135,67 @@ self.MonacoEnvironment = {
   },
 };
 
+const HTML_VOID_TAGS = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+  'link', 'meta', 'param', 'source', 'track', 'wbr',
+]);
+
+let monacoEnhancementsRegistered = false;
+function ensureMonacoEnhancements() {
+  if (monacoEnhancementsRegistered) return;
+  monacoEnhancementsRegistered = true;
+
+  const htmlTags = [
+    'html', 'head', 'title', 'meta', 'link', 'style', 'body',
+    'header', 'nav', 'main', 'section', 'article', 'aside', 'footer',
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'div', 'span', 'br', 'hr',
+    'ul', 'ol', 'li', 'dl', 'dt', 'dd',
+    'a', 'img', 'figure', 'figcaption', 'audio', 'video', 'source',
+    'strong', 'em', 'blockquote', 'code', 'pre',
+    'table', 'thead', 'tbody', 'tr', 'th', 'td',
+    'form', 'label', 'input', 'textarea', 'button', 'select', 'option',
+  ];
+
+  monaco.languages.registerCompletionItemProvider('html', {
+    provideCompletionItems(model, position) {
+      const linePrefix = model.getLineContent(position.lineNumber).slice(0, position.column - 1);
+      // Already inside <...> tag or attribute context: let Monaco's built-in HTML worker handle it
+      const lastLt = linePrefix.lastIndexOf('<');
+      const lastGt = linePrefix.lastIndexOf('>');
+      if (lastLt > lastGt) return { suggestions: [] };
+
+      const word = model.getWordUntilPosition(position);
+      const range = {
+        startLineNumber: position.lineNumber,
+        endLineNumber: position.lineNumber,
+        startColumn: word.startColumn,
+        endColumn: word.endColumn,
+      };
+
+      const suggestions: monaco.languages.CompletionItem[] = htmlTags.map((tag) => {
+        const isVoid = HTML_VOID_TAGS.has(tag);
+        let insertText = isVoid ? `<${tag}>$0` : `<${tag}>$0</${tag}>`;
+        if (tag === 'a') insertText = '<a href="$1">$0</a>';
+        else if (tag === 'img') insertText = '<img src="$1" alt="$2" />';
+        else if (tag === 'link') insertText = '<link rel="stylesheet" href="$1" />';
+        else if (tag === 'meta') insertText = '<meta name="$1" content="$2" />';
+        else if (tag === 'input') insertText = '<input type="$1" name="$2" />';
+
+        return {
+          label: tag,
+          kind: monaco.languages.CompletionItemKind.Snippet,
+          documentation: `HTML <${tag}> 标签`,
+          insertText,
+          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+          range,
+        };
+      });
+
+      return { suggestions };
+    },
+  });
+}
+
 function eventLabel(kind: string) {
   return (
     ({
@@ -147,6 +207,8 @@ function eventLabel(kind: string) {
       'project.changed': '项目修改已保存',
       'snapshot.created': '快照已创建',
       'operation.recovered': '已恢复未完成的写入',
+      'policy.rechecked': '静态章节策略复核通过',
+      'preview.passed': '静态章节策略复核通过',
       'preview.captured': '浏览器检查已完成',
       'project.exported': '静态站点已导出',
       'provider.configured': '模型设置已保存',
@@ -486,7 +548,7 @@ type DragSession =
   | { kind: 'center'; startX: number; startVal: number; splitWidth: number; latest: number }
   | { kind: 'terminal'; startY: number; startVal: number; maxVal: number; latest: number };
 
-function Workbench() {
+export default function Workbench() {
   const editBox = useRef<HTMLDivElement>(null);
   const ideGridRef = useRef<HTMLDivElement>(null);
   const centerPaneRef = useRef<HTMLElement>(null);
@@ -519,8 +581,9 @@ function Workbench() {
   const [curriculum, setCurriculum] = useState<CurriculumInfo | null>(null);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('P01');
   const [selectedRoleId, setSelectedRoleId] = useState('environment');
+  const [roleSwitchSignal, setRoleSwitchSignal] = useState(0);
 
-  const [viewMode, setViewMode] = useState<'code' | 'split' | 'preview'>('split');
+  const [viewMode, setViewMode] = useState<'code' | 'split' | 'preview'>('code');
   const [themeMode, setThemeMode] = useState<ThemeMode>(readThemeMode);
   const [systemDark, setSystemDark] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches)
@@ -542,6 +605,7 @@ function Workbench() {
   );
   const [resizing, setResizing] = useState<'left' | 'right' | 'center' | 'terminal' | null>(null);
   const [livePreview, setLivePreview] = useState<LivePreviewInfo | null>(null);
+  const [previewImage, setPreviewImage] = useState<{ path: string; url: string; size: number } | null>(null);
   const [previewEntry, setPreviewEntry] = useState('index.html');
   const [previewNonce, setPreviewNonce] = useState(1);
   const [vpWidth, setVpWidth] = useState<number>(0);
@@ -570,7 +634,6 @@ function Workbench() {
   const [snapPage, setSnapPage] = useState(0);
   const [eventPage, setEventPage] = useState(0);
   const [roleFilter, setRoleFilter] = useState<'all' | 'chapter_lead' | 'collaborator'>('all');
-  const [rolePage, setRolePage] = useState(0);
 
   const [projectName, setProjectName] = useState('我的前端项目');
   const [parent, setParent] = useState<{ token: string; display_path: string } | null>(null);
@@ -646,7 +709,8 @@ function Workbench() {
     return window.confirm('当前文件有未保存修改。继续切换时会保留本地草稿，稍后打开此文件可恢复。');
   }
 
-  const modalOpen = Boolean(dialog || externalDiff || restore || proposalDiff);
+  const modalOpen = Boolean(dialog);
+  const inlineDiffOpen = Boolean(externalDiff || restore || proposalDiff);
   useEffect(() => {
     if (modalOpen) {
       if (!lastFocusedRef.current && document.activeElement instanceof HTMLElement) {
@@ -663,7 +727,7 @@ function Workbench() {
       lastFocusedRef.current = null;
       if (previous.isConnected) previous.focus();
     }
-  }, [modalOpen, dialog, externalDiff, restore, proposalDiff]);
+  }, [modalOpen, dialog]);
 
   function closeModal() {
     if (busyRef.current) return;
@@ -680,13 +744,13 @@ function Workbench() {
   }
 
   useEffect(() => {
-    if (!modalOpen) return;
+    if (!modalOpen && !inlineDiffOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeModal();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalOpen, dialog, externalDiff, restore, proposalDiff]);
+  }, [modalOpen, inlineDiffOpen, dialog, externalDiff, restore, proposalDiff]);
 
   async function syncEvents() {
     if (!databaseId.current) return;
@@ -720,7 +784,7 @@ function Workbench() {
   }
   syncFn.current = syncEvents;
 
-  async function refreshLivePreview(projectId: string, preferredEntry?: string) {
+  async function refreshLivePreview(projectId: string, preferredEntry?: string): Promise<LivePreviewInfo | null> {
     try {
       const info = await rpc<LivePreviewInfo>('preview.live', {
         project_id: projectId,
@@ -729,12 +793,16 @@ function Workbench() {
       setLivePreview(info);
       setPreviewEntry(info.entry);
       setPreviewNonce((n) => n + 1);
+      return info;
     } catch {
       setLivePreview(null);
+      setPreviewImage(null);
+      return null;
     }
   }
 
   async function loadFile(id: string, path: string, keepDraft = true) {
+    setPreviewImage(null);
     const data = await rpc<FileData>('file.read', { project_id: id, path });
     let value = data.text;
     let base = data.text;
@@ -812,10 +880,11 @@ function Workbench() {
       setDirty(false);
     }
     await refreshLivePreview(id, chosen && /\.html?$/i.test(chosen) ? chosen : 'index.html');
-    report(
-      current.blocked ? '项目因未知外部修改暂停写入；文件和快照已保留。' : `已打开 ${current.name}`,
-      !!current.blocked
-    );
+    if (current.blocked) {
+      report('项目因未知外部修改暂停写入；文件和快照已保留。', true);
+    } else {
+      report('');
+    }
   }
 
   function syncAssignmentSelection(assignmentId: string, currData: CurriculumInfo | null) {
@@ -823,7 +892,11 @@ function Workbench() {
     const assign = currData?.assignments.find((a) => a.id === assignmentId);
     if (assign) {
       const ch = currData?.chapters.find((c) => c.chapter_id === assign.chapter_id);
-      if (ch) setSelectedRoleId(ch.lead_role);
+      if (ch) {
+        setSelectedRoleId((prev) =>
+          prev === 'tutor' || prev === 'review' || prev === 'asset' ? prev : ch.lead_role
+        );
+      }
     }
   }
 
@@ -845,7 +918,6 @@ function Workbench() {
     setCurriculum(curr);
     setToolsCfg(tCfg);
     if (tCfg.preview_mode === 'browser_tab') setViewMode('preview');
-    else if (tCfg.preview_mode === 'split') setViewMode('split');
 
     if (curr.chapters.length) {
       const ch01 = curr.chapters[0];
@@ -881,6 +953,34 @@ function Workbench() {
       markBusy(false);
     }
   }
+
+  function reconnectBackend(notice: string) {
+    return operation(async () => {
+      rememberDraft();
+      await invoke('agent_restart');
+      await initialize();
+      report(notice);
+    });
+  }
+
+  useEffect(() => {
+    const hot = import.meta.hot;
+    if (!hot) return;
+    let retry: number | undefined;
+    const reload = () => {
+      window.clearTimeout(retry);
+      if (busyRef.current) {
+        retry = window.setTimeout(reload, 250);
+      } else {
+        void reconnectBackend('Python 后端已重新加载，工作区已恢复。');
+      }
+    };
+    hot.on('fla:backend-change', reload);
+    return () => {
+      window.clearTimeout(retry);
+      hot.off('fla:backend-change', reload);
+    };
+  }, []);
 
   async function saveFile() {
     const f = fileRef.current;
@@ -947,6 +1047,7 @@ function Workbench() {
       setConflict(false);
       setSnapshots([]);
       setLivePreview(null);
+      setPreviewImage(null);
       setPreviewEntry('index.html');
       setExternalDiff(null);
       setProposalDiff(null);
@@ -955,7 +1056,7 @@ function Workbench() {
       } catch {
         setGitInfo(null);
       }
-      report('已关闭当前项目；可新建、打开本地目录或载入独立项目沙盒。');
+      report('');
     });
   }
 
@@ -987,11 +1088,11 @@ function Workbench() {
       }
       syncAssignmentSelection(assignmentId, curriculum);
       await openRecent(res.project.project_id, undefined, false);
-      report(
-        isReset
-          ? `已重置 ${assignmentId} 独立沙盒（${res.paths.join('、')}），重置前安全快照已保存。`
-          : `已进入 ${assignmentId} 独立项目沙盒（${res.paths.join('、')}）。`
-      );
+      if (isReset) {
+        report(`已重置 ${assignmentId} 独立沙盒（${res.paths.join('、')}），重置前安全快照已保存。`);
+      } else {
+        report('');
+      }
     });
   }
 
@@ -1150,6 +1251,7 @@ function Workbench() {
   useEffect(() => {
     if (!editBox.current) return;
     ensureMonacoThemes();
+    ensureMonacoEnhancements();
     editor.current = monaco.editor.create(editBox.current, {
       value: '',
       language: 'html',
@@ -1159,12 +1261,41 @@ function Workbench() {
       fontSize: 14,
       wordWrap: 'on',
       unicodeHighlight: { ambiguousCharacters: false },
+      quickSuggestions: { other: true, comments: false, strings: true },
+      suggestOnTriggerCharacters: true,
+      acceptSuggestionOnEnter: 'on',
+      tabCompletion: 'on',
+      snippetSuggestions: 'inline',
+      autoClosingBrackets: 'always',
+      autoClosingQuotes: 'always',
+      autoClosingDelete: 'always',
+      autoSurround: 'languageDefined',
       ariaLabel: '项目文件编辑器',
       readOnly: true,
     });
-    const change = editor.current.onDidChangeModelContent(() => {
+    const change = editor.current.onDidChangeModelContent((e) => {
       setDirty(editor.current!.getValue() !== baseRef.current);
       rememberDraft();
+      if (e.isFlush || e.isUndoing || e.isRedoing || e.changes.length !== 1 || e.changes[0].text !== '>') return;
+      const ed = editor.current;
+      const model = ed?.getModel();
+      const changeRange = e.changes[0].range;
+      const pos = new monaco.Position(changeRange.startLineNumber, changeRange.startColumn + 1);
+      if (!ed || !model || model.getLanguageId() !== 'html') return;
+      const linePrefix = model.getLineContent(pos.lineNumber).slice(0, pos.column - 1);
+      const match = /<([a-zA-Z][a-zA-Z0-9-]*)(?:\s[^<>]*?)?>$/.exec(linePrefix);
+      if (!match) return;
+      const tag = match[1].toLowerCase();
+      if (HTML_VOID_TAGS.has(tag) || linePrefix.endsWith('/>')) return;
+      const restOfLine = model.getLineContent(pos.lineNumber).slice(pos.column - 1);
+      if (restOfLine.startsWith(`</${tag}>`)) return;
+      ed.executeEdits('auto-close-html-tag', [
+        {
+          range: new monaco.Range(pos.lineNumber, pos.column, pos.lineNumber, pos.column),
+          text: `</${match[1]}>`,
+        },
+      ]);
+      ed.setPosition(pos);
     });
     editor.current.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
       document.getElementById('save-file')?.click();
@@ -1374,6 +1505,32 @@ function Workbench() {
     }
   }
 
+  async function handleImportLocalAsset(opts?: { author?: string; license?: string }): Promise<string | null> {
+    const p = projectRef.current;
+    if (!p) return null;
+    let importedPath: string | null = null;
+    await operation(async () => {
+      const selected = await select('asset');
+      if (!selected) return;
+      const author = opts?.author?.trim() || 'unknown';
+      const license = opts?.license?.trim() || 'unknown';
+      const imported = await rpc<{ path: string }>('asset.import', {
+        project_id: p.project_id,
+        expected_revision: p.revision,
+        operation_id: crypto.randomUUID(),
+        location_token: selected.token,
+        author,
+        license,
+      });
+      importedPath = imported.path;
+      await refreshProject(p.project_id);
+      if (fileRef.current) fileRef.current.revision = projectRef.current!.revision;
+      await refreshLivePreview(p.project_id);
+      report(`已导入 ${imported.path}（许可状态：${license}）。`);
+    });
+    return importedPath;
+  }
+
   function handleSelectAssignment(assignmentId: string) {
     syncAssignmentSelection(assignmentId, curriculum);
   }
@@ -1384,8 +1541,20 @@ function Workbench() {
       if (!canLeave()) return;
       if (viewMode === 'preview') setViewMode('split');
       void operation(() => loadFile(project.project_id, f.path));
+    } else if (/\.(png|jpe?g|gif|webp|ico)$/i.test(f.path)) {
+      if (viewMode === 'preview') setViewMode('split');
+      void operation(async () => {
+        const origin = livePreview?.origin || (await refreshLivePreview(project.project_id))?.origin;
+        if (!origin) {
+          report(`无法加载图片预览：${f.path}`, true);
+          return;
+        }
+        const encoded = f.path.split('/').map(encodeURIComponent).join('/');
+        const pid = encodeURIComponent(project.project_id);
+        setPreviewImage({ path: f.path, url: `${origin}/p/${pid}/${encoded}?t=${Date.now()}`, size: f.size });
+      });
     } else {
-      report(`媒体/字体资源：${f.path}。可在 HTML/CSS 中通过此相对路径引用。`);
+      // 非代码且非图片资源：不弹窗也不在标题栏显示文件打开状态
     }
   }
 
@@ -1403,9 +1572,6 @@ function Workbench() {
     if (roleFilter === 'all') return all;
     return all.filter((r) => r.category === roleFilter);
   }, [curriculum, roleFilter]);
-  const ROLE_PAGE = 9;
-  const roleTotalPages = Math.max(1, Math.ceil(filteredRoles.length / ROLE_PAGE));
-  const safeRolePage = Math.min(rolePage, roleTotalPages - 1);
 
   function resizerProps(
     kind: 'left' | 'right' | 'center' | 'terminal',
@@ -1451,22 +1617,17 @@ function Workbench() {
             .catch(() => {});
         }}
       >
-        <div className="brand">
-          <span className="logo" aria-hidden="true">
+        <div className="brand" title="前端学习智能体">
+          <span className="logo" aria-label="前端学习智能体">
             <AppLogo dark={effectiveTheme === 'dark'} />
           </span>
-          <h1>前端学习智能体</h1>
-          {project && (
-            <span className="topbar-project-pill active" title={project.root}>
-              {project.name}
-            </span>
-          )}
         </div>
 
         <div
           className={`topbar-status${failure ? ' error' : ''}`}
           role="status"
           aria-live={failure ? 'assertive' : 'polite'}
+          style={!notice && !cancelable ? { visibility: 'hidden' } : undefined}
         >
           <span className="status-dot" aria-hidden="true" />
           <span className="notice-text" title={notice}>
@@ -1506,23 +1667,6 @@ function Workbench() {
             </button>
             <button
               type="button"
-              className={showAgent ? 'active' : ''}
-              aria-label={showAgent ? '隐藏右智能体栏' : '显示右智能体栏'}
-              aria-pressed={showAgent}
-              title={showAgent ? '隐藏右智能体栏' : '显示右智能体栏'}
-              onClick={() => setShowAgent((v) => !v)}
-            >
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
-                {showAgent ? (
-                  <path d="M10 2.5h3A1.5 1.5 0 0 1 14.5 4v8a1.5 1.5 0 0 1-1.5 1.5h-3v-11z" fill="currentColor" />
-                ) : (
-                  <path d="M10 2.5v11" stroke="currentColor" strokeWidth="1.2" />
-                )}
-              </svg>
-            </button>
-            <button
-              type="button"
               className={terminalOpen ? 'active' : ''}
               disabled={!ready}
               aria-label={terminalOpen ? '隐藏下终端栏' : '显示下终端栏'}
@@ -1539,19 +1683,24 @@ function Workbench() {
                 )}
               </svg>
             </button>
+            <button
+              type="button"
+              className={showAgent ? 'active' : ''}
+              aria-label={showAgent ? '隐藏右智能体栏' : '显示右智能体栏'}
+              aria-pressed={showAgent}
+              title={showAgent ? '隐藏右智能体栏' : '显示右智能体栏'}
+              onClick={() => setShowAgent((v) => !v)}
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
+                {showAgent ? (
+                  <path d="M10 2.5h3A1.5 1.5 0 0 1 14.5 4v8a1.5 1.5 0 0 1-1.5 1.5h-3v-11z" fill="currentColor" />
+                ) : (
+                  <path d="M10 2.5v11" stroke="currentColor" strokeWidth="1.2" />
+                )}
+              </svg>
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={!project}
-            onClick={() => {
-              setSnapshotTab('snaps');
-              setSnapPage(0);
-              setEventPage(0);
-              setDialog('snapshots');
-            }}
-          >
-            快照与导出
-          </button>
           <button
             type="button"
             onClick={() => {
@@ -1567,14 +1716,7 @@ function Workbench() {
               type="button"
               className="conn-reconnect"
               disabled={busy}
-              onClick={() =>
-                void operation(async () => {
-                  rememberDraft();
-                  await invoke('agent_restart');
-                  await initialize();
-                  report('后台已重连，事件游标与工作区已恢复。');
-                })
-              }
+              onClick={() => void reconnectBackend('后台已重连，事件游标与工作区已恢复。')}
             >
               重连后台
             </button>
@@ -1644,12 +1786,11 @@ function Workbench() {
         <ProjectExplorer
           project={project}
           projects={projects}
-          activePath={file?.path || null}
+          activePath={previewImage?.path || file?.path || null}
           dirty={dirty}
           busy={busy}
           ready={ready}
           gitInfo={gitInfo}
-          snapshots={snapshots}
           protectedFiles={activeAssignmentMeta?.protected_files || []}
           activeAssignmentId={selectedAssignmentId}
           currentSandboxId={currentSandboxId}
@@ -1673,57 +1814,13 @@ function Workbench() {
           onNewFile={() => {
             if (canLeave()) setDialog('file');
           }}
-          onImportAsset={() =>
-            void operation(async () => {
-              const p = projectRef.current!;
-              const selected = await select('asset');
-              if (!selected) return;
-              const imported = await rpc<{ path: string }>('asset.import', {
-                project_id: p.project_id,
-                expected_revision: p.revision,
-                operation_id: crypto.randomUUID(),
-                location_token: selected.token,
-                author: 'unknown',
-                license: 'unknown',
-              });
-              await refreshProject(p.project_id);
-              if (fileRef.current) fileRef.current.revision = projectRef.current!.revision;
-              await refreshLivePreview(p.project_id);
-              report(`已导入 ${imported.path}（许可状态：unknown）。`);
-            })
-          }
+          onImportAsset={() => void handleImportLocalAsset()}
           onInitStarter={() => void handleOpenSandbox(selectedAssignmentId)}
           onOpenExternal={(t, rel) => void handleOpenExternal(t, rel)}
           onRefreshGit={handleRefreshGit}
           onStageAllGit={handleStageAllGit}
           onCommitGit={handleCommitGit}
           onInitGit={() => handleDeployGit()}
-          onCreateSnapshot={() => {
-            if (!project) return;
-            setSnapshotTab('snaps');
-            setDialog('snapshots');
-          }}
-          onRestoreSnapshot={(sid) => {
-            const p = projectRef.current;
-            if (!p || !canLeave()) return;
-            void operation(async () => {
-              await rpc('snapshot.restore', {
-                project_id: p.project_id,
-                snapshot_id: sid,
-                expected_revision: p.revision,
-                operation_id: crypto.randomUUID(),
-              });
-              await refreshProject(p.project_id);
-              if (fileRef.current) await loadFile(p.project_id, fileRef.current.path, false);
-              await refreshLivePreview(p.project_id);
-              report('已从快照恢复。');
-            });
-          }}
-          onOpenSnapshotsDialog={() => {
-            setSnapshotTab('snaps');
-            setEventPage(0);
-            setDialog('snapshots');
-          }}
         />
 
         <div
@@ -1741,11 +1838,11 @@ function Workbench() {
           <div className="center-toolbar">
             <div className="file-title-group">
               <strong>
-                {file?.path || '尚未打开文件'}
-                {dirty ? ' ●' : ''}
+                {previewImage?.path || file?.path || '尚未打开文件'}
+                {!previewImage && dirty ? ' ●' : ''}
               </strong>
-              <small>{file?.encoding || 'UTF-8'}</small>
-              {file && activeAssignmentMeta?.protected_files.includes(file.path) && (
+              <small>{previewImage ? '图片预览' : file?.encoding || 'UTF-8'}</small>
+              {!previewImage && file && activeAssignmentMeta?.protected_files.includes(file.path) && (
                 <span className="lock-pill">受保护模板</span>
               )}
             </div>
@@ -1853,9 +1950,155 @@ function Workbench() {
             </div>
           )}
 
-          <div ref={centerSplitRef} className={`center-split mode-${viewMode}`}>
+          {inlineDiffOpen && (
+            <section className="inline-diff-panel" aria-label="左右栏代码差异对比">
+              {externalDiff && (
+                <>
+                  <div className="inline-diff-header">
+                    <strong>文件冲突对比（左栏：磁盘原代码 · 右栏：草稿 Diff）</strong>
+                    <button type="button" className="mini-btn" onClick={() => setExternalDiff(null)}>
+                      保留草稿并返回编辑器
+                    </button>
+                  </div>
+                  <DiffViewer
+                    before={externalDiff.before}
+                    after={externalDiff.after}
+                    path={externalDiff.path}
+                    leftTitle="原代码（磁盘文件）"
+                    rightTitle="Diff 差异（当前草稿）"
+                  />
+                </>
+              )}
+
+              {!externalDiff && proposalDiff && (
+                <>
+                  <div className="inline-diff-header">
+                    <strong>
+                      AI 修改提案差异（{proposalDiff.items[proposalDiff.idx]?.path || '无变更'}）
+                    </strong>
+                    <button type="button" className="mini-btn" onClick={() => setProposalDiff(null)}>
+                      返回编辑器
+                    </button>
+                  </div>
+                  <div className="sub-pills">
+                    {proposalDiff.items.map((item, idx) => (
+                      <button
+                        key={item.path}
+                        type="button"
+                        className={proposalDiff.idx === idx ? 'active' : ''}
+                        onClick={() => setProposalDiff({ ...proposalDiff, idx })}
+                      >
+                        {item.kind} · {item.path}
+                      </button>
+                    ))}
+                  </div>
+                  <DiffViewer
+                    before={proposalDiff.items[proposalDiff.idx]?.before}
+                    after={proposalDiff.items[proposalDiff.idx]?.after}
+                    diffFallback={proposalDiff.items[proposalDiff.idx]?.diff}
+                    path={proposalDiff.items[proposalDiff.idx]?.path}
+                    kind={proposalDiff.items[proposalDiff.idx]?.kind}
+                    leftTitle="原代码"
+                    rightTitle="Diff 差异"
+                  />
+                </>
+              )}
+
+              {!externalDiff && !proposalDiff && restore && (
+                <>
+                  <div className="inline-diff-header">
+                    <div>
+                      <strong>恢复快照：{restore.label}</strong>
+                      <small className="muted" style={{ marginLeft: 10 }}>
+                        共 {restore.files.length} 个变更文件；恢复前自动保存当前安全快照
+                      </small>
+                    </div>
+                    <div className="mini-actions">
+                      {dirty && <span className="error">请先保存当前草稿再恢复</span>}
+                      <button
+                        type="button"
+                        className="mini-btn primary"
+                        disabled={busy || dirty || !restore.files.length}
+                        onClick={() =>
+                          void operation(async () => {
+                            const p = projectRef.current!;
+                            const path = fileRef.current?.path;
+                            await rpc('snapshot.restore', {
+                              project_id: p.project_id,
+                              snapshot_id: restore.snapshot_id,
+                              confirm_token: restore.confirm_token,
+                              operation_id: crypto.randomUUID(),
+                            });
+                            setRestore(null);
+                            await refreshProject(p.project_id);
+                            const chosen =
+                              projectRef.current!.files.find((f) => f.path === path && f.editable)?.path ||
+                              projectRef.current!.files.find((f) => f.editable)?.path;
+                            if (chosen) await loadFile(p.project_id, chosen, false);
+                            await refreshLivePreview(p.project_id);
+                            report('已按快照恢复，恢复前的文件已保留在安全快照中。');
+                          })
+                        }
+                      >
+                        确认按此差异恢复
+                      </button>
+                      <button type="button" className="mini-btn" disabled={busy} onClick={() => setRestore(null)}>
+                        返回编辑器
+                      </button>
+                    </div>
+                  </div>
+                  {restore.files.length > 0 ? (
+                    <>
+                      <div className="sub-pills">
+                        {restore.files.map((ch, idx) => (
+                          <button
+                            key={ch.path}
+                            type="button"
+                            className={restoreIdx === idx ? 'active' : ''}
+                            onClick={() => setRestoreIdx(idx)}
+                          >
+                            {ch.kind} · {ch.path}
+                          </button>
+                        ))}
+                      </div>
+                      <DiffViewer
+                        before={restore.files[restoreIdx]?.before}
+                        after={restore.files[restoreIdx]?.after}
+                        diffFallback={restore.files[restoreIdx]?.diff}
+                        path={restore.files[restoreIdx]?.path}
+                        kind={restore.files[restoreIdx]?.kind}
+                        binary={restore.files[restoreIdx]?.binary}
+                        leftTitle="原代码（当前文件）"
+                        rightTitle="Diff 差异（恢复后快照）"
+                      />
+                    </>
+                  ) : (
+                    <div className="compact-empty">与当前项目内容完全一致。</div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+
+          <div
+            ref={centerSplitRef}
+            className={`center-split mode-${viewMode}`}
+            style={inlineDiffOpen ? { display: 'none' } : undefined}
+          >
             <div className="code-column" style={viewMode === 'split' ? { flex: `0 0 ${codeRatio}%` } : undefined}>
-              <div ref={editBox} className="monaco-host" />
+              <div ref={editBox} className="monaco-host" style={previewImage ? { display: 'none' } : undefined} />
+              {previewImage && (
+                <div className="image-preview-pane">
+                  <img src={previewImage.url} alt={previewImage.path} />
+                  <div className="image-preview-meta">
+                    <span>相对路径：<code>{previewImage.path}</code></span>
+                    <span>大小：{(previewImage.size / 1024).toFixed(1)} KB</span>
+                    <button type="button" className="mini-btn" onClick={() => setPreviewImage(null)}>
+                      返回代码编辑
+                    </button>
+                  </div>
+                </div>
+              )}
               {!project && (
                 <div className="start-hint">
                   新建或打开一个本地前端项目即可开始。
@@ -2020,15 +2263,17 @@ function Workbench() {
           curriculum={curriculum}
           selectedAssignmentId={selectedAssignmentId}
           selectedRoleId={selectedRoleId}
+          roleSwitchSignal={roleSwitchSignal}
           currentSandboxId={currentSandboxId}
           onSelectAssignment={handleSelectAssignment}
           onSelectRole={setSelectedRoleId}
           onOpenRoleMap={() => {
             setRoleFilter('all');
-            setRolePage(0);
             setDialog('roles');
           }}
           onInitStarter={(aid) => void handleOpenSandbox(aid)}
+          onImportAsset={handleImportLocalAsset}
+          onSelectProjectFile={handleSelectFile}
           onDeployGit={handleDeployGit}
           onOpenTerminal={openTerminalPanel}
           onViewProposalDiff={(items, focusPath) => {
@@ -2036,20 +2281,23 @@ function Workbench() {
             setProposalDiff({ items, idx });
           }}
           onNotice={report}
-          onApplied={async (changedPaths) => {
-            const p = projectRef.current;
-            if (!p) return;
-            const updated = await refreshProject(p.project_id);
+          onApplied={async (projectId, changedPaths, kind) => {
+            if (projectRef.current?.project_id !== projectId) return;
+            if (kind === 'proposal') {
+              setProposalDiff(null);
+              setViewMode((mode) => mode === 'preview' ? 'code' : mode);
+            }
+            const updated = await refreshProject(projectId);
             const currentPath = fileRef.current?.path;
             const target =
               currentPath && updated.files.some((f) => f.path === currentPath && f.editable)
                 ? currentPath
                 : changedPaths.find((cp) => updated.files.some((f) => f.path === cp && f.editable));
             if (target) {
-              if (!dirty) await loadFile(p.project_id, target, false);
+              if (!dirty) await loadFile(projectId, target, false);
               else if (fileRef.current) fileRef.current.revision = updated.revision;
             }
-            await refreshLivePreview(p.project_id);
+            await refreshLivePreview(projectId);
             await syncEvents();
           }}
         />
@@ -2723,54 +2971,29 @@ function Workbench() {
                     <button
                       type="button"
                       className={roleFilter === 'all' ? 'active' : ''}
-                      onClick={() => {
-                        setRoleFilter('all');
-                        setRolePage(0);
-                      }}
+                      onClick={() => setRoleFilter('all')}
                     >
                       全部角色 (13)
                     </button>
                     <button
                       type="button"
                       className={roleFilter === 'chapter_lead' ? 'active' : ''}
-                      onClick={() => {
-                        setRoleFilter('chapter_lead');
-                        setRolePage(0);
-                      }}
+                      onClick={() => setRoleFilter('chapter_lead')}
                     >
                       1–10章主责 (10)
                     </button>
                     <button
                       type="button"
                       className={roleFilter === 'collaborator' ? 'active' : ''}
-                      onClick={() => {
-                        setRoleFilter('collaborator');
-                        setRolePage(0);
-                      }}
+                      onClick={() => setRoleFilter('collaborator')}
                     >
                       跨章协同 (3)
-                    </button>
-                  </div>
-                  <div className="compact-pager">
-                    <button type="button" className="mini-btn" disabled={safeRolePage <= 0} onClick={() => setRolePage((p) => p - 1)}>
-                      ‹ 上一页
-                    </button>
-                    <span>
-                      第 {safeRolePage + 1} / {roleTotalPages} 页
-                    </span>
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      disabled={safeRolePage >= roleTotalPages - 1}
-                      onClick={() => setRolePage((p) => p + 1)}
-                    >
-                      下一页 ›
                     </button>
                   </div>
                 </div>
 
                 <div className="role-map-grid">
-                  {filteredRoles.slice(safeRolePage * ROLE_PAGE, (safeRolePage + 1) * ROLE_PAGE).map((r) => {
+                  {filteredRoles.map((r) => {
                     const theme = getRoleTheme(r.id);
                     const isCurrent = selectedRoleId === r.id;
                     return (
@@ -2796,6 +3019,16 @@ function Workbench() {
                                 </span>
                                 {r.id === 'tutor' ? (
                                   <span className="badge ok">全项目答疑</span>
+                                ) : r.id === 'review' ? (
+                                  <>
+                                    <span className="badge ok">全项目审查</span>
+                                    <span className="badge">只读体检</span>
+                                  </>
+                                ) : r.id === 'asset' ? (
+                                  <>
+                                    <span className="badge ok">全局素材助手</span>
+                                    <span className="badge">导入/生图/体检</span>
+                                  </>
                                 ) : (
                                   <>
                                     <span className="badge">可诊断</span>
@@ -2806,31 +3039,68 @@ function Workbench() {
                               </div>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            className="role-switch-btn primary"
-                            onClick={() => {
-                              if (r.chapter_id !== 'all') {
-                                const firstAid = curriculum?.chapters.find((c) => c.chapter_id === r.chapter_id)
-                                  ?.assignment_ids[0];
-                                if (firstAid) handleSelectAssignment(firstAid);
-                              } else {
-                                const currentCh = curriculum.chapters.find((c) =>
-                                  c.assignment_ids.includes(selectedAssignmentId)
-                                );
-                                if (!currentCh || !currentCh.collaborators.includes(r.id)) {
-                                  const targetCh = curriculum.chapters.find((c) => c.collaborators.includes(r.id));
-                                  if (targetCh?.assignment_ids[0]) {
-                                    handleSelectAssignment(targetCh.assignment_ids[0]);
-                                  }
-                                }
-                              }
-                              setSelectedRoleId(r.id);
-                              setDialog(null);
-                            }}
-                          >
-                            切换到此角色
-                          </button>
+                          {(() => {
+                            const currentCh = curriculum.chapters.find((c) =>
+                              c.assignment_ids.includes(selectedAssignmentId)
+                            );
+                            const allowedInProject = currentCh
+                              ? [currentCh.lead_role, ...currentCh.collaborators, 'tutor', 'review', 'asset']
+                              : ['tutor', 'review', 'asset'];
+                            const isAllowedHere = allowedInProject.includes(r.id);
+                            if (isCurrent) {
+                              return (
+                                <button
+                                  type="button"
+                                  className="role-switch-btn"
+                                  onClick={() => {
+                                    setRoleSwitchSignal((n) => n + 1);
+                                    setDialog(null);
+                                  }}
+                                >
+                                  回到该角色卡片
+                                </button>
+                              );
+                            }
+                            if (isAllowedHere) {
+                              return (
+                                <button
+                                  type="button"
+                                  className="role-switch-btn primary"
+                                  onClick={() => {
+                                    setSelectedRoleId(r.id);
+                                    setRoleSwitchSignal((n) => n + 1);
+                                    setDialog(null);
+                                  }}
+                                >
+                                  切换为此协同角色
+                                </button>
+                              );
+                            }
+                            const targetChapter = curriculum.chapters.find((c) => c.chapter_id === r.chapter_id);
+                            const targetAssignmentId = targetChapter?.assignment_ids[0];
+                            if (targetAssignmentId) {
+                              return (
+                                <button
+                                  type="button"
+                                  className="role-switch-btn"
+                                  title={`切换到 ${targetAssignmentId} 并使用「${r.short_title}」`}
+                                  onClick={() => {
+                                    setSelectedAssignmentId(targetAssignmentId);
+                                    setSelectedRoleId(r.id);
+                                    setRoleSwitchSignal((n) => n + 1);
+                                    setDialog(null);
+                                  }}
+                                >
+                                  切至 {targetAssignmentId} 并使用
+                                </button>
+                              );
+                            }
+                            return (
+                              <span className="badge" title="智能体跟随当前打开的项目，请先切换对应项目">
+                                仅限对应章节项目
+                              </span>
+                            );
+                          })()}
                         </div>
                         <p className="role-map-desc" title={r.description}>
                           {r.description}
@@ -2858,152 +3128,7 @@ function Workbench() {
         </div>
       )}
 
-      {externalDiff && (
-        <div
-          className="modal-backdrop"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') closeModal();
-          }}
-        >
-          <section ref={modalRef} className="modal diff-modal" role="dialog" aria-modal="true" aria-labelledby="diff-dialog-title">
-            <div className="panel-title">
-              <h2 id="diff-dialog-title">文件冲突对比（左栏：磁盘原代码 · 右栏：草稿 Diff）</h2>
-              <button type="button" onClick={closeModal}>
-                保留草稿并关闭
-              </button>
-            </div>
-            <DiffViewer
-              before={externalDiff.before}
-              after={externalDiff.after}
-              path={externalDiff.path}
-              leftTitle="原代码（磁盘文件）"
-              rightTitle="Diff 差异（当前草稿）"
-            />
-          </section>
-        </div>
-      )}
-
-      {proposalDiff && (
-        <div
-          className="modal-backdrop"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') closeModal();
-          }}
-        >
-          <section ref={modalRef} className="modal diff-modal" role="dialog" aria-modal="true" aria-labelledby="prop-diff-title">
-            <div className="panel-title">
-              <h2 id="prop-diff-title">
-                AI 修改提案差异（{proposalDiff.items[proposalDiff.idx]?.path || '无变更'}）
-              </h2>
-              <button type="button" onClick={closeModal}>
-                关闭
-              </button>
-            </div>
-            <div className="sub-pills">
-              {proposalDiff.items.map((item, idx) => (
-                <button
-                  key={item.path}
-                  type="button"
-                  className={proposalDiff.idx === idx ? 'active' : ''}
-                  onClick={() => setProposalDiff({ ...proposalDiff, idx })}
-                >
-                  {item.kind} · {item.path}
-                </button>
-              ))}
-            </div>
-            <DiffViewer
-              before={proposalDiff.items[proposalDiff.idx]?.before}
-              after={proposalDiff.items[proposalDiff.idx]?.after}
-              diffFallback={proposalDiff.items[proposalDiff.idx]?.diff}
-              path={proposalDiff.items[proposalDiff.idx]?.path}
-              kind={proposalDiff.items[proposalDiff.idx]?.kind}
-              leftTitle="原代码"
-              rightTitle="Diff 差异"
-            />
-          </section>
-        </div>
-      )}
-
-      {restore && (
-        <div
-          className="modal-backdrop"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') closeModal();
-          }}
-        >
-          <section ref={modalRef} className="modal diff-modal" role="dialog" aria-modal="true" aria-labelledby="restore-dialog-title">
-            <div className="panel-title">
-              <h2 id="restore-dialog-title">恢复快照：{restore.label}</h2>
-              <button type="button" disabled={busy} onClick={closeModal}>
-                返回
-              </button>
-            </div>
-            <p className="muted">
-              共 {restore.files.length} 个变更文件。恢复前会自动保存当前状态的安全快照，其余未管理文件保持不变。
-            </p>
-            {restore.files.length > 0 ? (
-              <>
-                <div className="sub-pills">
-                  {restore.files.map((ch, idx) => (
-                    <button
-                      key={ch.path}
-                      type="button"
-                      className={restoreIdx === idx ? 'active' : ''}
-                      onClick={() => setRestoreIdx(idx)}
-                    >
-                      {ch.kind} · {ch.path}
-                    </button>
-                  ))}
-                </div>
-                <DiffViewer
-                  before={restore.files[restoreIdx]?.before}
-                  after={restore.files[restoreIdx]?.after}
-                  diffFallback={restore.files[restoreIdx]?.diff}
-                  path={restore.files[restoreIdx]?.path}
-                  kind={restore.files[restoreIdx]?.kind}
-                  binary={restore.files[restoreIdx]?.binary}
-                  leftTitle="原代码（当前文件）"
-                  rightTitle="Diff 差异（恢复后快照）"
-                />
-              </>
-            ) : (
-              <div className="compact-empty">与当前项目内容完全一致。</div>
-            )}
-            <div className="actions">
-              <button
-                type="button"
-                className="primary"
-                disabled={busy || dirty || !restore.files.length}
-                onClick={() =>
-                  void operation(async () => {
-                    const p = projectRef.current!;
-                    const path = fileRef.current?.path;
-                    await rpc('snapshot.restore', {
-                      project_id: p.project_id,
-                      snapshot_id: restore.snapshot_id,
-                      confirm_token: restore.confirm_token,
-                      operation_id: crypto.randomUUID(),
-                    });
-                    setRestore(null);
-                    await refreshProject(p.project_id);
-                    const chosen =
-                      projectRef.current!.files.find((f) => f.path === path && f.editable)?.path ||
-                      projectRef.current!.files.find((f) => f.editable)?.path;
-                    if (chosen) await loadFile(p.project_id, chosen, false);
-                    await refreshLivePreview(p.project_id);
-                    report('已按快照恢复，恢复前的文件已保留在安全快照中。');
-                  })
-                }
-              >
-                确认按此差异恢复
-              </button>
-              {dirty && <span className="error">请先保存当前草稿，再恢复快照。</span>}
-            </div>
-          </section>
-        </div>
-      )}
     </div>
   );
 }
 
-createRoot(document.getElementById('root')!).render(<Workbench />);

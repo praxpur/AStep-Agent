@@ -14,6 +14,7 @@
 | [COURSE_MAINTENANCE.md](COURSE_MAINTENANCE.md) | 教研维护者、课程打包人员 | 课程包目录规范（`schema_version = 1`）、`courses/frontend/package/` 原稿与 `curriculum.py` 内置知识库装配机制、AST 策略回归测试与哈希重算流程 |
 | [DECISIONS.md](DECISIONS.md) | 架构师、项目评审人员 | 关键技术决策记录：ADR-001（P0 基线）、ADR-002（P1 本地工作台）、ADR-003（P2–P7 课程/智能体/AST/记忆）、ADR-004（三栏 IDE 工作台重构与 HiDPI 自适应） |
 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) | 项目管理者、验收人员 | 各阶段完成范围、P7+ 三栏工作台重构演进与最新分层自动化验证状态 |
+| [AUDIT_AND_ROADMAP.md](AUDIT_AND_ROADMAP.md) | 架构师、核心研发、教研与验收人员 | 全仓库四维只读审计明细（智能体链路、AST 策略、教学与评测、桌面端与契约漂移）及五批优先级改进路线 |
 | [CHANGELOG.md](CHANGELOG.md) | 所有用户与研发人员 | 版本变更历史（`0.1.0` → `0.2.0` → `0.3.0`） |
 | [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) | 验收人员、用户 | 外部干净机/WebView2/真实云端 API/物理 IME/签名等待验证事项，以及教材覆盖与技术边界诚实说明 |
 | [ATTRIBUTION.md](ATTRIBUTION.md) | 项目协作方 | 各研发阶段与模块的主要贡献模型及团队归属记录 |

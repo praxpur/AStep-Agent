@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import posixpath
@@ -49,8 +50,9 @@ MANUAL_PUBLISH_GUIDE = [
 ]
 
 
-def external_adapters_status() -> dict[str, Any]:
+def external_adapters_status(work=None) -> dict[str, Any]:
     """REL-02：外部扩展服务默认未接通，一律诚实返回 not_configured。"""
+    image_ready = work is not None and work.provider_get().get("status") == "configured"
     return {
         "asset_search": {
             "adapter": "AssetSearch.search",
@@ -60,9 +62,9 @@ def external_adapters_status() -> dict[str, Any]:
         },
         "image_generate": {
             "adapter": "ImageGenerate.generate",
-            "status": "not_configured",
-            "configured": False,
-            "message": "AI 生图服务未配置；请导入自有或授权本地图片。",
+            "status": "available_on_request" if image_ready else "not_configured",
+            "configured": image_ready,
+            "message": "素材管家可尝试通过当前网关生成图片；支持情况以实际模型发现为准。" if image_ready else "请先配置模型网关和凭据，再使用素材管家生图。",
         },
         "deployment": {
             "adapter": "Deployment.publish",
@@ -74,20 +76,21 @@ def external_adapters_status() -> dict[str, Any]:
 
 
 def p6_policy_for(chapter_id: str = "ch10", *, include_electives: bool = False) -> dict[str, Any]:
-    """构建第 10 章综合发布策略（整合 ch01–ch09 允许的前端规则，仍禁止外网与危险 JS）。"""
+    """构建第 10 章综合发布策略（基于已累积的 ch09 整合 ch01–ch09 前端规则，仍禁止外网与危险 JS）。"""
     if chapter_id != "ch10":
         raise Fault("INVALID_PARAMS", f"P6 仅负责第 10 章策略，收到: {chapter_id}")
-    ch05 = p4_policy_for("ch05", include_electives=include_electives)
-    ch08 = p5_policy_for("ch08", include_electives=include_electives)
     ch09 = p5_policy_for("ch09", include_electives=include_electives)
-
-    html_tags = sorted(set(ch05["html_rules"]["tags"]) | set(ch08["html_rules"]["tags"]))
-    html_attrs = sorted(set(ch05["html_rules"]["attributes"]) | set(ch08["html_rules"]["attributes"]))
-    css_props = dict(ch05["css_rules"]["properties"])
-    for k, v in ch09["css_rules"]["properties"].items():
-        if k not in css_props:
-            css_props[k] = v
-    at_rules = sorted(set(ch05["css_rules"]["at_rules"]) | set(ch09["css_rules"]["at_rules"]))
+    write_scopes = list(dict.fromkeys([*ch09["write_scopes"], "index.html", "*.html", "*.css", "*.js"]))
+    html_rules = {
+        "tags": list(dict.fromkeys(ch09["html_rules"]["tags"])),
+        "attributes": list(dict.fromkeys(ch09["html_rules"]["attributes"])),
+        "url_kinds": list(dict.fromkeys(ch09["html_rules"]["url_kinds"])),
+    }
+    css_rules = {
+        "properties": {k: list(v) for k, v in ch09["css_rules"]["properties"].items()},
+        "at_rules": list(dict.fromkeys(ch09["css_rules"]["at_rules"])),
+    }
+    js_rules = copy.deepcopy(ch09["js_rules"])
 
     return {
         "schema_version": 1,
@@ -112,17 +115,10 @@ def p6_policy_for(chapter_id: str = "ch10", *, include_electives: bool = False) 
             "snapshot",
             "export_site",
         ],
-        "write_scopes": ["index.html", "*.html", "*.css", "*.js"],
-        "html_rules": {
-            "tags": html_tags,
-            "attributes": html_attrs,
-            "url_kinds": ["relative", "fragment"],
-        },
-        "css_rules": {
-            "properties": css_props,
-            "at_rules": at_rules,
-        },
-        "js_rules": ch08["js_rules"],
+        "write_scopes": write_scopes,
+        "html_rules": html_rules,
+        "css_rules": css_rules,
+        "js_rules": js_rules,
         "external_network": False,
         "dependency_changes": False,
         "review_state": "needs_review",
@@ -149,8 +145,10 @@ def release_preflight_check(work, project_id: str) -> dict[str, Any]:
     _, root, manifest, rev = work.current(project_id, allow_blocked=True)
     broken_links: list[dict[str, str]] = []
     external_refs: list[dict[str, str]] = []
+    unsafe_external_refs: list[dict[str, str]] = []
     sensitive_files: list[dict[str, Any]] = []
     encoding_errors: list[str] = []
+    resource_tags = {"script", "link", "iframe", "object", "embed", "img", "audio", "video", "source"}
 
     has_index = "index.html" in manifest
     for name in sorted(manifest):
@@ -168,16 +166,22 @@ def release_preflight_check(work, project_id: str) -> dict[str, Any]:
             if suffix in {".html", ".htm"}:
                 doc = html5lib.parse(text, namespaceHTMLElements=False)
                 for node in doc.iter():
+                    tag_name = node.tag.lower() if isinstance(node.tag, str) else ""
                     for attr in ("href", "src"):
                         value = (node.attrib.get(attr) or "").strip()
                         if not value or value.startswith("#"):
                             continue
                         parsed = urlparse(value)
                         if parsed.scheme or parsed.netloc:
+                            ref = {"from": name, "reference": value[:240]}
                             if parsed.scheme in {"http", "https"}:
-                                external_refs.append({"from": name, "reference": value[:240]})
+                                external_refs.append(ref)
+                                if tag_name in resource_tags:
+                                    unsafe_external_refs.append(ref)
                             elif parsed.scheme in {"javascript", "data", "vbscript"}:
-                                external_refs.append({"from": name, "reference": value[:240]})
+                                external_refs.append(ref)
+                                if parsed.scheme in {"javascript", "vbscript"}:
+                                    unsafe_external_refs.append(ref)
                             continue
                         target = unquote(parsed.path)
                         if not target:
@@ -204,9 +208,16 @@ def release_preflight_check(work, project_id: str) -> dict[str, Any]:
         for row in work.db.execute("SELECT * FROM assets WHERE project_id=?", (project_id,)).fetchall()
         if row["path"] in manifest
     ]
+    for asset in assets:
+        generated = work.db.execute(
+            "SELECT model,prompt,created_at FROM generated_asset_sources WHERE project_id=? AND path=? AND hash=?",
+            (project_id, asset["path"], asset["hash"]),
+        ).fetchone()
+        if generated:
+            asset["generated"] = dict(generated)
     unknown_assets = [item["path"] for item in assets if item["license"] == "unknown"]
 
-    passed = has_index and not broken_links and not sensitive_files and not encoding_errors
+    passed = has_index and not broken_links and not sensitive_files and not encoding_errors and not unsafe_external_refs
     return {
         "status": "pass" if passed else "fail",
         "project_id": project_id,
@@ -216,13 +227,15 @@ def release_preflight_check(work, project_id: str) -> dict[str, Any]:
         "link_check": "pass" if not broken_links else "fail",
         "broken_links": broken_links,
         "external_refs": external_refs,
+        "unsafe_external_refs": unsafe_external_refs,
+        "external_ref_check": "fail" if unsafe_external_refs else ("warn" if external_refs else "pass"),
         "sensitive_scan": "pass" if not sensitive_files else "fail",
         "sensitive_files": sensitive_files,
         "encoding_errors": encoding_errors,
         "assets": assets,
         "unknown_license_assets": unknown_assets,
         "deployment": "not_configured",
-        "adapters": external_adapters_status(),
+        "adapters": external_adapters_status(work),
         "manual_publish_guide": MANUAL_PUBLISH_GUIDE,
     }
 
@@ -237,6 +250,12 @@ def export_release_bundle(
 ) -> dict[str, Any]:
     """先执行全站检查，再调用 Workspace.export 产出纯静态导出目录（绝不含密钥或学习画像）。"""
     preflight = release_preflight_check(work, project_id)
+    if preflight["unsafe_external_refs"]:
+        raise Fault(
+            "UNSAFE_EXTERNAL_REFS",
+            "检测到外部资源或危险协议引用，离线导出已停止",
+            {"references": preflight["unsafe_external_refs"][:30]},
+        )
     exported = work.export(
         {
             "project_id": project_id,
@@ -246,7 +265,7 @@ def export_release_bundle(
         }
     )
     exported["preflight"] = preflight
-    exported["adapters"] = external_adapters_status()
+    exported["adapters"] = external_adapters_status(work)
     exported["manual_publish_guide"] = MANUAL_PUBLISH_GUIDE
     exported["profile_data_included"] = False
     exported["secrets_included"] = False

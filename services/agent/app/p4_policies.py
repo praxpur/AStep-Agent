@@ -2,10 +2,12 @@
 
 安全与边界设计：
 - 所有策略均可经 ``app.policy.compile_policy`` 与 ``app.course_schema.Policy`` 严格校验；
+- 能力权限严格单调累积（ch01 <= ch02 <= ch03 <= ch04 <= ch05）：后续章节继承前置章节的
+  ``write_scopes``、``html_rules`` 与 ``css_rules``，只做增量开放；
 - 第 1、2 章严禁 CSS/JS（``css_rules={}``、``js_rules={}``）；
-- 第 3 章直接复用 ``tests/fixtures/p3-corpus/ch03.policy.candidate.json``；
-- 第 4 章开放盒模型、浮动定位与 Flex/Grid，但严禁 ``@media``（不教响应式）与 JS；
-- 第 5 章开放滤镜混合、过渡、变形与 ``@keyframes``，通过 ``include_electives`` 控制选学新特性，
+- 第 3 章在 ``tests/fixtures/p3-corpus/ch03.policy.candidate.json`` 基础上继承第 1–2 章 HTML 与写范围；
+- 第 4 章在第 3 章基础上开放盒模型、浮动定位与 Flex/Grid，但严禁 ``@media``（不教响应式）与 JS；
+- 第 5 章在第 4 章基础上开放滤镜混合、过渡、变形与 ``@keyframes``，通过 ``include_electives`` 控制选学新特性，
   严禁 ``@media``，并配合只读受保护模板 ``reduced-motion.css`` 保障减少动态效果。
 """
 from __future__ import annotations
@@ -436,6 +438,24 @@ def _dedup_list(items: list[str]) -> list[str]:
     return list(dict.fromkeys(items))
 
 
+def _merge_css_properties(
+    base: Mapping[str, list[str]],
+    extra: Mapping[str, list[str]],
+) -> dict[str, list[str]]:
+    """合并 CSS 属性白名单；任一方为空列表（不限取值）时结果保持空列表。"""
+    merged: dict[str, list[str]] = {k: list(v) for k, v in base.items()}
+    for prop, values in extra.items():
+        if prop not in merged:
+            merged[prop] = list(values)
+            continue
+        existing = merged[prop]
+        if not existing or not values:
+            merged[prop] = []
+        else:
+            merged[prop] = _dedup_list([*existing, *values])
+    return merged
+
+
 def _ch01_policy() -> dict[str, Any]:
     return {
         "schema_version": 1,
@@ -443,7 +463,7 @@ def _ch01_policy() -> dict[str, Any]:
         "chapter_id": "ch01",
         "role_id": "environment",
         "knowledge_ids": list(_CH01_KNOWLEDGE),
-        "output_types": ["diagnostic_report", "patch_proposal", "release_bundle"],
+        "output_types": ["diagnostic_report", "patch_proposal", "design_spec", "release_bundle"],
         "tool_ids": [
             "read_project",
             "retrieve_course",
@@ -502,6 +522,168 @@ def _ch01_policy() -> dict[str, Any]:
 
 
 def _ch02_policy() -> dict[str, Any]:
+    base = _ch01_policy()
+    ch02_tags = [
+        "html",
+        "head",
+        "meta",
+        "title",
+        "body",
+        "div",
+        "span",
+        "p",
+        "br",
+        "hr",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "blockquote",
+        "q",
+        "cite",
+        "pre",
+        "code",
+        "kbd",
+        "samp",
+        "var",
+        "em",
+        "strong",
+        "b",
+        "i",
+        "small",
+        "sub",
+        "sup",
+        "del",
+        "ins",
+        "abbr",
+        "address",
+        "ul",
+        "ol",
+        "li",
+        "dl",
+        "dt",
+        "dd",
+        "header",
+        "nav",
+        "main",
+        "section",
+        "article",
+        "aside",
+        "footer",
+        "figure",
+        "figcaption",
+        "details",
+        "summary",
+        "mark",
+        "time",
+        "a",
+        "img",
+        "audio",
+        "video",
+        "source",
+        "track",
+        "picture",
+        "table",
+        "caption",
+        "colgroup",
+        "col",
+        "thead",
+        "tbody",
+        "tfoot",
+        "tr",
+        "th",
+        "td",
+        "form",
+        "label",
+        "input",
+        "textarea",
+        "select",
+        "optgroup",
+        "option",
+        "button",
+        "fieldset",
+        "legend",
+        "datalist",
+        "output",
+        "progress",
+        "meter",
+    ]
+    ch02_attributes = [
+        "lang",
+        "charset",
+        "name",
+        "content",
+        "id",
+        "class",
+        "title",
+        "hidden",
+        "tabindex",
+        "role",
+        "aria-label",
+        "aria-labelledby",
+        "aria-describedby",
+        "aria-required",
+        "aria-live",
+        "datetime",
+        "open",
+        "cite",
+        "href",
+        "src",
+        "srcset",
+        "sizes",
+        "alt",
+        "target",
+        "rel",
+        "download",
+        "width",
+        "height",
+        "controls",
+        "autoplay",
+        "loop",
+        "muted",
+        "preload",
+        "poster",
+        "type",
+        "media",
+        "kind",
+        "srclang",
+        "label",
+        "default",
+        "loading",
+        "colspan",
+        "rowspan",
+        "scope",
+        "headers",
+        "span",
+        "action",
+        "method",
+        "enctype",
+        "for",
+        "value",
+        "placeholder",
+        "required",
+        "disabled",
+        "readonly",
+        "checked",
+        "selected",
+        "multiple",
+        "min",
+        "max",
+        "step",
+        "minlength",
+        "maxlength",
+        "pattern",
+        "autocomplete",
+        "autofocus",
+        "rows",
+        "cols",
+        "wrap",
+        "accept",
+        "list",
+        "form",
+    ]
     return {
         "schema_version": 1,
         "id": "ch02.policy",
@@ -511,6 +693,7 @@ def _ch02_policy() -> dict[str, Any]:
         "output_types": [
             "content_outline",
             "patch_proposal",
+            "design_spec",
             "asset_manifest",
             "diagnostic_report",
             "test_report",
@@ -524,172 +707,11 @@ def _ch02_policy() -> dict[str, Any]:
             "import_asset",
             "snapshot",
         ],
-        "write_scopes": ["index.html", "*.html"],
+        "write_scopes": _dedup_list([*base["write_scopes"], "index.html", "*.html"]),
         "html_rules": {
-            "tags": [
-                "html",
-                "head",
-                "meta",
-                "title",
-                "body",
-                "div",
-                "span",
-                "p",
-                "br",
-                "hr",
-                "h1",
-                "h2",
-                "h3",
-                "h4",
-                "h5",
-                "h6",
-                "blockquote",
-                "q",
-                "cite",
-                "pre",
-                "code",
-                "kbd",
-                "samp",
-                "var",
-                "em",
-                "strong",
-                "b",
-                "i",
-                "small",
-                "sub",
-                "sup",
-                "del",
-                "ins",
-                "abbr",
-                "address",
-                "ul",
-                "ol",
-                "li",
-                "dl",
-                "dt",
-                "dd",
-                "header",
-                "nav",
-                "main",
-                "section",
-                "article",
-                "aside",
-                "footer",
-                "figure",
-                "figcaption",
-                "details",
-                "summary",
-                "mark",
-                "time",
-                "a",
-                "img",
-                "audio",
-                "video",
-                "source",
-                "track",
-                "picture",
-                "iframe",
-                "table",
-                "caption",
-                "colgroup",
-                "col",
-                "thead",
-                "tbody",
-                "tfoot",
-                "tr",
-                "th",
-                "td",
-                "form",
-                "label",
-                "input",
-                "textarea",
-                "select",
-                "optgroup",
-                "option",
-                "button",
-                "fieldset",
-                "legend",
-                "datalist",
-                "output",
-                "progress",
-                "meter",
-            ],
-            "attributes": [
-                "lang",
-                "charset",
-                "name",
-                "content",
-                "id",
-                "class",
-                "title",
-                "hidden",
-                "tabindex",
-                "role",
-                "aria-label",
-                "aria-labelledby",
-                "aria-describedby",
-                "aria-required",
-                "aria-live",
-                "datetime",
-                "open",
-                "cite",
-                "href",
-                "src",
-                "srcset",
-                "sizes",
-                "alt",
-                "target",
-                "rel",
-                "download",
-                "width",
-                "height",
-                "controls",
-                "autoplay",
-                "loop",
-                "muted",
-                "preload",
-                "poster",
-                "type",
-                "media",
-                "kind",
-                "srclang",
-                "label",
-                "default",
-                "allowfullscreen",
-                "loading",
-                "colspan",
-                "rowspan",
-                "scope",
-                "headers",
-                "span",
-                "action",
-                "method",
-                "enctype",
-                "for",
-                "value",
-                "placeholder",
-                "required",
-                "disabled",
-                "readonly",
-                "checked",
-                "selected",
-                "multiple",
-                "min",
-                "max",
-                "step",
-                "minlength",
-                "maxlength",
-                "pattern",
-                "autocomplete",
-                "autofocus",
-                "rows",
-                "cols",
-                "wrap",
-                "accept",
-                "list",
-                "form",
-            ],
-            "url_kinds": ["relative", "fragment"],
+            "tags": _dedup_list([*base["html_rules"]["tags"], *ch02_tags]),
+            "attributes": _dedup_list([*base["html_rules"]["attributes"], *ch02_attributes]),
+            "url_kinds": _dedup_list([*base["html_rules"]["url_kinds"], "relative", "fragment"]),
         },
         "css_rules": {},
         "js_rules": {},
@@ -701,12 +723,25 @@ def _ch02_policy() -> dict[str, Any]:
     }
 
 
+def _ch03_policy() -> dict[str, Any]:
+    base = _ch02_policy()
+    candidate = _load_ch03_candidate()
+    ch03_html = candidate.get("html_rules") or {}
+    candidate["write_scopes"] = _dedup_list([*base["write_scopes"], *(candidate.get("write_scopes") or [])])
+    candidate["html_rules"] = {
+        "tags": _dedup_list([*base["html_rules"]["tags"], *(ch03_html.get("tags") or [])]),
+        "attributes": _dedup_list([*base["html_rules"]["attributes"], *(ch03_html.get("attributes") or [])]),
+        "url_kinds": _dedup_list([*base["html_rules"]["url_kinds"], *(ch03_html.get("url_kinds") or [])]),
+    }
+    return candidate
+
+
 def _ch04_policy() -> dict[str, Any]:
-    base = _load_ch03_candidate()
+    base = p4_policy_for("ch03")
     html_tags = _dedup_list([*base["html_rules"]["tags"], *_CH04_EXTRA_HTML_TAGS])
     html_attrs = _dedup_list([*base["html_rules"]["attributes"], *_CH04_EXTRA_HTML_ATTRS])
-    properties = copy.deepcopy(base["css_rules"]["properties"])
-    properties.update(copy.deepcopy(_CH04_CSS_PROPERTIES))
+    properties = _merge_css_properties(base["css_rules"]["properties"], _CH04_CSS_PROPERTIES)
+    at_rules = _dedup_list([*(base["css_rules"].get("at_rules") or []), "import"])
 
     return {
         "schema_version": 1,
@@ -723,23 +758,18 @@ def _ch04_policy() -> dict[str, Any]:
             "capture_preview",
             "snapshot",
         ],
-        "write_scopes": ["index.html", "*.html", "*.css"],
+        "write_scopes": list(base["write_scopes"]),
         "html_rules": {
             "tags": html_tags,
             "attributes": html_attrs,
-            "url_kinds": ["relative", "fragment"],
+            "url_kinds": list(base["html_rules"]["url_kinds"]),
         },
         "css_rules": {
             "properties": properties,
             # 第 4 章严禁 @media（测试窄窗口不等于教响应式）
-            "at_rules": ["import"],
+            "at_rules": at_rules,
         },
-        "js_rules": {
-            "node_types": [],
-            "globals": [],
-            "member_access": "deny",
-            "allowed_members": [],
-        },
+        "js_rules": copy.deepcopy(base["js_rules"]),
         "external_network": False,
         "dependency_changes": False,
         "review_state": "needs_review",
@@ -749,13 +779,12 @@ def _ch04_policy() -> dict[str, Any]:
 
 
 def _ch05_policy(*, include_electives: bool = False) -> dict[str, Any]:
-    base = _ch04_policy()
-    properties = copy.deepcopy(base["css_rules"]["properties"])
-    properties.update(copy.deepcopy(_CH05_MOTION_PROPERTIES))
-    at_rules = ["import", "keyframes"]
+    base = p4_policy_for("ch04")
+    properties = _merge_css_properties(base["css_rules"]["properties"], _CH05_MOTION_PROPERTIES)
+    at_rules = _dedup_list([*(base["css_rules"].get("at_rules") or []), "keyframes"])
     if include_electives:
-        properties.update(copy.deepcopy(_CH05_ELECTIVE_PROPERTIES))
-        at_rules.append("starting-style")
+        properties = _merge_css_properties(properties, _CH05_ELECTIVE_PROPERTIES)
+        at_rules = _dedup_list([*at_rules, "starting-style"])
 
     return {
         "schema_version": 1,
@@ -772,19 +801,14 @@ def _ch05_policy(*, include_electives: bool = False) -> dict[str, Any]:
             "capture_preview",
             "snapshot",
         ],
-        "write_scopes": ["index.html", "*.html", "*.css"],
+        "write_scopes": list(base["write_scopes"]),
         "html_rules": copy.deepcopy(base["html_rules"]),
         "css_rules": {
             "properties": properties,
             # 第 5 章严禁 @media；减少动态效果由只读受保护模板 reduced-motion.css 提供
             "at_rules": at_rules,
         },
-        "js_rules": {
-            "node_types": [],
-            "globals": [],
-            "member_access": "deny",
-            "allowed_members": [],
-        },
+        "js_rules": copy.deepcopy(base["js_rules"]),
         "external_network": False,
         "dependency_changes": False,
         "review_state": "needs_review",
@@ -800,7 +824,7 @@ def p4_policy_for(chapter_id: str, *, include_electives: bool = False) -> dict[s
     if chapter_id == "ch02":
         return _ch02_policy()
     if chapter_id == "ch03":
-        return _load_ch03_candidate()
+        return _ch03_policy()
     if chapter_id == "ch04":
         return _ch04_policy()
     if chapter_id == "ch05":

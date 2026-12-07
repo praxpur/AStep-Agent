@@ -61,7 +61,7 @@ def test_sqlite_v6_migrates_cleanly_to_v7_with_backup(tmp_path):
     conn.close()
     work = Workspace(tmp_path, "host-mig")
     try:
-        assert work.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 7
+        assert work.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 8
         assert db_path.with_suffix(".before-v6.sqlite").exists()
         assert work.memory.is_enabled() is True
     finally:
@@ -345,3 +345,110 @@ def test_p13_release_check_export_excludes_memory_and_reports_not_configured(des
     for item in dest.rglob("*"):
         if item.is_file():
             assert "PRIVATE_STUDENT_PROFILE_MARKER" not in item.read_text(encoding="utf-8", errors="ignore")
+
+
+def test_release_check_warns_anchor_links_and_blocks_unsafe_external_refs(desk):
+    work, project, exports, _ = desk
+    pid = project["project_id"]
+
+    # 洁净态：无外链 -> external_ref_check == "pass"
+    clean_check = _call(work, "release.check", {"project_id": pid})
+    assert clean_check["status"] == "pass"
+    assert clean_check["external_ref_check"] == "pass"
+    assert clean_check["unsafe_external_refs"] == []
+
+    # 1) 仅含普通 <a href="https://example.com"> 外链：保持 pass 且 external_ref_check == "warn"，允许导出
+    idx = work.read({"project_id": pid, "path": "index.html"})
+    saved1 = work.save(
+        {
+            "project_id": pid,
+            "path": "index.html",
+            "text": '<!doctype html><html><head><meta charset="utf-8"></head><body><a href="https://example.com">参考链接</a></body></html>',
+            "base_hash": idx["hash"],
+            "expected_revision": idx["revision"],
+            "operation_id": "op-rel-warn-1",
+        }
+    )
+    warn_check = _call(work, "release.check", {"project_id": pid})
+    assert warn_check["status"] == "pass"
+    assert warn_check["external_ref_check"] == "warn"
+    assert warn_check["unsafe_external_refs"] == []
+    assert warn_check["external_refs"] == [{"from": "index.html", "reference": "https://example.com"}]
+    warn_export = _call(
+        work,
+        "release.export",
+        {
+            "project_id": pid,
+            "expected_revision": saved1["revision"],
+            "_authorized_path": str(exports),
+            "_host_nonce": "host-p6",
+        },
+    )
+    assert warn_export["status"] == "exported"
+
+    # 2) 含外部资源 <script src="https://cdn.example.com/x.js"> -> fail 且阻断导出
+    idx2 = work.read({"project_id": pid, "path": "index.html"})
+    saved2 = work.save(
+        {
+            "project_id": pid,
+            "path": "index.html",
+            "text": '<!doctype html><html><head><meta charset="utf-8"></head><body><script src="https://cdn.example.com/x.js"></script></body></html>',
+            "base_hash": idx2["hash"],
+            "expected_revision": saved1["revision"],
+            "operation_id": "op-rel-script-2",
+        }
+    )
+    script_check = _call(work, "release.check", {"project_id": pid})
+    assert script_check["status"] == "fail"
+    assert script_check["external_ref_check"] == "fail"
+    assert script_check["unsafe_external_refs"] == [{"from": "index.html", "reference": "https://cdn.example.com/x.js"}]
+    with pytest.raises(Fault) as script_err:
+        _call(
+            work,
+            "release.export",
+            {
+                "project_id": pid,
+                "expected_revision": saved2["revision"],
+                "_authorized_path": str(exports),
+                "_host_nonce": "host-p6",
+            },
+        )
+    assert script_err.value.code == "UNSAFE_EXTERNAL_REFS"
+
+    # 3) 含危险协议 <a href="javascript:alert(1)"> / vbscript / 外部图片 -> fail 且阻断导出
+    idx3 = work.read({"project_id": pid, "path": "index.html"})
+    saved3 = work.save(
+        {
+            "project_id": pid,
+            "path": "index.html",
+            "text": (
+                '<!doctype html><html><head><meta charset="utf-8"></head>'
+                '<body><a href="javascript:alert(1)">点我</a>'
+                '<a href="vbscript:msgbox(1)">vb</a>'
+                '<img src="https://cdn.example.com/a.png" alt="ext"></body></html>'
+            ),
+            "base_hash": idx3["hash"],
+            "expected_revision": saved2["revision"],
+            "operation_id": "op-rel-js-3",
+        }
+    )
+    js_check = _call(work, "release.check", {"project_id": pid})
+    assert js_check["status"] == "fail"
+    assert js_check["external_ref_check"] == "fail"
+    assert js_check["unsafe_external_refs"] == [
+        {"from": "index.html", "reference": "javascript:alert(1)"},
+        {"from": "index.html", "reference": "vbscript:msgbox(1)"},
+        {"from": "index.html", "reference": "https://cdn.example.com/a.png"},
+    ]
+    with pytest.raises(Fault) as js_err:
+        _call(
+            work,
+            "release.export",
+            {
+                "project_id": pid,
+                "expected_revision": saved3["revision"],
+                "_authorized_path": str(exports),
+                "_host_nonce": "host-p6",
+            },
+        )
+    assert js_err.value.code == "UNSAFE_EXTERNAL_REFS"

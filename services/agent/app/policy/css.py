@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import posixpath
 from urllib.parse import unquote
 
 import tinycss2
@@ -30,24 +31,65 @@ class Unjudgeable(Exception):
     """值里出现无法在写入阶段判定或无法规范化的记法。"""
 
 
+def _squeeze(value: str) -> str:
+    """浏览器会忽略地址里的空白与控制字符，判定前先抹掉。"""
+    return "".join(char for char in value if char not in " \t\r\n\f" and ord(char) >= 32)
+
+
 def _atoms_of_url(tokens) -> str:
     return "".join(token.value for token in tokens if token.type in {"string", "url"})
 
 
-def _external_reason(value: str) -> str | None:
-    """url() 指向外部或协议相对地址时给出理由；项目内相对地址返回 None。"""
-    squeezed = "".join(ch for ch in value if ch not in " \t\r\n\f")
+def _external_reason(value: str, *, base_path: str = "", root_anchored: bool = False) -> str | None:
+    """url()/@import 指向外部、绝对路径或越界路径时给出理由；项目内合法相对地址返回 None。"""
+    squeezed = _squeeze(value)
+    norm_base = (base_path or "").replace("\\", "/")
     for candidate in (squeezed, unquote(squeezed), unquote(unquote(squeezed))):
+        if not candidate:
+            return "地址为空"
+        if "\\" in candidate:
+            return "地址不得包含反斜杠"
+        if candidate.startswith("#"):
+            continue
         lowered = candidate.lower()
         if lowered.startswith("//"):
             return "协议相对的外部地址在写入阶段未开放"
+        if candidate.startswith("/"):
+            if root_anchored:
+                return "不允许绝对路径"
+            continue
         head, sep, _ = lowered.partition(":")
         if sep and head and "/" not in head and all(ch.isalnum() or ch in "+-." for ch in head):
             return f"带协议 {head}: 的外部地址在写入阶段未开放"
+        clean_rel = candidate.split("#", 1)[0].split("?", 1)[0]
+        parts = [p for p in clean_rel.split("/") if p and p != "."]
+        seen_normal = False
+        for part in parts:
+            if part == "..":
+                if seen_normal:
+                    return "不允许在路径中间使用上级目录"
+            else:
+                seen_normal = True
+        is_anchored = (
+            root_anchored
+            or ("/" in norm_base)
+            or norm_base.lower().endswith((".html", ".htm"))
+            or norm_base.lower() in {"style.css", "styles.css"}
+        )
+        if is_anchored:
+            if not clean_rel:
+                continue
+            base_dir = posixpath.dirname(norm_base)
+            resolved = posixpath.normpath(posixpath.join(base_dir, clean_rel))
+            if resolved in {".", ".."} or resolved.startswith("../"):
+                return "不允许越出项目根目录的上级路径"
+        else:
+            if ".." in parts and not (len(parts) >= 3 and parts[0] == ".." and parts[1] != ".."):
+                return "不允许越出项目根目录的上级路径"
     return None
 
 
-def _unknown_reason(token) -> str | None:
+def _unknown_reason(token, *, base_path: str = "", root_anchored: bool = False) -> str | None:
     """返回该 token 无法判定的理由；可判定时返回 None。"""
     if token.type == "whitespace":
         return None
@@ -56,24 +98,26 @@ def _unknown_reason(token) -> str | None:
         if name in _VARIABLE_FUNCTIONS:
             return f"值里出现 {name}()，写入阶段无法确定最终取值"
         if name in {"url", "src"}:
-            reason = _external_reason(_atoms_of_url(token.arguments))
+            reason = _external_reason(
+                _atoms_of_url(token.arguments), base_path=base_path, root_anchored=root_anchored
+            )
             if reason:
                 return reason
         for argument in token.arguments:
-            reason = _unknown_reason(argument)
+            reason = _unknown_reason(argument, base_path=base_path, root_anchored=root_anchored)
             if reason:
                 return reason
         return None
     if token.type == "url":
-        return _external_reason(token.value)
+        return _external_reason(token.value, base_path=base_path, root_anchored=root_anchored)
     if token.type not in _KNOWN_TOKENS:
         return f"无法识别的记法 {token.type}，请改写为标准写法"
     return None
 
 
-def _unknown_in(tokens) -> str | None:
+def _unknown_in(tokens, *, base_path: str = "", root_anchored: bool = False) -> str | None:
     for token in tokens:
-        reason = _unknown_reason(token)
+        reason = _unknown_reason(token, base_path=base_path, root_anchored=root_anchored)
         if reason:
             return reason
     return None
@@ -153,7 +197,7 @@ def _normalized_properties(raw) -> dict[str, frozenset[str] | None]:
 
 
 class _Judge:
-    def __init__(self, path: str, rules, policy_hash: str, line_offset: int = 0) -> None:
+    def __init__(self, path: str, rules, policy_hash: str, line_offset: int = 0, root_anchored: bool = False) -> None:
         self.path = path or ""
         self.policy_hash = policy_hash or ""
         self.properties = _normalized_properties((rules or {}).get("properties"))
@@ -161,6 +205,7 @@ class _Judge:
         self.failures: list[Issue] = []
         self.unknowns: list[Issue] = []
         self.offset = line_offset
+        self.root_anchored = root_anchored
 
     @property
     def empty(self) -> bool:
@@ -196,7 +241,7 @@ class _Judge:
             if name not in self.properties:
                 self.fail(declaration, "CSS_PROPERTY_DENIED", f"当前章节未开放属性 {name or '（空）'}")
                 continue
-            reason = _unknown_in(declaration.value)
+            reason = _unknown_in(declaration.value, base_path=self.path, root_anchored=self.root_anchored)
             if reason:
                 self.unknown(declaration, "CSS_UNKNOWN", reason)
                 continue
@@ -232,8 +277,34 @@ class _Judge:
             self.fail(rule, "CSS_AT_RULE_DENIED", f"当前章节未开放 @{name or '（空）'}")
             return
         if rule.content is None:
-            # 语句型 @规则（@import/@charset/...）：只看前导里的地址。
-            reason = _unknown_in(rule.prelude)
+            # 语句型 @规则（@import/@charset/...）：逐 token 校验地址与语法。
+            if name == "import":
+                has_addr = any(
+                    token.type in {"string", "url"}
+                    or (token.type == "function" and token.name.lower() in {"url", "src"})
+                    for token in rule.prelude
+                )
+                if not has_addr:
+                    self.unknown(rule, "CSS_UNKNOWN", "@import 缺少有效样式表地址")
+                    return
+                for token in rule.prelude:
+                    if token.type == "whitespace":
+                        continue
+                    if token.type == "string":
+                        reason = _external_reason(
+                            token.value, base_path=self.path, root_anchored=self.root_anchored
+                        )
+                        if reason:
+                            self.unknown(rule, "CSS_UNKNOWN", reason)
+                            return
+                    elif token.type == "url" or (
+                        token.type == "function" and token.name.lower() in {"url", "src"}
+                    ):
+                        continue
+                    else:
+                        self.unknown(rule, "CSS_UNKNOWN", f"@import 中不允许未开放的记法 {token.type}")
+                        return
+            reason = _unknown_in(rule.prelude, base_path=self.path, root_anchored=self.root_anchored)
             if reason:
                 self.unknown(rule, "CSS_UNKNOWN", reason)
             return
@@ -241,8 +312,10 @@ class _Judge:
         self.rules(rule.content)
 
 
-def judge_css(source: str, path: str, rules: dict, policy_hash: str, *, line_offset: int = 0) -> Verdict:
-    judge = _Judge(path, rules, policy_hash, line_offset)
+def judge_css(
+    source: str, path: str, rules: dict, policy_hash: str, *, line_offset: int = 0, root_anchored: bool = False
+) -> Verdict:
+    judge = _Judge(path, rules, policy_hash, line_offset, root_anchored=root_anchored)
     if judge.empty:
         return Verdict(
             FAIL,
@@ -261,9 +334,9 @@ def judge_css(source: str, path: str, rules: dict, policy_hash: str, *, line_off
     return judge.verdict()
 
 
-def judge_declarations(source: str, path: str, rules: dict, policy_hash: str) -> Verdict:
+def judge_declarations(source: str, path: str, rules: dict, policy_hash: str, *, root_anchored: bool = False) -> Verdict:
     """裁决一段裸声明（HTML 的 style 属性）；与样式表共用同一套规则。"""
-    judge = _Judge(path, rules, policy_hash)
+    judge = _Judge(path, rules, policy_hash, root_anchored=root_anchored)
     if judge.empty:
         return Verdict(
             FAIL,

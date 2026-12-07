@@ -1,0 +1,9 @@
+{
+  "identifier": "dev.frontend-learning-agent.desktop.dev",
+  "app": {
+    "security": {
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' http://127.0.0.1:* data:; font-src 'self' data:; worker-src 'self' blob:; connect-src ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:1420; object-src 'none'; frame-src 'self' http://127.0.0.1:* http://localhost:* data: blob:; base-uri 'none'"
+    }
+  },
+  "bundle": { "resources": null }
+}

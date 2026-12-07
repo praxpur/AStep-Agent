@@ -215,29 +215,29 @@ ROLE_CATALOG: list[dict[str, Any]] = [
         "id": "review",
         "title": "独立审查",
         "short_title": "独立审查",
-        "badge": "第2–10章审查",
+        "badge": "全项目可用",
         "category": "collaborator",
         "chapter_id": "all",
         "icon": "review-shield",
         "accent": "#9f1239",
         "outputs": ["diagnostic_report"],
-        "description": "按当前章节 AST 与工程规范执行独立只读体检：定位超纲写法、语义缺陷、溢出风险与可访问性问题。",
+        "description": "面向第 1–10 章全部项目执行独立只读体检：定位超纲写法、语义缺陷、溢出风险与可访问性问题。",
         "focus": ["逐行定位隐患路径、行号与改进建议", "核查链接有效性、语义结构与无障碍属性", "充当交付前的客观质量把关员"],
         "forbidden": "只读角色：没有写入权限，不替代确定性 AST 检查器，不直接修改业务代码。",
     },
     {
         "id": "asset",
-        "title": "素材管家",
-        "short_title": "素材管家",
-        "badge": "第2/10章素材",
+        "title": "全局素材助手",
+        "short_title": "素材助手",
+        "badge": "全项目可用",
         "category": "collaborator",
         "chapter_id": "all",
         "icon": "asset-frame",
         "accent": "#047857",
         "outputs": ["diagnostic_report", "design_spec"],
-        "description": "跨章负责项目内图片/音视频/字体路径、alt 替代文本、尺寸比例与来源许可清单审查。",
-        "focus": ["检查相对路径大小写与资源引用匹配度", "核对图片 alt 描述与媒体资源组织方式", "诚实标注素材来源与 unknown 许可风险"],
-        "forbidden": "不修改 HTML/CSS/JS 业务代码；未配置在线生图或搜图服务时绝不虚构结果。",
+        "description": "跨第 1–10 章全部项目提供本地素材导入、AI 配图生成预览、相对路径与 alt 体检及来源许可清单管理。",
+        "focus": ["一站导入本地图片/音视频/字体或调用网关 AI 生成配图并预览入库", "检查相对路径大小写、目录组织、img/audio/video 引用匹配度与 alt 无障碍描述", "诚实标注素材来源作者与 unknown 许可风险，生成规范 HTML 引用代码"],
+        "forbidden": "不直接改写 HTML/CSS/JS 业务代码；AI 生图需经预览确认后入库，未配置网关时不虚构生成结果。",
     },
 ]
 
@@ -250,7 +250,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 1,
         "title": "第1章 网站初识",
         "lead_role": "environment",
-        "collaborators": ["tutor"],
+        "collaborators": ["tutor", "review", "asset"],
         "assignment_ids": ["P01"],
         "ai_section": {
             "title": "1.4.2 & 1.5–1.6 人机协作基本功与 Git 版本管理",
@@ -266,6 +266,8 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
                 {"label": "查询Git操作命令", "role_id": "environment", "intent": "diagnose", "prompt": "请按第1章 1.4.2 与 1.6 节要求，帮我查询并梳理 Git 核心操作命令（init/status/add/diff/commit/log/restore/revert/switch/push/tag）的作用、典型用法与回退区别。"},
                 {"label": "生成最小网页骨架", "role_id": "environment", "intent": "generate", "prompt": "按第1章仅使用基础 HTML 标签的要求，在 index.html 中整理清晰的页面标题、简介段落与相对路径配图位置。"},
                 {"label": "四要素提示与路径诊断", "role_id": "environment", "intent": "diagnose", "prompt": "请用第1章「背景/任务/约束/输出」结构帮我检查当前 index.html 与相对路径是否符合最小网页规范，并指出可改进之处。"},
+                {"label": "独立审查最小骨架边界", "role_id": "review", "intent": "diagnose", "prompt": "只读审查当前第 1 章页面：检查标题层级、相对路径、是否误用 div/main/style/script 等未开放标签或属性，并给出修改建议。"},
+                {"label": "核查项目配图与路径", "role_id": "asset", "intent": "diagnose", "prompt": "盘点当前第 1 章项目内的图片与素材文件，检查 HTML 中的 img 相对路径、alt 替代文本及来源许可记录是否齐全。"},
                 {"label": "Git 概念快速答疑", "role_id": "tutor", "intent": "explain", "prompt": "Git 是啥？它和编辑器里的 Ctrl+S 普通保存有什么区别？新手最常用的工作流是什么？"},
                 {"label": "第1章标签边界答疑", "role_id": "tutor", "intent": "explain", "prompt": "第 1 章最小网页为什么暂时不让用 div、main 和 CSS？我现在能用哪些基础 HTML 标签？"},
             ],
@@ -317,7 +319,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 3,
         "title": "第3章 CSS常用属性",
         "lead_role": "visual",
-        "collaborators": ["tutor", "review"],
+        "collaborators": ["tutor", "review", "asset"],
         "assignment_ids": ["P04", "P05"],
         "ai_section": {
             "title": "3.x 设计规范、上下文约束与局部修改",
@@ -352,7 +354,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 4,
         "title": "第4章 盒模型与网页布局",
         "lead_role": "layout",
-        "collaborators": ["tutor", "review"],
+        "collaborators": ["tutor", "review", "asset"],
         "assignment_ids": ["P06", "P07"],
         "ai_section": {
             "title": "4.x 多模态参考与方案比较",
@@ -386,7 +388,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 5,
         "title": "第5章 CSS特效",
         "lead_role": "motion",
-        "collaborators": ["tutor", "review"],
+        "collaborators": ["tutor", "review", "asset"],
         "assignment_ids": ["P08"],
         "ai_section": {
             "title": "5.x 状态规格与迭代反馈",
@@ -415,7 +417,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 6,
         "title": "第6章 JavaScript语言基础与程序逻辑",
         "lead_role": "logic",
-        "collaborators": ["tutor", "review"],
+        "collaborators": ["tutor", "review", "asset"],
         "assignment_ids": ["P09"],
         "ai_section": {
             "title": "6.x 示例驱动实现与测试反馈",
@@ -444,7 +446,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 7,
         "title": "第7章 DOM操作",
         "lead_role": "dom",
-        "collaborators": ["tutor", "review"],
+        "collaborators": ["tutor", "review", "asset"],
         "assignment_ids": ["P10"],
         "ai_section": {
             "title": "7.x 页面感知、工具反馈与定点修改",
@@ -473,7 +475,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 8,
         "title": "第8章 事件驱动与数据交互",
         "lead_role": "interaction",
-        "collaborators": ["tutor", "review"],
+        "collaborators": ["tutor", "review", "asset"],
         "assignment_ids": ["P11"],
         "ai_section": {
             "title": "8.x 功能拆解、状态与协作上下文",
@@ -502,7 +504,7 @@ CHAPTER_AI_SECTIONS: list[dict[str, Any]] = [
         "order": 9,
         "title": "第9章 响应式设计（框架速览）",
         "lead_role": "responsive",
-        "collaborators": ["tutor", "review"],
+        "collaborators": ["tutor", "review", "asset"],
         "assignment_ids": ["P12"],
         "ai_section": {
             "title": "9.x 多设备验证与方案评估",
@@ -944,6 +946,44 @@ def _build_builtin_package(dest: Path) -> None:
             assignment["allowed_outputs"] = ["design_spec", "patch_proposal", "diagnostic_report", "release_bundle"]
         else:
             assignment["protected_files"] = []
+        starter_keys = sorted(assignment.get("starter_files") or {})
+        if starter_keys:
+            def _pick_starter_target(orig_path: str) -> str:
+                if orig_path in assignment["starter_files"]:
+                    return orig_path
+                ext = Path(orig_path).suffix.lower()
+                if ext in {".html", ".htm"}:
+                    cands = [k for k in starter_keys if Path(k).suffix.lower() in {".html", ".htm"}]
+                    for pref in ("index.html",):
+                        if pref in cands:
+                            return pref
+                    top = [k for k in cands if "/" not in k]
+                    if top:
+                        return top[0]
+                    if cands:
+                        return cands[0]
+                elif ext == ".css":
+                    cands = [k for k in starter_keys if Path(k).suffix.lower() == ".css"]
+                    non_vendor = [k for k in cands if not k.startswith("vendor/") and k != REDUCED_MOTION_FILE]
+                    if non_vendor:
+                        return non_vendor[0]
+                    if cands:
+                        return cands[0]
+                elif ext == ".js":
+                    cands = [k for k in starter_keys if Path(k).suffix.lower() == ".js"]
+                    non_bridge = [k for k in cands if k != "bridge.js"]
+                    if non_bridge:
+                        return non_bridge[0]
+                    if cands:
+                        return cands[0]
+                return starter_keys[0]
+
+            updated_checks = []
+            for chk in assignment.get("checks") or []:
+                chk_copy = dict(chk)
+                chk_copy["path"] = _pick_starter_target(str(chk_copy.get("path") or ""))
+                updated_checks.append(chk_copy)
+            assignment["checks"] = updated_checks
         _write_json(a_path, assignment)
 
     # 3. 更新 manifest 并重算全量校验哈希

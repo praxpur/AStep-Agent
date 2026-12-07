@@ -1,0 +1,55 @@
+@font-face {
+    font-family:'三极行楷简体';
+    src: url("../font/三极行楷简体-粗.ttf")format('truetype');
+    font-weight: normal;
+    font-style: normal;
+}
+
+#review h2,#works h2,#achievement h2{
+    color:#6e4f54;
+    font-family:'三极行楷简体';
+}
+
+#guidance{
+    text-align: center;
+    color:black;
+    font-family: 华文新魏;
+    height: 450px;
+}
+
+#guidance div{
+    width: 500px;
+}
+
+#guidance div h1{
+    letter-spacing: 10px;
+}
+
+#guidance div h3{
+    line-height: 30px;
+}
+
+#guidance a{
+    font-size: 24px;
+    color: inherit;
+}
+
+#nav2 ul{
+    width: 500px;
+}
+
+#nav2 ul li{
+    width: 150px;
+    height: 50px;
+    line-height: 50px;
+    background-color: #c7d2d4;
+}
+
+section h2{
+    width: 110px;
+    height: 110px;
+    background: url(../images/h2BG.png) no-repeat;
+    background-size: 110px;
+    text-align: center;
+    line-height: 100px;
+}

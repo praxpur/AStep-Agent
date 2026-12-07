@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { FileItem, GitInfo, Project, Snapshot } from './types';
+import type { FileItem, GitInfo, Project } from './types';
 
 type TreeNode = {
   kind: 'dir' | 'file';
@@ -30,7 +30,6 @@ type Props = {
   busy: boolean;
   ready: boolean;
   gitInfo: GitInfo | null;
-  snapshots: Snapshot[];
   protectedFiles: string[];
   activeAssignmentId: string;
   currentSandboxId?: string | null;
@@ -48,9 +47,6 @@ type Props = {
   onStageAllGit: () => Promise<void>;
   onCommitGit: (message: string) => Promise<void>;
   onInitGit: () => Promise<void>;
-  onCreateSnapshot: () => void;
-  onRestoreSnapshot: (snapshotId: string) => void;
-  onOpenSnapshotsDialog: () => void;
 };
 
 function formatSize(bytes: number): string {
@@ -134,7 +130,6 @@ export default function ProjectExplorer({
   busy,
   ready,
   gitInfo,
-  snapshots,
   protectedFiles,
   activeAssignmentId,
   currentSandboxId,
@@ -152,37 +147,15 @@ export default function ProjectExplorer({
   onStageAllGit,
   onCommitGit,
   onInitGit,
-  onCreateSnapshot,
-  onRestoreSnapshot,
-  onOpenSnapshotsDialog,
 }: Props) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [sidebarView, setSidebarView] = useState<SidebarView>('explorer');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(12);
   const [commitMsg, setCommitMsg] = useState('');
-  const [snapshotsExpanded, setSnapshotsExpanded] = useState(true);
 
   useEffect(() => {
     setCollapsed({});
-    setPage(0);
   }, [project?.project_id]);
-
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el) return;
-    const measure = () => {
-      const h = el.clientHeight;
-      if (h > 40) {
-        setPageSize(Math.max(4, Math.floor(h / 29)));
-      }
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [sidebarView]);
 
   const rows = useMemo<FlatRow[]>(() => {
     if (!project) return [];
@@ -206,19 +179,6 @@ export default function ProjectExplorer({
     walk(tree);
     return out;
   }, [project, collapsed]);
-
-  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
-  const safePage = Math.min(page, totalPages - 1);
-  const visibleRows = rows.slice(safePage * pageSize, (safePage + 1) * pageSize);
-
-  useEffect(() => {
-    if (!activePath || !rows.length) return;
-    const idx = rows.findIndex((r) => r.kind === 'file' && r.path === activePath);
-    if (idx >= 0) {
-      const targetPage = Math.floor(idx / pageSize);
-      if (targetPage !== safePage) setPage(targetPage);
-    }
-  }, [activePath, pageSize]);
 
   const scmCount = gitInfo?.is_repo ? gitInfo.changed_count || 0 : 0;
 
@@ -254,7 +214,7 @@ export default function ProjectExplorer({
           className={`activity-btn${sidebarView === 'scm' ? ' active' : ''}`}
           aria-label="源代码管理（版本管理）"
           aria-pressed={sidebarView === 'scm'}
-          title="版本管理（Git 与快照）"
+          title="版本管理（Git）"
           onClick={() => {
             setSidebarView('scm');
             if (project) void onRefreshGit();
@@ -373,7 +333,7 @@ export default function ProjectExplorer({
                   <p>项目目录为空</p>
                 </div>
               ) : (
-                visibleRows.map((row) => {
+                rows.map((row) => {
                   if (row.kind === 'dir') {
                     const isCollapsed = !!collapsed[row.path];
                     return (
@@ -420,28 +380,6 @@ export default function ProjectExplorer({
                   );
                 })
               )}
-            </div>
-
-            <div className="explorer-pager">
-              <button
-                type="button"
-                className="mini-btn"
-                disabled={safePage <= 0}
-                onClick={() => setPage((p) => Math.max(0, p - 1))}
-              >
-                ‹ 上页
-              </button>
-              <span>
-                {safePage + 1} / {totalPages}
-              </span>
-              <button
-                type="button"
-                className="mini-btn"
-                disabled={safePage >= totalPages - 1}
-                onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-              >
-                下页 ›
-              </button>
             </div>
           </>
         ) : (
@@ -560,61 +498,6 @@ export default function ProjectExplorer({
                       )}
                     </div>
                   </>
-                )}
-
-                <div className="scm-section-head scm-snapshots-head">
-                  <button
-                    type="button"
-                    className="scm-collapse-btn"
-                    onClick={() => setSnapshotsExpanded((v) => !v)}
-                  >
-                    <span>{snapshotsExpanded ? '▾' : '▸'} 本地快照</span>
-                    <small>{snapshots.length}</small>
-                  </button>
-                  <div className="mini-actions">
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      disabled={busy}
-                      title="创建安全快照"
-                      onClick={onCreateSnapshot}
-                    >
-                      ＋快照
-                    </button>
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      disabled={busy}
-                      title="打开完整快照与导出弹窗"
-                      onClick={onOpenSnapshotsDialog}
-                    >
-                      全部
-                    </button>
-                  </div>
-                </div>
-
-                {snapshotsExpanded && (
-                  <div className="scm-snapshots-list">
-                    {snapshots.length === 0 ? (
-                      <div className="scm-empty-line">暂无快照</div>
-                    ) : (
-                      snapshots.slice(0, 8).map((s) => (
-                        <div key={s.snapshot_id} className="scm-snapshot-row">
-                          <span className="scm-snapshot-label" title={s.label}>
-                            {s.label}
-                          </span>
-                          <button
-                            type="button"
-                            className="mini-btn"
-                            disabled={busy}
-                            onClick={() => onRestoreSnapshot(s.snapshot_id)}
-                          >
-                            恢复
-                          </button>
-                        </div>
-                      ))
-                    )}
-                  </div>
                 )}
               </div>
             )}

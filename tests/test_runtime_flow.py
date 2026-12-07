@@ -1,14 +1,21 @@
 """主流程：happy path、越界、取消、诊断、基线冲突与票据。"""
 from __future__ import annotations
 
+import asyncio
+import json
+import threading
+
 import pytest
 
-from app.protocol import Fault
+import app.main as main_mod
+from app.main import dispatch, task_dispatch
+from app.protocol import Fault, Request
 from app.runtime import TaskService
 from app.runtime.model import FakeModel
 from app.runtime.state import NODES
 
 from test_runtime_support import (
+    HOST,
     create_project,
     css_proposal,
     diagnostic_report,
@@ -55,7 +62,7 @@ def test_happy_path_writes_file_and_completes(desk):
     assert status["step"] == "finish"
     assert status["reason"] is None
     assert status["result"]["revision"] == applied["revision"]
-    assert status["result"]["evidence"]["checks"] == ["schema", "policy", "preview", "apply", "verify"]
+    assert status["result"]["evidence"]["checks"] == ["schema", "policy", "policy_recheck", "apply", "verify"]
 
     events = work.db.execute(
         "SELECT node,kind FROM run_events WHERE run_id=? ORDER BY seq", (started["run_id"],)
@@ -234,3 +241,585 @@ def test_student_choice_waits_then_resumes_to_specialist(desk):
     assert resumed["status"] == "waiting_apply"
     assert resumed["proposal_id"]
     assert service.status(started["run_id"])["result"]["proposal_id"] == resumed["proposal_id"]
+
+
+def test_slow_model_keeps_ipc_responsive_and_discards_cancelled_result(desk):
+    work, tmp_path = desk
+    project = create_project(work, tmp_path)
+    before = file_text(project, "styles.css")
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_response(messages, schema):
+        entered.set()
+        assert release.wait(10)
+        return css_proposal()
+
+    service = TaskService(work, model=FakeModel([slow_response]), policy=make_policy())
+    work.task_service = service
+    work.background_task_dispatch = True
+
+    async def call(method, **params):
+        return await dispatch(Request(v=1, id=method.replace(".", "-"), method=method, params=params), {}, work)
+
+    async def verify():
+        started = await call(
+            "task.start", project_id=project["project_id"], installation_id="test",
+            assignment_id="P04", mode="collaborate", intent="generate",
+        )
+        run_id = started["run_id"]
+        try:
+            assert await asyncio.to_thread(entered.wait, 3)
+            assert (await call("task.status", run_id=run_id))["status"] == "running"
+            assert not release.is_set()
+            assert (await call("task.cancel", run_id=run_id))["cancelled"]
+            assert (await call("task.status", run_id=run_id))["status"] == "cancelled"
+        finally:
+            release.set()
+            await service.drain()
+        assert (await call("task.status", run_id=run_id))["status"] == "cancelled"
+        assert file_text(project, "styles.css") == before
+        assert work.db.execute("SELECT COUNT(*) FROM proposals").fetchone()[0] == 0
+
+        service.model.push(css_proposal())
+        followup = await call(
+            "task.start", project_id=project["project_id"], installation_id="test",
+            assignment_id="P04", mode="collaborate", intent="generate",
+        )
+        await service.drain()
+        next_id = followup["run_id"]
+        assert (await call("task.status", run_id=next_id))["status"] == "waiting_apply"
+        assert file_text(project, "styles.css") == before
+        proposal = await call("task.proposal", run_id=next_id)
+        result = await call(
+            "task.apply", run_id=next_id, proposal_id=proposal["proposal_id"],
+            confirm_token=proposal["confirm_token"],
+        )
+        assert result["status"] == "completed"
+        assert file_text(project, "styles.css") == "body { color: #173d4c; }\n"
+
+    asyncio.run(verify())
+
+
+def test_model_context_omits_sensitive_source_and_redacts_user_input(desk):
+    from pathlib import Path
+
+    work, tmp_path = desk
+    project = create_project(work, tmp_path)
+    source_secret = "sk-" + "a" * 24
+    user_secret = "sk-" + "b" * 24
+    configured_key = "custom-provider-token"
+    root = Path(project["root"])
+    (root / "index.html").write_text(
+        f"<!-- API_KEY = '{source_secret}' -->", encoding="utf-8",
+    )
+    model = FakeModel([css_proposal()])
+    model.api_key = configured_key
+    service = TaskService(work, model=model, policy=make_policy())
+    started = service.start(
+        project["project_id"], "test", "P04", "collaborate", "generate",
+        {"student_request": f"我的凭据有 {user_secret} 和 {configured_key}"},
+    )
+    assert started["status"] == "waiting_apply"
+    sent = "\n".join(message["content"] for message in model.calls[0]["messages"])
+    assert source_secret not in sent
+    assert user_secret not in sent
+    assert configured_key not in sent
+    assert "styles.css" in sent
+
+def test_unsupported_request_can_finish_without_a_proposal(desk):
+    work, tmp_path = desk
+    project = create_project(work, tmp_path)
+    before = file_text(project, "styles.css")
+    service = TaskService(work, model=FakeModel([{"summary": "本章不支持此功能", "changes": []}]), policy=make_policy())
+    started = run_start(service, project)
+    assert started["status"] == "completed"
+    status = service.status(started["run_id"])
+    assert status["result"]["diagnostic"]["summary"] == "本章不支持此功能"
+    assert status["proposal_id"] is None
+    assert file_text(project, "styles.css") == before
+
+
+def test_diagnostic_anchors_source_and_excludes_reference_answers(desk):
+    from pathlib import Path
+
+    work, tmp_path = desk
+    project = create_project(work, tmp_path)
+    root = Path(project["root"])
+    (root / "参考答案").mkdir()
+    (root / "参考答案" / "index.html").write_text("<p>private solution</p>", encoding="utf-8")
+    (root / "questionnaire.html").write_text("<main>\n<input type='email'>\n</main>", encoding="utf-8")
+    findings = [
+        {"code": "FORM_LABEL", "path": "questionnaire.html", "line": 99, "message": "需要标签", "evidence": "<input type='email'>"},
+        {"code": "FORM_LABEL", "path": "invented.html", "line": 8, "message": "无法定位", "evidence": "<input type='email'>"},
+    ]
+    model = FakeModel([{"summary": "检查表单", "findings": findings}])
+    service = TaskService(work, model=model, policy=make_policy())
+    started = service.start(project["project_id"], "test", "P03", "collaborate", "diagnose",
+                            {"student_request": "查看 questionnaire.html"})
+    actual = service.status(started["run_id"])["result"]["diagnostic"]["findings"]
+    assert actual[0]["line"] == 2 and actual[0]["location_verified"]
+    assert "line" not in actual[1] and not actual[1]["location_verified"]
+    sent = "\n".join(message["content"] for message in model.calls[0]["messages"])
+    assert "private solution" not in sent and "参考答案/index.html" not in sent
+    assert "2 | <input" in sent
+
+def test_apply_rechecks_legacy_deletion_proposal(desk):
+    from app.policy import compile_policy
+    from test_runtime_support import load_candidate_policy
+
+    work, tmp_path = desk
+    project = create_project(work, tmp_path)
+    before = file_text(project, "styles.css")
+    service = TaskService(work, model=FakeModel([css_proposal()]), policy=compile_policy(load_candidate_policy()))
+    started = run_start(service, project)
+    proposal = service.proposal(started["run_id"])
+    # Simulate a pending deletion produced before the stricter policy.
+    service.staging.get(proposal["proposal_id"]).changes = {"styles.css": None}
+    result = service.apply(started["run_id"], proposal["proposal_id"], proposal["confirm_token"])
+    assert result["status"] == "failed"
+    assert result["reason"] == "policy_denied"
+    assert file_text(project, "styles.css") == before
+
+
+def _seed_waiting_student_run(work, tmp_path):
+    project = create_project(work, tmp_path)
+    work.db.execute(
+        "INSERT INTO courses VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        ("inst-1", "demo", "0.3.0", 1, "示例课程", "0" * 64, "maintainer_fixture", "store-1", 0.0, "not_approved", "{}"),
+    )
+    work.db.execute(
+        "INSERT INTO course_chapters VALUES(?,?,?,?)",
+        ("inst-1", "ch03", 3, "{}"),
+    )
+    assignment = {
+        "id": "P03",
+        "title": "颜色练习",
+        "required_decisions": [
+            {"id": "palette", "prompt": "选择配色", "kind": "choice", "options": ["冷色", "暖色"]}
+        ],
+    }
+    work.db.execute(
+        "INSERT INTO course_assignments VALUES(?,?,?,?)",
+        ("inst-1", "P03", "ch03", json.dumps(assignment, ensure_ascii=False)),
+    )
+    work.db.commit()
+    service = TaskService(work, model=FakeModel([]), policy=make_policy())
+    started = service.start(project["project_id"], "inst-1", "P03", "collaborate", "generate")
+    assert started["status"] == "waiting_student"
+    return project, started
+
+
+def test_task_decide_after_restart_injects_model_and_enforces_host_nonce(desk, monkeypatch):
+    work, tmp_path = desk
+    _, started = _seed_waiting_student_run(work, tmp_path)
+    work.provider_save(
+        {
+            "base_url": "https://provider.invalid/v1",
+            "model": "offline-test",
+            "native_schema": True,
+            "secret_reference": "windows-credential:primary",
+            "_host_nonce": HOST,
+        }
+    )
+
+    restarted = TaskService(work, model=None, policy=make_policy())
+    work.task_service = restarted
+    assert restarted.model is None
+
+    for bad_params in (
+        {
+            "run_id": started["run_id"],
+            "decision_id": "palette",
+            "value": "冷色",
+            "_api_key": "sk-test-decide-secret",
+        },
+        {
+            "run_id": started["run_id"],
+            "decision_id": "palette",
+            "value": "冷色",
+            "_api_key": "sk-test-decide-secret",
+            "_host_nonce": "wrong-nonce",
+        },
+    ):
+        with pytest.raises(Fault) as exc:
+            task_dispatch("task.decide", bad_params, work)
+        assert exc.value.code == "AUTHORIZATION_REQUIRED"
+        assert restarted.model is None
+        assert restarted.status(started["run_id"])["status"] == "waiting_student"
+
+    captured = {}
+
+    class StubClient(FakeModel):
+        def __init__(self, base_url: str, model: str, api_key: str, *, native_schema: bool = True):
+            captured["args"] = (base_url, model, api_key, native_schema)
+            super().__init__([css_proposal()])
+
+        def close(self) -> None:
+            captured["closed"] = True
+
+    monkeypatch.setattr(main_mod, "CompatibleChatClient", StubClient)
+    resumed = task_dispatch(
+        "task.decide",
+        {
+            "run_id": started["run_id"],
+            "decision_id": "palette",
+            "value": "冷色",
+            "_api_key": "sk-test-decide-secret",
+            "_host_nonce": HOST,
+        },
+        work,
+    )
+    assert isinstance(restarted.model, StubClient)
+    assert captured["args"] == ("https://provider.invalid/v1", "offline-test", "sk-test-decide-secret", True)
+    assert resumed["status"] == "waiting_apply"
+    assert resumed["proposal_id"]
+    assert restarted.status(started["run_id"])["result"]["proposal_id"] == resumed["proposal_id"]
+
+
+def test_task_decide_busy_background_slot_keeps_running_model(desk, monkeypatch):
+    work, tmp_path = desk
+    _, started = _seed_waiting_student_run(work, tmp_path)
+    work.provider_save(
+        {
+            "base_url": "https://provider.invalid/v1",
+            "model": "offline-test",
+            "native_schema": True,
+            "secret_reference": "windows-credential:primary",
+            "_host_nonce": HOST,
+        }
+    )
+
+    class RunningModel(FakeModel):
+        def __init__(self):
+            super().__init__([])
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    active_model = RunningModel()
+    service = TaskService(work, model=active_model, policy=make_policy())
+    work.task_service = service
+
+    created = []
+
+    class UnexpectedReplacement(FakeModel):
+        def __init__(self, *args, **kwargs):
+            created.append(args)
+            super().__init__([])
+
+    monkeypatch.setattr(main_mod, "CompatibleChatClient", UnexpectedReplacement)
+
+    async def verify_busy():
+        blocker = asyncio.Event()
+        service._active_task = asyncio.create_task(blocker.wait())
+        try:
+            with pytest.raises(Fault) as exc:
+                task_dispatch(
+                    "task.decide",
+                    {
+                        "run_id": started["run_id"],
+                        "decision_id": "palette",
+                        "value": "冷色",
+                        "_api_key": "sk-test-decide-secret",
+                        "_host_nonce": HOST,
+                    },
+                    work,
+                    background=True,
+                )
+            assert exc.value.code == "BUSY"
+            assert service.model is active_model
+            assert active_model.closed is False
+            assert created == []
+        finally:
+            blocker.set()
+            await service.drain()
+
+    asyncio.run(verify_busy())
+
+
+def test_edits_apply_sequentially_and_preserve_crlf(desk):
+    from pathlib import Path
+
+    work, tmp_path = desk
+    project = create_project(work, tmp_path)
+    root = Path(project["root"])
+    original = "body {\r\n  color: #111111;\r\n}\r\np {\r\n  color: #222222;\r\n}\r\n"
+    (root / "styles.css").write_bytes(original.encode("utf-8"))
+
+    proposal_payload = {
+        "summary": "局部修改正文与段落颜色",
+        "changes": [
+            {
+                "path": "styles.css",
+                "edits": [
+                    {
+                        "search": "body {\n  color: #111111;\n}",
+                        "replace": "body {\n  color: #173d4c;\n}",
+                    },
+                    {
+                        "search": "color: #173d4c;",
+                        "replace": "color: #184a5c;",
+                    },
+                ],
+                "rationale": "局部精确替换",
+            }
+        ],
+        "handoff": None,
+    }
+    service = TaskService(work, model=FakeModel([proposal_payload]), policy=make_policy())
+    started = run_start(service, project)
+    assert started["status"] == "waiting_apply"
+    proposal = service.proposal(started["run_id"])
+    applied = service.apply(started["run_id"], proposal["proposal_id"], proposal["confirm_token"])
+    assert applied["status"] == "completed"
+    actual = (root / "styles.css").read_bytes().decode("utf-8")
+    assert actual == "body {\r\n  color: #184a5c;\r\n}\r\np {\r\n  color: #222222;\r\n}\r\n"
+
+
+def test_edits_self_repair_on_ambiguous_truncation_marker_and_exhaustion(desk):
+    from pathlib import Path
+
+    work, tmp_path = desk
+    project = create_project(work, tmp_path)
+    root = Path(project["root"])
+    (root / "styles.css").write_text(
+        "h1 { color: #111; }\np { color: #111; }\n",
+        encoding="utf-8",
+    )
+
+    ambiguous_edit = {
+        "summary": "改标题颜色",
+        "changes": [
+            {
+                "path": "styles.css",
+                "edits": [{"search": "color: #111;", "replace": "color: #173d4c;"}],
+                "rationale": "改颜色",
+            }
+        ],
+        "handoff": None,
+    }
+    trunc_marker_edit = {
+        "summary": "带截断标记",
+        "changes": [
+            {
+                "path": "styles.css",
+                "edits": [{"search": "h1 { color: #111; }", "replace": "h1 { color: #173d4c; }\n…（已截断）"}],
+                "rationale": "改颜色",
+            }
+        ],
+        "handoff": None,
+    }
+    fixed_edit = {
+        "summary": "精确改 h1 颜色",
+        "changes": [
+            {
+                "path": "styles.css",
+                "edits": [{"search": "h1 { color: #111; }", "replace": "h1 { color: #173d4c; }"}],
+                "rationale": "精确替换",
+            }
+        ],
+        "handoff": None,
+    }
+    model = FakeModel([ambiguous_edit, trunc_marker_edit, fixed_edit])
+    service = TaskService(work, model=model, policy=make_policy())
+    started = run_start(service, project)
+    assert started["status"] == "waiting_apply"
+    status = service.status(started["run_id"])
+    assert status["repairs"] == 2
+    assert len(model.calls) == 3
+    assert "匹配到 2 处" in model.calls[1]["messages"][1]["content"]
+    assert "…（已截断）" in model.calls[2]["messages"][1]["content"]
+
+    proposal = service.proposal(started["run_id"])
+    service.apply(started["run_id"], proposal["proposal_id"], proposal["confirm_token"])
+    assert file_text(project, "styles.css") == "h1 { color: #173d4c; }\np { color: #111; }\n"
+
+    # 用尽 repair_limit 后仍失败应中止为 policy_denied
+    missing_edit = {
+        "summary": "不存在的片段",
+        "changes": [
+            {
+                "path": "styles.css",
+                "edits": [{"search": "not-in-file", "replace": "x"}],
+                "rationale": "测试失败",
+            }
+        ],
+        "handoff": None,
+    }
+    exhaust_model = FakeModel([missing_edit, missing_edit, missing_edit])
+    exhaust_service = TaskService(work, model=exhaust_model, policy=make_policy())
+    failed = run_start(exhaust_service, project)
+    assert failed["status"] == "failed"
+    assert failed["reason"] == "policy_denied"
+
+
+def test_truncated_file_blocks_full_content_overwrite_and_repairs_with_edits(desk):
+    from pathlib import Path
+
+    work, tmp_path = desk
+    project = create_project(work, tmp_path)
+    root = Path(project["root"])
+    body_padding = "\n".join(f"<p>保留第 {i:04d} 行正文内容，确保超过一万两千字符阈值。</p>" for i in range(420))
+    long_html = f"<!doctype html>\n<html><body><h1>原标题</h1>\n{body_padding}\n<p>尾部锚点</p>\n</body></html>\n"
+    assert len(long_html) > 12000
+    (root / "index.html").write_text(long_html, encoding="utf-8")
+
+    overwrite_attempt = {
+        "summary": "整篇覆盖 index.html",
+        "changes": [
+            {
+                "path": "index.html",
+                "content": "<!doctype html>\n<html><body><h1>新标题</h1></body></html>\n",
+                "rationale": "直接覆盖",
+            }
+        ],
+        "handoff": None,
+    }
+    edits_repair = {
+        "summary": "改为局部替换标题",
+        "changes": [
+            {
+                "path": "index.html",
+                "edits": [{"search": "<h1>原标题</h1>", "replace": "<h1>新标题</h1>"}],
+                "rationale": "保留尾部内容",
+            }
+        ],
+        "handoff": None,
+    }
+    model = FakeModel([overwrite_attempt, edits_repair])
+    service = TaskService(work, model=model, policy=make_policy())
+    started = run_start(service, project)
+    assert started["status"] == "waiting_apply"
+    detail = service.run(started["run_id"])
+    assert "index.html" in detail["state"]["context"]["truncated_files"]
+    assert "必须使用 edits" in model.calls[0]["messages"][1]["content"]
+    assert "TRUNCATED_FILE_REQUIRES_EDITS" in model.calls[1]["messages"][1]["content"]
+
+    proposal = service.proposal(started["run_id"])
+    applied = service.apply(started["run_id"], proposal["proposal_id"], proposal["confirm_token"])
+    assert applied["status"] == "completed"
+    updated = file_text(project, "index.html")
+    assert "<h1>新标题</h1>" in updated
+    assert "<p>尾部锚点</p>" in updated
+    assert len(updated) == len(long_html)
+
+
+def test_handoff_context_passes_prior_summary_and_reason_to_next_role(desk):
+    from test_runtime_support import FakePolicy
+
+    work, tmp_path = desk
+    project = create_project(work, tmp_path)
+    policy = FakePolicy(
+        policy_id="open-roles",
+        chapter_id="",
+        role_id="semantic",
+        course_version="0.3.0",
+        hash="b" * 64,
+        rules={
+            "html": {"tags": frozenset({"html", "body", "main", "h1", "p"}), "attributes": frozenset({"class"}), "url_kinds": frozenset({"relative"})},
+            "css": {"properties": {"color": None}, "at_rules": frozenset()},
+            "js": {"node_types": frozenset(), "globals": frozenset(), "member_access": "deny", "allowed_members": frozenset()},
+        },
+        write_scopes=("**",),
+        protected_files=frozenset(),
+        limits={"model_calls": 12, "tool_calls": 30},
+    )
+    first_draft = {
+        "summary": "已完成结构评估，建议由视觉设计调整主色调",
+        "changes": [],
+        "handoff": {"role": "visual", "reason": "需要统一页面对比度配色"},
+    }
+    second_draft = css_proposal()
+    model = FakeModel([first_draft, second_draft])
+    service = TaskService(work, model=model, policy=policy)
+    started = service.start(
+        project["project_id"], "", "P03", "collaborate", "generate",
+        {"preferred_role": "semantic"},
+    )
+    assert started["status"] == "waiting_apply"
+    assert started["role_id"] == "visual"
+    assert len(model.calls) == 2
+    second_prompt = model.calls[1]["messages"][1]["content"]
+    assert "semantic -> visual" in second_prompt
+    assert "需要统一页面对比度配色" in second_prompt
+    assert "已完成结构评估，建议由视觉设计调整主色调" in second_prompt
+    detail = service.run(started["run_id"])
+    assert detail["state"]["context"]["handoff_notes"] == [
+        {
+            "from": "semantic",
+            "to": "visual",
+            "reason": "需要统一页面对比度配色",
+            "summary": "已完成结构评估，建议由视觉设计调整主色调",
+        }
+    ]
+
+
+def test_cancel_releases_background_slot_immediately_and_exposes_stream_progress(desk):
+    work, tmp_path = desk
+    project = create_project(work, tmp_path)
+    entered = threading.Event()
+    release = threading.Event()
+
+    class StreamingMockModel:
+        def __init__(self):
+            self.closed = False
+            self.calls = 0
+
+        def close(self) -> None:
+            self.closed = True
+
+        def complete(self, messages, schema=None, *, cancel_event=None, on_progress=None):
+            self.calls += 1
+            if self.calls == 1:
+                assert cancel_event is not None and on_progress is not None
+                on_progress(128, '{"summary":"流式生成中...')
+                entered.set()
+                assert release.wait(10)
+                return css_proposal()
+            return css_proposal("body { color: #0f3a4a; }\n")
+
+    model = StreamingMockModel()
+    service = TaskService(work, model=model, policy=make_policy())
+    work.task_service = service
+    work.background_task_dispatch = True
+
+    async def call(method, **params):
+        return await dispatch(Request(v=1, id=method.replace(".", "-"), method=method, params=params), {}, work)
+
+    async def verify():
+        started = await call(
+            "task.start", project_id=project["project_id"], installation_id="test",
+            assignment_id="P04", mode="collaborate", intent="generate",
+        )
+        run_id = started["run_id"]
+        try:
+            assert await asyncio.to_thread(entered.wait, 3)
+            st = await call("task.status", run_id=run_id)
+            assert st["status"] == "running"
+            assert st["stream_progress"] == {"chars": 128, "preview": '{"summary":"流式生成中...'}
+
+            cancelled = await call("task.cancel", run_id=run_id)
+            assert cancelled["cancelled"] is True
+            assert model.closed is True
+            st_after = await call("task.status", run_id=run_id)
+            assert st_after["status"] == "cancelled"
+            assert st_after["stream_progress"] is None
+
+            # 在旧线程尚未释放 release 时，后台槽位应已立即释放，可直接发起下一个后台任务
+            assert not release.is_set()
+            followup = await call(
+                "task.start", project_id=project["project_id"], installation_id="test",
+                assignment_id="P04", mode="collaborate", intent="generate",
+            )
+            await service.drain()
+            next_st = await call("task.status", run_id=followup["run_id"])
+            assert next_st["status"] == "waiting_apply"
+            assert next_st["stream_progress"] is None
+            assert (await call("task.status", run_id=run_id))["status"] == "cancelled"
+        finally:
+            release.set()
+            await service.drain()
+
+    asyncio.run(verify())

@@ -12,9 +12,9 @@ with sync_playwright() as pw:
  p.get_by_role('button',name='独立 Chromium 截图').click()
  p.locator('img.preview').wait_for(timeout=20000)
  assert p.locator('img.preview').get_attribute('src').startswith('data:image/png;base64,')
- p.screenshot(path=str(root/'artifacts/desktop-chinese-path.png'),full_page=True)
+ shot_path=root/'artifacts/screenshots/desktop-chinese-path.png';shot_path.parent.mkdir(parents=True,exist_ok=True);p.screenshot(path=str(shot_path),full_page=True)
  targets=json.loads(urllib.request.urlopen('http://127.0.0.1:19222/json/list').read())
  result={'title':p.title(),'health':p.locator('details pre').text_content(),'report':p.locator('section pre').inner_text(),'chinese_text_inserted':True,'workers':[t['url'] for t in targets if t['type']=='worker'],'path':'artifacts/中文路径样机','ime_physical_composition':'not_tested'}
- (root/'artifacts/desktop-smoke.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
+ report_path=root/'artifacts/reports/desktop-smoke.json';report_path.parent.mkdir(parents=True,exist_ok=True);report_path.write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
  print(json.dumps({k:v for k,v in result.items() if k!='health'},ensure_ascii=False))
  b.close()

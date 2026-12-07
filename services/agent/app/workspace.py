@@ -137,9 +137,19 @@ class Workspace:
    self.db.execute("UPDATE operations SET state='committed',result=? WHERE id=?",(compact(result),operation_id));self.db.execute("UPDATE projects SET revision=? WHERE id=?",(result["revision"],id));self.db.commit();self.emit(id,"project.changed",{"revision":result["revision"],"operation_id":operation_id,"kind":kind});return result
   except Exception:self.recover();raise
  def list_projects(self):return [dict(project_id=x["id"],name=x["name"],root=x["root"],revision=x["revision"],blocked=bool(x["blocked"]),available=Path(x["root"]).is_dir()) for x in self.db.execute("SELECT * FROM projects ORDER BY created_at DESC")]
+ def list_assets(self,id,manifest=None):
+  if manifest is None:_, _, manifest, _ = self.current(id,True)
+  assets=[]
+  for row in self.db.execute("SELECT path,hash,origin_name,author,license,created_at FROM assets WHERE project_id=? ORDER BY created_at DESC",(id,)).fetchall():
+   if row["path"] not in manifest:continue
+   item={"path":row["path"],"hash":row["hash"],"origin_name":row["origin_name"],"author":row["author"],"license":row["license"]}
+   gen=self.db.execute("SELECT model,prompt,created_at FROM generated_asset_sources WHERE project_id=? AND path=? AND hash=?",(id,row["path"],row["hash"])).fetchone()
+   if gen:item["generated"]={"model":gen["model"],"prompt":gen["prompt"],"created_at":gen["created_at"]}
+   assets.append(item)
+  return assets
  def files(self,id):
   row,root,manifest,rev=self.current(id,True)
-  return {"project_id":id,"name":row["name"],"root":str(root),"revision":rev,"blocked":bool(row["blocked"]),"files":[{"path":n,"hash":h,"editable":Path(n).suffix.lower() in TEXT_EXT,"size":inside(root,n).stat().st_size} for n,h in manifest.items()]}
+  return {"project_id":id,"name":row["name"],"root":str(root),"revision":rev,"blocked":bool(row["blocked"]),"files":[{"path":n,"hash":h,"editable":Path(n).suffix.lower() in TEXT_EXT,"size":inside(root,n).stat().st_size} for n,h in manifest.items()],"assets":self.list_assets(id,manifest)}
  def create(self,p):
   only(p,{"name","_authorized_path","_host_nonce"});parent=self.grant(p);name=project_name(string(p,"name",limit=70))
   if not parent.is_dir() or overlaps(parent,self.data_dir):raise Fault("PATH_DENIED","父目录无效或与应用数据重叠")
@@ -255,6 +265,9 @@ class Workspace:
   target=parent/(project_name(row["name"])+"-export-"+uuid.uuid4().hex[:8]);no_links(parent);target.mkdir()
   for name,data in files.items():self._replace(target,name,data)
   sources=[dict(path=a["path"],hash=a["hash"],origin_name=a["origin_name"],author=a["author"],license=a["license"],review_state="unknown") for a in self.db.execute("SELECT * FROM assets WHERE project_id=?",(id,)) if a["path"] in manifest]
+  for source in sources:
+   generated=self.db.execute("SELECT model,prompt,created_at FROM generated_asset_sources WHERE project_id=? AND path=? AND hash=?",(id,source["path"],source["hash"])).fetchone()
+   if generated:source["generated"]={"model":generated["model"],"prompt":generated["prompt"],"created_at":generated["created_at"]}
   report={"revision":rev,"files":manifest,"asset_sources":sources,"deployment":"not_configured","link_check":"html_references_pass","sensitive_scan":"pass"}
   (target/"SOURCE_MANIFEST.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
   if revision(self.scan(root))!=rev:raise Fault("REVISION_CONFLICT","导出期间项目发生变化，保留的独立副本未标记成功")

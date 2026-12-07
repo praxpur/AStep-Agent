@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
-from .browser import ensure_browser_ready
+from .browser import ensure_browser_ready, inject_project_assets
 from .protocol import Fault
 from .winjob import WindowsJob
 
@@ -48,6 +48,16 @@ CHROMIUM_ARGS = [
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
 ]
+
+
+class _ActionError(Exception):
+    """隔离浏览器页面交互失败（非 Playwright/Chromium 启动损坏）。"""
+
+    def __init__(self, message: str, details: dict[str, Any], code: str = "ACTION_FAILED") -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.details = details
 
 
 def _json_equal(actual: Any, expected: Any) -> bool:
@@ -281,15 +291,17 @@ def _start_local_server(files: dict[str, bytes], entry: str):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}" or name is None:
                 self.send_error(404)
                 return
+            suffix = Path(name).suffix.lower()
             mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
-            charset = "; charset=utf-8" if Path(name).suffix.lower() in {".html", ".htm", ".css", ".js", ".json", ".txt"} else ""
+            charset = "; charset=utf-8" if suffix in {".html", ".htm", ".css", ".js", ".json", ".txt"} else ""
+            data = inject_project_assets(files[name], name, files) if suffix in {".html", ".htm"} else files[name]
             self.send_response(200)
             self.send_header("Content-Type", mime + charset)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Security-Policy", CSP_HEADER)
             self.end_headers()
-            self.wfile.write(files[name])
+            self.wfile.write(data)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -482,19 +494,34 @@ def _extract_local_storage(state: dict[str, Any]) -> dict[str, str]:
 
 
 def _apply_actions(page, actions: list[dict[str, Any]]) -> None:
-    for action in actions:
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+
+    for idx, action in enumerate(actions):
         kind = action.get("type")
         selector = action.get("selector", "")
-        if kind == "click" and selector:
-            page.locator(selector).click()
-        elif kind == "fill" and selector:
-            page.locator(selector).fill(str(action.get("value", "")))
-        elif kind == "select" and selector:
-            page.locator(selector).select_option(str(action.get("value", "")))
-        elif kind == "press" and selector:
-            page.locator(selector).press(str(action.get("key", "Enter")))
-        elif kind == "wait":
-            page.wait_for_timeout(int(action.get("ms", 50)))
+        try:
+            if kind == "click" and selector:
+                page.locator(selector).first.click()
+            elif kind == "fill" and selector:
+                page.locator(selector).first.fill(str(action.get("value", "")))
+            elif kind == "select" and selector:
+                page.locator(selector).first.select_option(str(action.get("value", "")))
+            elif kind == "press" and selector:
+                page.locator(selector).first.press(str(action.get("key", "Enter")))
+            elif kind == "wait":
+                page.wait_for_timeout(int(action.get("ms", 50)))
+        except BrowserTimeout:
+            raise
+        except Exception as exc:
+            raise _ActionError(
+                f"页面交互失败: {kind} {selector}",
+                {
+                    "action_index": idx,
+                    "type": kind,
+                    "selector": selector,
+                    "reason": str(exc)[:300],
+                },
+            ) from exc
 
 
 def _worker_storage_isolation(pw, request, server, origin, resource_fn) -> dict[str, Any]:
@@ -593,6 +620,17 @@ def worker_main() -> None:
             else:
                 result = {"error_code": "INVALID_PARAMS", "error": f"未知浏览器任务: {task}"}
         sys.stdout.write(json.dumps(result, ensure_ascii=False))
+    except _ActionError as exc:
+        sys.stdout.write(
+            json.dumps(
+                {
+                    "error_code": exc.code,
+                    "error": exc.message,
+                    "details": exc.details,
+                },
+                ensure_ascii=False,
+            )
+        )
     except Exception as exc:
         from playwright.sync_api import TimeoutError as BrowserTimeout
 

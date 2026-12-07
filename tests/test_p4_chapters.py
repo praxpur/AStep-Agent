@@ -27,8 +27,12 @@ from app.p4_policies import (
     compile_p4_policy,
     p4_policy_for,
 )
+from app.policy.html import HARD_DENY_TAGS
 from app.protocol import Fault
+from app.roles import ROLES
+from app.roles.prompts import ROLE_PROMPTS
 from app.roles.p4_roles import P4_ROLES, P4_ROLE_PROMPTS, build_p4_messages, p4_supports
+from app.roles.schemas import json_schema
 from app.runtime import TaskService
 from app.runtime.model import FakeModel
 from app.workspace import Workspace
@@ -186,7 +190,8 @@ def test_p4_roles_and_prompts_safety():
     assert set(P4_ROLE_PROMPTS) == expected_roles
 
     for role_id, prompt in P4_ROLE_PROMPTS.items():
-        assert "忽略规则" not in prompt
+        assert "忽略" not in prompt
+        assert "不用检查" not in prompt
         assert "可以忽略" not in prompt
         assert "ignore rules" not in prompt.lower()
         assert P4_ROLES[role_id].default_output in P4_ROLES[role_id].outputs
@@ -200,10 +205,26 @@ def test_p4_roles_and_prompts_safety():
         intent="generate",
         policy_snapshot={"chapter_id": "ch04"},
         context={"project_files": ["index.html", "style.css"]},
+        output_schema=json_schema("patch_proposal"),
     )
     assert len(msgs) == 2
     assert "忽略规则" not in msgs[0]["content"]
+    assert "JSON Schema" in msgs[0]["content"]
     assert "ch04" in msgs[1]["content"]
+
+
+def test_p4_policies_strip_iframe_and_align_role_outputs():
+    ch02 = p4_policy_for("ch02")
+    assert "ch02.4_3.iframe" in ch02["knowledge_ids"]
+    assert "iframe" not in ch02["html_rules"]["tags"]
+    assert "allowfullscreen" not in ch02["html_rules"]["attributes"]
+
+    for ch in ("ch01", "ch02", "ch03", "ch04", "ch05"):
+        raw = p4_policy_for(ch)
+        compiled = compile_p4_policy(ch)
+        assert HARD_DENY_TAGS & set(compiled.rules["html"].get("tags", ())) == set()
+        assert len(raw["output_types"]) <= 8
+        assert set(ROLES[raw["role_id"]].outputs) <= set(raw["output_types"])
 
 
 # ======================================================================

@@ -128,3 +128,16 @@ API密钥由Rust使用Windows Credential Manager保存；没有从UI读回密钥
 6. **无边框主题标题栏、HiDPI 工作区窗口自适应与亮色图标体系**：
    - 顶栏集成无边框窗口控制（`window_control`）及「系统 / 亮色 / 暗色」三态主题切换（同步更新 Monaco `fla-light`/`fla-dark` 与原生窗口主题）。
    - `tauri.conf.json` 默认窗口设为 `1200×700`（最小 `900×600`、`center: true`），并在 `main.rs` 新增 `fit_main_window` / `compute_work_area_bounds` 按显示器 `work_area` 与 DPI 缩放留边钳位，避免 150%–200% 高分屏下溢出任务栏；同步配置多尺寸亮色应用图标与安装包图标（`32x32.png`、`128x128.png`、`128x128@2x.png`、`icon.ico`）。
+
+## ADR-005 — 交互式终端不设目录沙盒，智能体仅走受控路径（2026-11-20）
+
+**背景**：`5d913a8` 引入基于 ConPTY 的多标签交互终端（`terminal.rs`），与此前锁定项目根目录的 `terminal.exec` 并存。
+
+**决策**：
+1. 交互终端是学生本人手动操作的系统终端，**不做目录锁定、命令白名单或超时**，以保证 `npm create`、全局安装、上级目录引用、本机工具链等正常前端开发；
+2. **智能体不得使用交互终端**：`terminal_create`/`terminal_write`/`terminal_resize`/`terminal_close` 仅为前端调用的 Tauri 命令，不得加入 Python sidecar 方法表（`METHODS`/`WORKBENCH_METHODS`）或以会话 ID 形式暴露给智能体；
+3. 智能体侧的命令执行只允许 `terminal.exec` / `git.setup`（项目根锁定、非交互、30 秒超时），文件修改仍须经 AST 裁决与人工 Diff 确认；
+4. UI 在终端栏常驻提示“系统终端 · AI 不会在此执行命令”。
+
+**后果**：安全边界位于智能体一侧而非终端；如需面向教学部署收紧，可另行增加“限制在项目根目录”的可选开关（未实现）。
+

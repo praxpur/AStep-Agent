@@ -127,9 +127,9 @@ def test_protected_delete_is_also_denied():
     assert compiled.judge_paths(["index.html"]).issues[0].code == "PATCH_PROTECTED"
 
 
-def test_delete_inside_scope_is_only_a_scope_check():
+def test_agent_cannot_delete_or_blank_files_inside_scope():
     compiled = compiled_policy()
-    assert compiled.judge_change_set({"index.html": None, "css/old.css": None}).status == "pass"
+    assert codes(compiled.judge_change_set({"index.html": None, "css/old.css": b"  \n"})) == ["PATCH_DESTRUCTIVE_DENIED"] * 2
 
     denied = compiled.judge_change_set({"../index.html": None})
     assert denied.status == "fail" and codes(denied) == ["PATCH_SCOPE_DENIED"]
@@ -187,7 +187,7 @@ def test_mixed_change_set_keeps_scope_protected_and_syntax_offenses_together():
     )
 
     assert verdict.status == "fail"
-    assert codes(verdict) == ["PATCH_PROTECTED", "PATCH_SCOPE_DENIED", "CSS_AT_RULE_DENIED"]
+    assert codes(verdict) == ["PATCH_PROTECTED", "PATCH_SCOPE_DENIED", "PATCH_DESTRUCTIVE_DENIED", "CSS_AT_RULE_DENIED"]
     assert verdict.scope == "patch"
 
 
@@ -228,7 +228,7 @@ def test_installed_empty_policy_blocks_every_file_of_the_change_set():
 
     assert verdict.status == "fail"
     # ch03 的写范围不含 .js，所以 JS 连范围都过不了；html/css 则因空规则阻断。
-    assert codes(verdict) == ["PATCH_SCOPE_DENIED", "POLICY_EMPTY_RULE", "POLICY_EMPTY_RULE"]
+    assert codes(verdict) == ["PATCH_SCOPE_DENIED", "PATCH_DESTRUCTIVE_DENIED", "POLICY_EMPTY_RULE", "POLICY_EMPTY_RULE"]
 
 
 def test_unsupported_change_set_type_is_a_programming_error():

@@ -11,7 +11,7 @@ import json
 from typing import Any
 
 from . import INTENT_OUTPUT, RoleDefinition
-from .schemas import DesignSpec, DiagnosticReport, PatchProposal, json_schema, schema_model
+from .schemas import DesignSpec, DiagnosticReport, PatchProposal, json_schema, schema_model, simplify_json_schema
 
 P4_ROLES: dict[str, RoleDefinition] = {
     "environment": RoleDefinition(
@@ -44,8 +44,8 @@ P4_ROLES: dict[str, RoleDefinition] = {
     ),
     "asset": RoleDefinition(
         id="asset",
-        title="素材整理",
-        description="跨章素材路径、alt 文本与来源清单检查；未配置外部生图或搜索服务时不虚构结果，不改写业务代码。",
+        title="全局素材助手",
+        description="全项目素材导入、AI 配图生成、相对路径与 alt 体检及来源许可清单管理；不直接改写业务代码。",
         outputs=("diagnostic_report", "design_spec"),
         default_output="diagnostic_report",
     ),
@@ -78,9 +78,10 @@ P4_ROLE_PROMPTS: dict[str, str] = {
         "严禁生成 @media，且不得修改或删除受保护的只读模板 reduced-motion.css。"
     ),
     "asset": (
-        "你是前端教学助手里的「素材整理」角色。你负责核对项目内相对素材路径、替代文本 alt 与来源记录，"
-        "并输出整理清单或设计建议。你不能直接修改 HTML/CSS/JS 业务代码；"
-        "当外部生图或素材搜索服务未配置时，必须明确说明未配置，不得虚构检索或生成成功。"
+        "你是前端教学助手里的「全局素材助手」角色，服务于第 1–10 章全部项目。"
+        "你负责结合上下文中的 project_assets 与 project_files 核对项目内图片/音视频/字体的相对路径、目录结构、替代文本 alt 与来源许可记录，"
+        "并给出规范的媒体标签引用方案、整理清单或素材规划建议。工作台已集成「本地素材导入」与「AI 配图生成预览」面板；"
+        "你不能直接修改 HTML/CSS/JS 业务代码，也不得在未验证时虚构外部素材或图片生成结果。"
     ),
 }
 
@@ -121,6 +122,7 @@ def build_p4_messages(
     policy_snapshot: dict[str, Any],
     context: dict[str, Any],
     feedback: list[dict[str, Any]] | None = None,
+    output_schema: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """构造带安全边界的 P4 角色系统与用户消息。"""
     if intent not in INTENT_OUTPUT:
@@ -128,6 +130,16 @@ def build_p4_messages(
     role_prompt = P4_ROLE_PROMPTS.get(role_id, P4_ROLE_PROMPTS["environment"])
     task = _INTENT_TASKS[intent]
     system = f"{role_prompt}\n\n{P4_COMMON_RULES}\n{task}"
+    if output_schema is not None:
+        compact_schema = json.dumps(
+            simplify_json_schema(output_schema),
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        system += (
+            "\n\n输出 JSON Schema 约束（仅输出符合该结构的纯 JSON 对象，禁止额外字段或 Markdown 代码块）：\n"
+            + compact_schema
+        )
 
     def _clip(value: Any, limit: int) -> str:
         text = json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2)

@@ -45,3 +45,8 @@ def overlaps(a,b):
     a,b=Path(a).resolve(),Path(b).resolve();return a==b or a.is_relative_to(b) or b.is_relative_to(a)
 SENSITIVE=[("private_key",re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),("api_token",re.compile(r"\bsk-[A-Za-z0-9_-]{16,}")),("aws_key",re.compile(r"\bAKIA[0-9A-Z]{16}\b")),("credential_assignment",re.compile(r"(?i)(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)[\"']?\s*[:=]\s*[\"'][^\"'\r\n]{8,}[\"']")),("credential_line",re.compile(r"(?im)^\s*(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*=\s*[a-zA-Z0-9_/-]{12,}\s*$"))]
 def sensitive_kinds(text):return [name for name,pattern in SENSITIVE if pattern.search(text)]
+
+
+def is_reference_answer(path: str) -> bool:
+    folders = {"答案", "参考答案", "解答", "solutions", "answers"}
+    return any(part.casefold() in folders for part in path.split("/")[:-1])

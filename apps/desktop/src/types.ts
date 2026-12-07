@@ -7,6 +7,19 @@ export type FileItem = {
   size: number;
 };
 
+export type ProjectAsset = {
+  path: string;
+  hash: string;
+  origin_name: string;
+  author: string;
+  license: string;
+  generated?: {
+    model: string;
+    prompt: string;
+    created_at: number;
+  };
+};
+
 export type Project = {
   project_id: string;
   name: string;
@@ -14,6 +27,7 @@ export type Project = {
   revision: string;
   blocked?: boolean;
   files: FileItem[];
+  assets?: ProjectAsset[];
 };
 
 export type FileData = {

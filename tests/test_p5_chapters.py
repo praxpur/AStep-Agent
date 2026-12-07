@@ -14,6 +14,7 @@ from app.p5_browser_tools import (
     run_logic_cases,
     verify_storage_isolation,
 )
+from app.p4_policies import p4_policy_for
 from app.p5_policies import (
     build_p5_course_package,
     compile_p5_policy,
@@ -21,9 +22,15 @@ from app.p5_policies import (
     derive_project_plan,
     p5_policy_for,
 )
+from app.p6_release import p6_policy_for
 from app.policy import compile_policy
+from app.policy.html import HARD_DENY_TAGS
+from app.policy.js import _normalize_es2020_for_esprima
 from app.protocol import Fault
+from app.roles import ROLES
 from app.roles.p5_roles import P5_ROLE_PROMPTS, P5_ROLES, build_p5_messages
+from app.roles.prompts import ROLE_PROMPTS
+from app.roles.schemas import json_schema
 from app.runtime import TaskService
 from app.runtime.model import FakeModel
 from app.workspace import Workspace
@@ -81,8 +88,33 @@ def test_ch06_allows_pure_logic_and_blocks_dom_storage_network_and_bypasses():
     verdict = policy.judge_change_set({"app.js": good_js.encode("utf-8")})
     assert verdict.status == "pass", verdict.as_dict()
 
-    # ch06 write_scopes 仅 *.js，HTML 越界
-    assert _codes(policy.judge_change_set({"index.html": b"<p>x</p>"})) == ["PATCH_SCOPE_DENIED"]
+    # ch06 累积继承 ch01–ch05 的 HTML/CSS 能力，允许合法前置 HTML/CSS 与纯逻辑 JS 协同修改
+    inherited_html = (
+        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>诗作统计</title>'
+        '<link rel="stylesheet" href="style.css"></head>'
+        '<body><main><section class="card"><h1>统计</h1><p>内容</p></section></main></body></html>'
+    )
+    inherited_css = (
+        "@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }\n"
+        ".card { display: flex; gap: 12px; transition: transform 0.2s ease; animation: fadeIn 0.4s ease; }\n"
+    )
+    assert (
+        policy.judge_change_set(
+            {
+                "index.html": inherited_html.encode("utf-8"),
+                "style.css": inherited_css.encode("utf-8"),
+                "app.js": good_js.encode("utf-8"),
+            }
+        ).status
+        == "pass"
+    )
+
+    # ch06 前向边界：未学范围（*.ts）、@media 响应式、document/localStorage 等仍被阻断
+    assert _codes(policy.judge_change_set({"app.ts": b"const x: number = 1;"})) == ["PATCH_SCOPE_DENIED"]
+    assert "CSS_AT_RULE_DENIED" in _codes(
+        policy.judge_change_set({"style.css": b"@media (min-width: 768px) { .card { display: block; } }\n"})
+    )
+    assert "JS_GLOBAL_DENIED" in _codes(policy.judge_js('document.querySelector("h1");', "app.js"))
 
     forbidden_samples = [
         'document.querySelector("h1");',
@@ -262,8 +294,36 @@ def test_ch09_responsive_and_electives_gate():
     cdn_verdict = base_policy.judge_change_set({"index.html": cdn_html.encode("utf-8")})
     assert cdn_verdict.blocked and "HTML_URL_DENIED" in _codes(cdn_verdict)
 
-    # 禁止 JS
-    assert _codes(base_policy.judge_change_set({"app.js": b"const x = 1;"})) == ["PATCH_SCOPE_DENIED"]
+    # ch09 累积继承 ch06–ch08 的 JS 与 ch05 CSS，允许 ch08 JS + ch05 动效 CSS + ch09 @media 同时修改
+    ch08_js = (
+        'const btn = document.querySelector("#fav-btn");\n'
+        'if (btn) {\n'
+        '  btn.addEventListener("click", (event) => {\n'
+        "    event.preventDefault();\n"
+        '    localStorage.setItem("responsive_fav", "1");\n'
+        "  });\n"
+        "}\n"
+    )
+    ch05_plus_ch09_css = (
+        good_css
+        + "@keyframes cardEnter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }\n"
+        ".card { transition: transform 0.2s ease; animation: cardEnter 0.4s ease; }\n"
+    )
+    assert (
+        base_policy.judge_change_set(
+            {
+                "index.html": good_html.encode("utf-8"),
+                "style.css": ch05_plus_ch09_css.encode("utf-8"),
+                "app.js": ch08_js.encode("utf-8"),
+            }
+        ).status
+        == "pass"
+    )
+
+    # 仍阻断未学/危险边界（*.ts 与 fetch/eval）
+    assert _codes(base_policy.judge_change_set({"app.ts": b"const x: number = 1;"})) == ["PATCH_SCOPE_DENIED"]
+    assert base_policy.judge_js('fetch("https://api.example.com/data");', "app.js").blocked
+    assert base_policy.judge_js('eval("1 + 1");', "app.js").blocked
 
     # 容器查询选学门控
     container_css = (
@@ -437,6 +497,51 @@ def test_verify_storage_isolation_persists_and_test_mode_never_pollutes():
     assert restored["local_storage"] == {"favs": '["静夜思"]'}
 
 
+def test_verify_storage_isolation_auto_injects_assets_first_locator_and_action_failed():
+    # index.html 不含任何 <script> 或 <link> 标签，且存在两个匹配 .fav-btn 的按钮
+    html = (
+        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>自动注入测试</title></head>'
+        '<body><button class="fav-btn" type="button">收藏李白</button>'
+        '<button class="fav-btn" type="button">收藏杜甫</button>'
+        '<p id="status"></p></body></html>'
+    ).encode("utf-8")
+    css = b".fav-btn { padding: 8px; }\n"
+    app_js = (
+        'document.querySelectorAll(".fav-btn").forEach((btn, idx) => {'
+        '  btn.addEventListener("click", () => {'
+        '    localStorage.setItem("fav_index", String(idx));'
+        '    const out = document.querySelector("#status");'
+        '    if (out) out.textContent = "saved";'
+        "  });"
+        "});"
+    ).encode("utf-8")
+
+    res = verify_storage_isolation(
+        {"index.html": html, "style.css": css, "app.js": app_js},
+        actions=[{"type": "click", "selector": ".fav-btn"}],
+    )
+    assert res["status"] == "pass"
+    assert res["storage_reload_persisted"] is True
+    assert res["local_storage"] == {"fav_index": "0"}
+
+    # capture_responsive 也自动注入 style.css 与 app.js
+    resp_res = capture_responsive({"index.html": html, "style.css": css, "app.js": app_js}, viewports=((375, 812),))
+    assert resp_res["status"] == "pass"
+    assert "style.css" in resp_res["loaded_assets"]
+    assert "app.js" in resp_res["loaded_assets"]
+
+    # 非法选择器必须返回 ACTION_FAILED（绝非 BROWSER_UNAVAILABLE）
+    with pytest.raises(Fault) as excinfo:
+        verify_storage_isolation(
+            {"index.html": html, "style.css": css, "app.js": app_js},
+            actions=[{"type": "click", "selector": "button[[["}],
+        )
+    assert excinfo.value.code == "ACTION_FAILED"
+    assert excinfo.value.details["action_index"] == 0
+    assert excinfo.value.details["type"] == "click"
+    assert excinfo.value.details["selector"] == "button[[["
+
+
 # ==============================================================================
 # 3. 项目派生（P11 <- P02, P12 <- P08）与角色定义检查
 # ==============================================================================
@@ -513,15 +618,27 @@ def test_derive_project_plan_and_copy_keep_source_untouched(tmp_path):
 def test_p5_roles_and_prompts_cover_all_four_chapters():
     assert set(P5_ROLES) == {"logic", "dom", "interaction", "responsive"}
     assert set(P5_ROLE_PROMPTS) == {"logic", "dom", "interaction", "responsive"}
+    for role_id, prompt in P5_ROLE_PROMPTS.items():
+        assert "忽略" not in prompt
+        assert "不用检查" not in prompt
+        assert "可以忽略" not in prompt
+        assert "ignore rules" not in prompt.lower()
+    for role_id, prompt in ROLE_PROMPTS.items():
+        assert "忽略" not in prompt
+        assert "不用检查" not in prompt
+        assert "可以忽略" not in prompt
+        assert "ignore rules" not in prompt.lower()
     for role_id in ("logic", "dom", "interaction", "responsive"):
         msgs = build_p5_messages(
             role_id,
             intent="generate",
             policy_snapshot={"role": role_id},
             context={"assignment": role_id},
+            output_schema=json_schema("patch_proposal"),
         )
         assert len(msgs) == 2 and msgs[0]["role"] == "system"
         assert "忽略" in msgs[0]["content"]  # COMMON_RULES 明确无效提示注入边界
+        assert "JSON Schema" in msgs[0]["content"]
 
 
 # ==============================================================================
@@ -878,3 +995,172 @@ def test_task_service_p12_responsive_success_cdn_denied_and_electives(tmp_path):
         assert r_elec["status"] == "waiting_apply"
     finally:
         work2.close()
+
+
+def _policy_for_chapter(chapter_id: str, *, include_electives: bool) -> dict:
+    if chapter_id in {"ch01", "ch02", "ch03", "ch04", "ch05"}:
+        return p4_policy_for(chapter_id, include_electives=include_electives)
+    if chapter_id in {"ch06", "ch07", "ch08", "ch09"}:
+        return p5_policy_for(chapter_id, include_electives=include_electives)
+    if chapter_id == "ch10":
+        return p6_policy_for("ch10", include_electives=include_electives)
+    raise AssertionError(f"unexpected chapter: {chapter_id}")
+
+
+@pytest.mark.parametrize("include_electives", [False, True])
+def test_all_chapters_monotonic_cumulative_inheritance_and_boundaries(include_electives: bool):
+    chapters = [f"ch{i:02d}" for i in range(1, 11)]
+    policies = {ch: _policy_for_chapter(ch, include_electives=include_electives) for ch in chapters}
+    compiled = {ch: compile_policy(policies[ch]) for ch in chapters}
+
+    for ch in chapters:
+        assert compiled[ch].chapter_id == ch
+        assert compiled[ch].hash
+        assert HARD_DENY_TAGS & set(compiled[ch].rules["html"].get("tags", ())) == set(), f"{ch} 含硬禁 HTML 标签"
+        assert len(policies[ch]["output_types"]) <= 8
+        assert set(ROLES[policies[ch]["role_id"]].outputs) <= set(policies[ch]["output_types"]), (
+            f"{ch} 角色 outputs 未被 policy.output_types 覆盖"
+        )
+
+    for prev_ch, curr_ch in zip(chapters, chapters[1:]):
+        prev = policies[prev_ch]
+        curr = policies[curr_ch]
+
+        assert set(prev["write_scopes"]) <= set(curr["write_scopes"]), f"{prev_ch} -> {curr_ch} write_scopes 退化"
+
+        prev_html = prev.get("html_rules") or {}
+        curr_html = curr.get("html_rules") or {}
+        assert set(prev_html.get("tags", [])) <= set(curr_html.get("tags", [])), f"{prev_ch} -> {curr_ch} html tags 退化"
+        assert set(prev_html.get("attributes", [])) <= set(curr_html.get("attributes", [])), (
+            f"{prev_ch} -> {curr_ch} html attributes 退化"
+        )
+        assert set(prev_html.get("url_kinds", [])) <= set(curr_html.get("url_kinds", [])), (
+            f"{prev_ch} -> {curr_ch} html url_kinds 退化"
+        )
+
+        prev_css = prev.get("css_rules") or {}
+        curr_css = curr.get("css_rules") or {}
+        prev_props = prev_css.get("properties") or {}
+        curr_props = curr_css.get("properties") or {}
+        assert set(prev_props) <= set(curr_props), f"{prev_ch} -> {curr_ch} css properties 退化"
+        for prop, prev_vals in prev_props.items():
+            curr_vals = curr_props[prop]
+            if not prev_vals:
+                assert curr_vals == [], f"{prev_ch} -> {curr_ch} css property {prop} 从不限值变为受限 {curr_vals}"
+            else:
+                assert curr_vals == [] or set(prev_vals) <= set(curr_vals), (
+                    f"{prev_ch} -> {curr_ch} css property {prop} 允许值退化: {prev_vals} -> {curr_vals}"
+                )
+        assert set(prev_css.get("at_rules", [])) <= set(curr_css.get("at_rules", [])), (
+            f"{prev_ch} -> {curr_ch} css at_rules 退化"
+        )
+
+        prev_js = prev.get("js_rules") or {}
+        curr_js = curr.get("js_rules") or {}
+        assert set(prev_js.get("node_types", [])) <= set(curr_js.get("node_types", [])), (
+            f"{prev_ch} -> {curr_ch} js node_types 退化"
+        )
+        assert set(prev_js.get("globals", [])) <= set(curr_js.get("globals", [])), (
+            f"{prev_ch} -> {curr_ch} js globals 退化"
+        )
+        assert set(prev_js.get("allowed_members", [])) <= set(curr_js.get("allowed_members", [])), (
+            f"{prev_ch} -> {curr_ch} js allowed_members 退化"
+        )
+
+    # 关键前向安全边界保持有效
+    for ch in ("ch01", "ch02"):
+        assert policies[ch]["css_rules"] == {}
+        assert policies[ch]["js_rules"] == {}
+        assert "PATCH_SCOPE_DENIED" in _codes(compiled[ch].judge_change_set({"style.css": b"p { color: red; }\n"}))
+        assert "PATCH_SCOPE_DENIED" in _codes(compiled[ch].judge_change_set({"app.js": b"const x = 1;\n"}))
+
+    for ch in ("ch03", "ch04", "ch05"):
+        assert policies[ch]["js_rules"].get("globals", []) == []
+        assert "media" not in (policies[ch]["css_rules"].get("at_rules") or [])
+        assert "PATCH_SCOPE_DENIED" in _codes(compiled[ch].judge_change_set({"app.js": b"const x = 1;\n"}))
+        assert "CSS_AT_RULE_DENIED" in _codes(
+            compiled[ch].judge_change_set({"style.css": b"@media (min-width: 768px) { p { color: red; } }\n"})
+        )
+
+    assert "document" not in policies["ch06"]["js_rules"]["globals"]
+    assert "localStorage" not in policies["ch06"]["js_rules"]["globals"]
+    assert "JS_GLOBAL_DENIED" in _codes(compiled["ch06"].judge_js('document.querySelector("p");', "app.js"))
+    assert "JS_GLOBAL_DENIED" in _codes(compiled["ch06"].judge_js('localStorage.getItem("k");', "app.js"))
+
+    assert "document" in policies["ch07"]["js_rules"]["globals"]
+    assert "localStorage" not in policies["ch07"]["js_rules"]["globals"]
+    assert "JS_GLOBAL_DENIED" in _codes(compiled["ch07"].judge_js('localStorage.getItem("k");', "app.js"))
+
+    assert "localStorage" in policies["ch08"]["js_rules"]["globals"]
+    assert "media" not in (policies["ch08"]["css_rules"].get("at_rules") or [])
+
+    assert "media" in (policies["ch09"]["css_rules"].get("at_rules") or [])
+    container_css = ".box { container-type: inline-size; }\n@container (min-width: 400px) { .card { display: flex; } }\n"
+    if include_electives:
+        assert "container" in policies["ch09"]["css_rules"]["at_rules"]
+        assert compiled["ch09"].judge_change_set({"style.css": container_css.encode("utf-8")}).status == "pass"
+    else:
+        assert "container" not in policies["ch09"]["css_rules"]["at_rules"]
+        assert "CSS_AT_RULE_DENIED" in _codes(compiled["ch09"].judge_change_set({"style.css": container_css.encode("utf-8")}))
+
+    assert compiled["ch10"].judge_js('fetch("https://example.com");', "app.js").blocked
+    assert compiled["ch10"].judge_js('eval("1+1");', "app.js").blocked
+
+
+def test_es2020_plus_js_support_and_bypass_blocking():
+    positive_js = """\
+// 保留注释中的 ?. ?? 1_000
+/* 多行注释
+   ?. ?? 1_000_000 */
+async function summarizeAsync(items, fallback) {
+  const limit = 1_000_000;
+  const hexVal = 0xFF_FF;
+  const binVal = 0b1010_0101;
+  const octVal = 0o7_5_5;
+  const frac = 0.1_2_3;
+  const firstTitle = items?.[0]?.title ?? "未命名";
+  const label = `${firstTitle}-${items?.length ?? 0}-${1_000 + 2_000}`;
+  let count = items?.length ?? 0;
+  count ??= 0;
+  const re = /poem\\/[0-9]+/i;
+  let found = 0;
+  outer: for (let i = 0; i < (items?.length ?? 0); i++) {
+    if (i > limit) break outer;
+    if (re.toString().length > 0 && label.length > 0) {
+      found += hexVal + binVal + octVal + frac;
+    }
+  }
+  const done = await fallback?.();
+  return { count, found, label, done };
+}
+"""
+    original_copy = str(positive_js)
+    normalized = _normalize_es2020_for_esprima(positive_js)
+    assert positive_js == original_copy
+    assert normalized.count("\n") == positive_js.count("\n")
+    assert "// 保留注释中的 ?. ?? 1_000" in normalized
+
+    bypasses = [
+        'window?.fetch("https://x");',
+        'document?.["cookie"];',
+        'eval?.("1");',
+        'const a = undefined; const k = a ?? "constructor"; const obj = {}; obj[k];',
+        'let k = ""; k ||= "innerHTML"; document.body[k] = "x";',
+        'let k; k ??= "innerHTML"; document.body[k] = "x";',
+        'const x = null; (x ?? document).body;',
+        'const f = document?.querySelector; f("h1");',
+        'const k = true ? "constructor" : 0; const obj = {}; obj[k];',
+    ]
+
+    for ch in ("ch06", "ch07", "ch08", "ch09", "ch10"):
+        compiled = compile_policy(_policy_for_chapter(ch, include_electives=False))
+        ok_verdict = compiled.judge_js(positive_js, "app.js")
+        assert ok_verdict.status == "pass", f"{ch} 应放行合法 ES2020+ JS: {ok_verdict.as_dict()}"
+        for snippet in bypasses:
+            bad = compiled.judge_js(snippet, "app.js")
+            assert bad.blocked, f"{ch} 应阻断 ES2020+ 绕过: {snippet}"
+
+    # 合法可空控制流与数字分隔符边界（非法数字分隔符应拒绝）
+    ch06 = compile_p5_policy("ch06")
+    assert ch06.judge_js("const bad = 1__000;", "app.js").blocked
+    assert ch06.judge_js("const bad = 1_000_;", "app.js").blocked

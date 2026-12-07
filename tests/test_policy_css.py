@@ -216,3 +216,54 @@ def test_issue_carries_path_and_one_based_position():
 
     assert (issue.path, issue.line, issue.column) == ("style.css", 2, 3)
     assert issue.line >= 1 and issue.column >= 1
+
+
+@pytest.mark.parametrize(
+    "source,path",
+    [
+        ('@import "https://evil.com/a.css";', "style.css"),
+        ('@import "//evil.com/a.css";', "style.css"),
+        ('@import "../../secret.css";', "css/main.css"),
+        ('@import "../secret.css";', "style.css"),
+        ("@import;", "style.css"),
+        ('@import "a.css" screen;', "style.css"),
+        ('@import "a.css" layer(base);', "style.css"),
+        ('p{background-image:url("../../secret.png")}', "css/main.css"),
+        ('p{background-image:url("../secret.png")}', "style.css"),
+        ('p{background-image:url("a/../../secret.png")}', "css/main.css"),
+        ('p{background-image:url("%2e%2e/secret.png")}', "style.css"),
+        ('p{background-image:url("images\\\\a.png")}', "style.css"),
+    ],
+)
+def test_import_and_url_traversal_bypasses_are_blocked_with_css_unknown(source, path):
+    verdict = compiled_policy().judge_css(source, path)
+
+    assert verdict.blocked, (source, path)
+    assert "CSS_UNKNOWN" in codes(verdict), (source, path, verdict.as_dict())
+
+
+def test_root_anchored_blocks_absolute_css_url_while_allowing_valid_relative_paths():
+    from app.policy.css import judge_css
+
+    compiled = compiled_policy()
+    rules = compiled.rules["css"]
+
+    # root_anchored=True（以及 judge_change_set）拒绝根相对/绝对路径
+    abs_verdict = judge_css('p{background-image:url("/abs/path.png")}', "style.css", rules, compiled.hash, root_anchored=True)
+    assert abs_verdict.blocked
+    assert "CSS_UNKNOWN" in codes(abs_verdict)
+
+    patch_abs = compiled.judge_change_set({"css/main.css": b'p{background-image:url("/abs/path.png")}'})
+    assert patch_abs.blocked
+    assert "CSS_UNKNOWN" in codes(patch_abs)
+
+    patch_import_abs = compiled.judge_change_set({"style.css": b'@import "/abs/a.css";'})
+    assert patch_import_abs.blocked
+    assert "CSS_UNKNOWN" in codes(patch_import_abs)
+
+    # 项目内合法相对引用（含子目录回退到根目录 images/ 与同级 @import）均放行
+    assert compiled.judge_css('p{background-image:url("../images/h2BG.png")}', "css/dufu-achievement.css").status == "pass"
+    assert compiled.judge_change_set({"css/dufu-achievement.css": b'p{background-image:url("../images/h2BG.png")}'}).status == "pass"
+    assert compiled.judge_css('@import "sub.css";', "style.css").status == "pass"
+    assert compiled.judge_change_set({"style.css": b'@import "sub.css";'}).status == "pass"
+    assert compiled.judge_css('p{background-image:url("#grad")}', "style.css").status == "pass"

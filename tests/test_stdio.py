@@ -39,3 +39,19 @@ def test_packaged_preview_roundtrip():
   proc.stdin.close();assert proc.wait(timeout=5)==0
  finally:
   if proc.poll() is None:proc.kill();proc.wait()
+
+
+def test_stdio_module_entrypoint_health():
+ proc=subprocess.Popen([sys.executable,"-m","app.main"],cwd=str(ROOT/"services/agent"),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8",creationflags=0x08000000 if os.name=="nt" else 0)
+ try:
+  proc.stdin.write(json.dumps({"v":1,"id":"health","method":"system.health","params":{}},ensure_ascii=False)+"\n");proc.stdin.flush()
+  health=json.loads(proc.stdout.readline())
+  assert health["result"]["protocol_version"]==1
+  assert health["result"]["fts5"] is True
+  proc.stdin.write(json.dumps({"v":1,"id":"exit","method":"system.shutdown","params":{}},ensure_ascii=False)+"\n");proc.stdin.flush()
+  shutdown=json.loads(proc.stdout.readline())
+  assert shutdown["result"]["shutdown"] is True
+  assert proc.wait(timeout=5)==0
+  assert proc.stderr.read()==""
+ finally:
+  if proc.poll() is None:proc.kill();proc.wait()

@@ -52,6 +52,34 @@ async def capture(html=DEMO_HTML,timeout=10,*,files=None,entry="index.html",stor
   if job:job.close()
   if proc.returncode is None:proc.kill()
   await proc.wait()
+def inject_project_assets(html_bytes: bytes, rel_html_path: str, files: dict[str, bytes]) -> bytes:
+ """为未显式引入 style.css / bridge.js / app.js 的 HTML 自动补全同源引用（与 preview.live 一致）。"""
+ if Path(rel_html_path).suffix.lower() not in {".html", ".htm"}:
+  return html_bytes
+ depth = rel_html_path.lstrip("/").count("/")
+ prefix = "../" * depth
+ text = html_bytes
+ lower = text.lower()
+ if "style.css" in files and b"style.css" not in lower:
+  link_bytes = f'<link rel="stylesheet" href="{prefix}style.css">\n'.encode("utf-8")
+  head_idx = lower.rfind(b"</head>")
+  if head_idx >= 0:
+   text = text[:head_idx] + link_bytes + text[head_idx:]
+  else:
+   text = link_bytes + text
+ extra_scripts: list[bytes] = []
+ lower = text.lower()
+ for js_name in ("bridge.js", "app.js"):
+  if js_name in files and js_name.encode("ascii") not in lower:
+   extra_scripts.append(f'<script src="{prefix}{js_name}"></script>'.encode("utf-8"))
+ if extra_scripts:
+  joined = b"".join(extra_scripts)
+  body_idx = lower.rfind(b"</body>")
+  if body_idx >= 0:
+   text = text[:body_idx] + joined + text[body_idx:]
+  else:
+   text = text + joined
+ return text
 def worker():
  request=json.loads(sys.stdin.buffer.read(48*1024*1024));os.environ["PLAYWRIGHT_BROWSERS_PATH"]=request["browsers"]
  files={name:base64.b64decode(value,validate=True) for name,value in request["files"].items()}
@@ -65,8 +93,10 @@ def worker():
   def do_GET(self):
    name=resource(self.path)
    if self.headers.get("Host")!=f"127.0.0.1:{self.server.server_port}" or name is None:self.send_error(404);return
-   self.send_response(200);self.send_header("Content-Type",(mimetypes.guess_type(name)[0] or "application/octet-stream")+("; charset=utf-8" if Path(name).suffix.lower() in {".html",".htm",".css",".js",".json",".txt"} else ""));self.send_header("X-Content-Type-Options","nosniff");self.send_header("Cache-Control","no-store")
-   self.send_header("Content-Security-Policy","default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'");self.end_headers();self.wfile.write(files[name])
+   suffix=Path(name).suffix.lower()
+   data=inject_project_assets(files[name],name,files) if suffix in {".html",".htm"} else files[name]
+   self.send_response(200);self.send_header("Content-Type",(mimetypes.guess_type(name)[0] or "application/octet-stream")+("; charset=utf-8" if suffix in {".html",".htm",".css",".js",".json",".txt"} else ""));self.send_header("X-Content-Type-Options","nosniff");self.send_header("Cache-Control","no-store")
+   self.send_header("Content-Security-Policy","default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'");self.end_headers();self.wfile.write(data)
  server=ThreadingHTTPServer(("127.0.0.1",0),Handler);threading.Thread(target=server.serve_forever,daemon=True).start();origin=f"http://127.0.0.1:{server.server_port}"
  from playwright.sync_api import sync_playwright
  try:

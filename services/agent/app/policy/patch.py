@@ -1,7 +1,7 @@
 """P3 写入裁决：写范围、受保护文件，以及逐文件语法分派。
 
 `judge_paths` 只看路径（propose 阶段用）；`judge_change_set` 在路径判定之后按后缀
-把内容交给对应语言的白名单裁决。`None` 表示删除，只做范围与受保护判定。
+把内容交给对应语言的白名单裁决。智能体提案不得删除或清空文件。
 """
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import fnmatch
 import posixpath
 from typing import Mapping
 
+from ..paths import is_reference_answer
 from . import FAIL, PASS, Issue, Verdict, combine
 from .css import judge_css
 from .html import judge_html
@@ -71,6 +72,9 @@ class _PatchJudge:
         if normalized is None:
             self.fail(label, "PATCH_SCOPE_DENIED", reason)
             return None
+        if is_reference_answer(normalized):
+            self.fail(normalized, "PATCH_PROTECTED", "智能体不能修改项目内的参考答案")
+            return None
         if normalized.casefold() in self.protected:
             self.fail(normalized, "PATCH_PROTECTED", f"{normalized} 是受保护文件，不允许改写")
             return normalized
@@ -111,17 +115,23 @@ def judge_change_set(changes: Mapping[str, bytes | None], compiled) -> Verdict:
             judge.fail(normalized, "PATCH_SCOPE_DENIED", f"同一文件被重复写入：{seen[folded]} 与 {normalized}")
             continue
         seen[folded] = normalized
-        if content is None:  # 删除：只做范围与受保护判定
-            continue
-        if not isinstance(content, (bytes, bytearray, str)):
+        if content is not None and not isinstance(content, (bytes, bytearray, str)):
             raise TypeError(f"{normalized} 的内容必须是 bytes 或 None")
         text = content.decode("utf-8", "replace") if isinstance(content, (bytes, bytearray)) else content
+        if text is None or not text.removeprefix("\ufeff").strip():
+            if folded not in judge.protected:
+                judge.fail(normalized, "PATCH_DESTRUCTIVE_DENIED", "智能体不能删除或清空文件。若无法完成请求，请返回空变更和说明。")
+            continue
         judge_language = _JUDGES.get(posixpath.splitext(folded)[1])
         if judge_language is None:
             continue
         # 内联 style 与 <style> 属于 HTML 文件内的 CSS，必须按同一份 css 段裁决；
         # 不能依赖任何按 policy_hash 的全局登记表（并发与恢复时会串策略）。
-        extra = {"css_rules": compiled.rules["css"]} if judge_language is judge_html else {}
+        extra = (
+            {"css_rules": compiled.rules["css"]}
+            if judge_language is judge_html
+            else ({"root_anchored": True} if judge_language is judge_css else {})
+        )
         verdicts.append(
             judge_language(
                 text,

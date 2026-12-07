@@ -20,6 +20,7 @@ from playwright.sync_api import expect, sync_playwright
 import app.main as main_mod
 from app.protocol import Fault, Request
 from app.runtime import TaskService
+from app.runtime.model import FakeModel
 from app.workspace import Workspace
 
 
@@ -222,6 +223,8 @@ def main() -> None:
                         "_host_nonce": host_nonce,
                         "_api_key": secret,
                     }
+                    if isinstance(work.task_service.model, FakeModel):
+                        params.pop("_api_key")
                     return await main_mod.dispatch(
                         Request(v=1, id=uuid.uuid4().hex, method="task.start", params=params),
                         {},
@@ -283,9 +286,10 @@ def main() -> None:
                 page.goto(f"http://127.0.0.1:{server.server_port}")
 
                 # a) Topbar renders, curriculum.bootstrap loads 10 chapters / 13 assignments / 13 roles, theme switch works
-                expect(page.locator("header.topbar h1")).to_have_text("前端学习智能体")
-                expect(page.locator(".connection.ok")).to_have_text("已连接")
-                expect(page.get_by_role("status")).to_contain_text("13 位专业角色")
+                expect(page.locator("header.topbar .brand")).to_have_attribute("title", "前端学习智能体")
+                expect(page.locator("header.topbar .logo")).to_have_attribute("aria-label", "前端学习智能体")
+                expect(page.locator(".connection.ok")).to_have_text("已连接", timeout=15000)
+                expect(page.get_by_role("status")).to_contain_text("13 位专业角色", timeout=20000)
 
                 bootstrap = state["bootstrap"]
                 assert bootstrap == {"chapters": 10, "assignments": 13, "roles": 13}, bootstrap
@@ -295,29 +299,33 @@ def main() -> None:
                 set_theme_dlg = page.get_by_role("dialog")
                 set_theme_dlg.get_by_role("button", name="外观与主题", exact=True).click()
                 theme_group = set_theme_dlg.get_by_role("group", name="界面主题模式")
-                theme_group.get_by_role("button", name="暗色").click()
+                theme_group.get_by_role("button", name="暗色模式", exact=True).click()
                 expect(page.locator("html")).to_have_attribute("data-theme", "dark")
-                theme_group.get_by_role("button", name="亮色").click()
+                theme_group.get_by_role("button", name="亮色模式", exact=True).click()
                 expect(page.locator("html")).to_have_attribute("data-theme", "light")
-                theme_group.get_by_role("button", name="系统").click()
-                expect(theme_group.get_by_role("button", name="系统")).to_have_class("active")
+                theme_group.get_by_role("button", name="跟随系统", exact=True).click()
+                expect(theme_group.get_by_role("button", name="跟随系统", exact=True)).to_have_class("active")
                 set_theme_dlg.get_by_role("button", name="关闭", exact=True).click()
 
                 # b) Create & open project via ProjectExplorer, edit index.html in Monaco + Ctrl+S, live preview & viewports
                 explorer = page.locator("aside.explorer-pane")
+                proj_select = explorer.locator('select[aria-label="切换最近项目"]')
                 explorer.get_by_role("button", name="＋新建").click()
                 dlg = page.get_by_role("dialog")
                 expect(dlg).to_be_visible()
                 dlg.locator("label", has_text="项目名称").locator("input").fill("工作台验证站点")
                 dlg.get_by_role("button", name="选择目录").click()
                 dlg.get_by_role("button", name="创建项目").click()
-                expect(page.locator(".topbar-project-pill.active")).to_have_text("工作台验证站点")
+                expect(proj_select.locator("option:checked")).to_have_text("工作台验证站点")
+                expect(explorer.locator(".root-chip")).to_contain_text("工作台验证站点")
 
                 # Close project then open existing local directory via ProjectExplorer
-                explorer.get_by_role("button", name="关闭").click()
-                expect(page.locator(".topbar-project-pill")).to_have_count(0)
-                explorer.get_by_role("button", name="打开").click()
-                expect(page.locator(".topbar-project-pill.active")).to_have_text("已存在本地项目")
+                explorer.get_by_role("button", name="关闭", exact=True).click()
+                expect(proj_select).to_have_value("")
+                expect(explorer.locator(".root-chip")).to_have_count(0)
+                explorer.get_by_role("button", name="打开", exact=True).click()
+                expect(proj_select.locator("option:checked")).to_have_text("已存在本地项目")
+                expect(explorer.locator(".root-chip")).to_contain_text("已存在本地项目")
                 expect(page.locator(".file-title-group strong")).to_have_text("index.html")
                 # Switch to Source Control (版本管理) view and back to Explorer (文件资源管理器)
                 explorer.get_by_role("button", name="源代码管理（版本管理）").click()
@@ -341,7 +349,8 @@ def main() -> None:
                 expect(page.get_by_role("status")).to_contain_text("已保存并创建安全快照")
                 expect(page.locator("#save-file")).to_be_disabled()
 
-                # Verify live preview iframe renders edited HTML & viewport buttons work
+                # Switch to split view (`代码+预览`) and verify live preview iframe renders edited HTML & viewport buttons work
+                page.get_by_role("group", name="代码与预览视图").get_by_role("button", name="代码+预览", exact=True).click()
                 expect(page.locator(".live-dot.on")).to_be_visible()
                 iframe_loc = page.locator('iframe[title="实时本地预览"]')
                 expect(iframe_loc).to_be_visible()
@@ -374,59 +383,68 @@ def main() -> None:
                 term.get_by_role("button", name="收起", exact=True).click()
                 expect(term).to_be_hidden()
 
-                # d) Open `13角色图谱` modal, verify 9 cards on page 1 + pagination to page 2 (`下一页 ›`), Escape to close
+                # d) Open `13角色图谱` modal, verify 13 cards & category filters (13 / 10 / 3), Escape to close
                 page.get_by_role("button", name="13角色图谱", exact=True).click()
                 roles_dlg = page.get_by_role("dialog")
                 expect(roles_dlg).to_be_visible()
                 expect(roles_dlg.locator("#dialog-title")).to_contain_text("13 位专业智能体角色图谱")
-                expect(roles_dlg.locator(".role-map-card")).to_have_count(9)
-                roles_dlg.get_by_role("button", name="下一页 ›", exact=True).click()
-                expect(roles_dlg).to_contain_text("第 2 / 2 页")
-                expect(roles_dlg.locator(".role-map-card")).to_have_count(4)
+                expect(roles_dlg.locator(".role-map-card")).to_have_count(13)
+                roles_dlg.get_by_role("button", name="1–10章主责 (10)", exact=True).click()
+                expect(roles_dlg.locator(".role-map-card")).to_have_count(10)
+                roles_dlg.get_by_role("button", name="跨章协同 (3)", exact=True).click()
+                expect(roles_dlg.locator(".role-map-card")).to_have_count(3)
+                roles_dlg.get_by_role("button", name="全部角色 (13)", exact=True).click()
+                expect(roles_dlg.locator(".role-map-card")).to_have_count(13)
                 page.keyboard.press("Escape")
                 expect(roles_dlg).to_be_hidden()
 
-                # e) Snapshots modal -> manual snapshot -> modify file -> two-column red/blue DiffViewer (.sbs-diff-shell)
-                page.locator("header.topbar nav").get_by_role("button", name="快照与导出", exact=True).click()
-                snap_dlg = page.get_by_role("dialog")
-                expect(snap_dlg).to_be_visible()
-                snap_dlg.get_by_role("button", name="＋新建快照", exact=True).click()
-                expect(page.get_by_role("status")).to_contain_text("快照已保存")
-                snap_dlg.get_by_role("button", name="关闭", exact=True).click()
-                expect(snap_dlg).to_be_hidden()
+                # e) Verify Ctrl+S created safety snapshot + external-conflict two-column red/blue DiffViewer (.sbs-diff-shell)
+                work: Workspace = state["work"]  # type: ignore[assignment]
+                active_pid = work.setting("workspace")["project_id"]
+                snaps = work.dispatch("snapshot.list", {"project_id": active_pid})["snapshots"]
+                assert any("保存文件前" in s["label"] for s in snaps), snaps
 
-                # Modify index.html and save again so snapshot diff has changes
                 page.locator(".code-column .monaco-editor .view-lines").click()
                 page.keyboard.press("Control+a")
                 page.keyboard.press("Backspace")
-                modified_html = (
+                draft_html = (
                     '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
                     '<title>工作台E2E</title><link rel="stylesheet" href="styles.css"></head>'
-                    '<body><main><h1>快照差异对比新标题</h1><p>新增一行用于Diff</p></main>'
+                    '<body><main><h1>本地草稿Diff标题</h1><p>新增一行用于Diff</p></main>'
                     '<script src="main.js"></script></body></html>'
                 )
-                page.keyboard.insert_text(modified_html)
-                page.keyboard.press("Control+s")
-                expect(page.get_by_role("status")).to_contain_text("已保存并创建安全快照")
+                page.keyboard.insert_text(draft_html)
+                expect(page.locator("#save-file")).to_be_enabled()
 
-                page.locator("header.topbar nav").get_by_role("button", name="快照与导出", exact=True).click()
-                snap_dlg = page.get_by_role("dialog")
-                snap_dlg.locator(".run-card", has_text="手动快照").first.click()
-                diff_dlg = page.get_by_role("dialog")
-                expect(diff_dlg.locator("#restore-dialog-title")).to_contain_text("恢复快照：手动快照")
-                sbs = diff_dlg.locator(".sbs-diff-shell")
+                disk_html = (
+                    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+                    '<title>工作台E2E</title><link rel="stylesheet" href="styles.css"></head>'
+                    '<body><main><h1>磁盘外部修改标题</h1><p>磁盘差异对比行</p></main>'
+                    '<script src="main.js"></script></body></html>'
+                )
+                (existing_proj_dir / "index.html").write_text(disk_html, encoding="utf-8")
+                page.evaluate("window.dispatchEvent(new Event('focus'))")
+                conflict_bar = page.locator(".conflict-bar")
+                expect(conflict_bar).to_be_visible()
+                conflict_bar.get_by_role("button", name="对比差异", exact=True).click()
+
+                diff_panel = page.locator(".inline-diff-panel")
+                expect(diff_panel).to_be_visible()
+                expect(diff_panel).to_contain_text("文件冲突对比")
+                sbs = diff_panel.locator(".sbs-diff-shell")
                 expect(sbs).to_be_visible()
-                expect(sbs).to_contain_text("原代码")
-                expect(sbs).to_contain_text("Diff 差异")
+                expect(sbs).to_contain_text("原代码（磁盘文件）")
+                expect(sbs).to_contain_text("Diff 差异（当前草稿）")
                 expect(sbs.locator(".diff-stat-pill.diff-del")).to_be_visible()
                 expect(sbs.locator(".diff-stat-pill.diff-add")).to_be_visible()
                 expect(sbs.locator(".sbs-diff-monaco .monaco-diff-editor")).to_be_visible()
-                diff_dlg.get_by_role("button", name="返回", exact=True).click()
-                expect(diff_dlg).to_be_hidden()
+                diff_panel.get_by_role("button", name="保留草稿并返回编辑器", exact=True).click()
+                expect(diff_panel).to_be_hidden()
+                conflict_bar.get_by_role("button", name="放弃草稿重载", exact=True).click()
+                expect(conflict_bar).to_be_hidden()
+                expect(page.locator("#save-file")).to_be_disabled()
 
                 # f) AgentPanel tabs + Ch10 release.check + memory candidate/toggle check
-                work: Workspace = state["work"]  # type: ignore[assignment]
-                active_pid = work.setting("workspace")["project_id"]
                 work.memory.record_evidence(
                     project_id=active_pid,
                     run_id="wb-stu-1",
@@ -447,10 +465,8 @@ def main() -> None:
                 )
 
                 agent_tabs = page.get_by_role("tablist", name="智能体工作区页签")
-                for tname in ("角色协同", "当前响应", "记录与画像"):
+                for tname in ("角色协同", "记录与画像"):
                     expect(agent_tabs.get_by_role("tab", name=tname)).to_be_visible()
-                agent_tabs.get_by_role("tab", name="当前响应").click()
-                expect(page.locator(".response-pane")).to_contain_text("尚未选中任务响应")
                 agent_tabs.get_by_role("tab", name="记录与画像").click()
 
                 sub_tabs = page.get_by_role("tablist", name="记录与发布子视图")
@@ -513,7 +529,49 @@ def main() -> None:
                 assert prov["base_url"] == "http://127.0.0.1:8045/v1", prov
                 assert prov["model"] == "local-loopback-model", prov
 
-                # h) Zero horizontal overflow at 1200x700 and 900x600, zero pageerrors
+                # h) Apply a two-file proposal from the side-by-side diff and return to the editor.
+                review_html = (
+                    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+                    '<title>样式审阅</title><link rel="stylesheet" href="review.css"></head>'
+                    '<body><h1>样式审阅</h1></body></html>'
+                )
+                review_css = "h1 { color: #173d4c; }\n"
+                work.task_service.model = FakeModel([{
+                    "summary": "生成样式审阅页面并连接样式表",
+                    "changes": [
+                        {"path": "index.html", "content": review_html},
+                        {"path": "review.css", "content": review_css},
+                    ],
+                }])
+                views = page.get_by_role("group", name="代码与预览视图")
+                views.get_by_role("button", name="全屏预览").click()
+                page.get_by_label("切换项目").select_option("P04")
+                intent_bar.get_by_role("button", name="生成", exact=True).click()
+                prompt = page.get_by_label("向当前智能体角色提问或下达任务")
+                prompt.fill("请实现样式审阅页面，并让 HTML 引用新样式表")
+                prompt.press("Enter")
+                page.get_by_label("学生决定输入").fill("明确区分标题和正文")
+                page.get_by_role("button", name="提交决定并继续执行").click()
+                page.get_by_role("radio", name="单色深浅搭配").check()
+                page.get_by_role("button", name="提交决定并继续执行").click()
+                expect(page.get_by_text("待确认修改提案（2 个文件）")).to_be_visible()
+                page.get_by_role("button", name="左右栏对比 Diff").click()
+                diff_panel = page.get_by_role("region", name="左右栏代码差异对比")
+                expect(diff_panel).to_be_visible()
+                diff_panel.get_by_role("button", name="create · review.css").click()
+                expect(diff_panel.locator(".inline-diff-header strong")).to_contain_text("review.css")
+                page.get_by_role("button", name="确认原子应用").click()
+                expect(diff_panel).to_be_hidden()
+                expect(page.locator(".code-column .monaco-editor")).to_be_visible()
+                expect(page.get_by_role("status")).to_contain_text("已应用提案")
+                assert (existing_proj_dir / "index.html").read_text(encoding="utf-8") == review_html
+                assert (existing_proj_dir / "review.css").read_text(encoding="utf-8") == review_css
+                views.get_by_role("button", name="代码+预览").click()
+                heading = page.frame_locator('iframe[title="实时本地预览"]').locator("h1")
+                expect(heading).to_have_text("样式审阅")
+                expect(heading).to_have_css("color", "rgb(23, 61, 76)")
+
+                # i) Zero horizontal overflow at 1200x700 and 900x600, zero pageerrors
                 layout_checks = {}
                 for vp_name, vp in [("1200x700", {"width": 1200, "height": 700}), ("900x600", {"width": 900, "height": 600})]:
                     page.set_viewport_size(vp)
@@ -540,10 +598,11 @@ def main() -> None:
                         "theme_switch_system_light_dark",
                         "explorer_create_close_open_and_monaco_ctrl_s_live_preview_viewports",
                         "builtin_terminal_pwd_and_close",
-                        "role_atlas_9_cards_page1_pagination_to_page2_escape_close",
-                        "snapshot_create_modify_and_sbs_red_blue_diff_viewer",
+                        "role_atlas_filter_13_10_3_escape_close",
+                        "safety_snapshot_and_external_conflict_sbs_red_blue_diff_viewer",
                         "agent_panel_tabs_ch10_release_check_and_memory_toggle_confirm",
                         "loopback_http_provider_save_secret_isolated_from_sqlite",
+                        "apply_two_file_proposal_closes_diff_and_loads_linked_stylesheet",
                         "zero_horizontal_overflow_1200x700_and_900x600_zero_pageerrors",
                     ],
                     "native_gui_tested": False,

@@ -8,14 +8,17 @@
 """
 from __future__ import annotations
 
+import codecs
 import json
+import time
 from typing import Any, Callable, Iterable, Protocol, runtime_checkable
 
 import httpx
 
-from ..providers import is_allowed_provider_url
+from ..providers import extract_upstream_error, is_allowed_provider_url
+from ..roles.schemas import simplify_json_schema
 
-DEFAULT_TIMEOUT = 90.0
+DEFAULT_TIMEOUT = 150.0
 DEFAULT_MAX_RESPONSE_BYTES = 1_000_000
 
 
@@ -38,10 +41,22 @@ class ModelOutputError(ValueError):
         super().__init__(message)
 
 
+class ModelCancelledError(Exception):
+    """模型请求在发送前或流式接收过程中被取消。"""
+
+
+class _RetryNonStream(Exception):
+    """内部控制异常：网关不支持 stream=true 时触发一次性非流式回退。"""
+
+
 @runtime_checkable
 class ModelClient(Protocol):
     def complete(
-        self, messages: list[dict[str, str]], schema: dict[str, Any] | None = None
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, Any] | None = None,
+        cancel_event: Any = None,
+        on_progress: Callable[[int, str], None] | None = None,
     ) -> dict[str, Any]: ...
 
 
@@ -73,8 +88,14 @@ class FakeModel:
         self._queue.append(response)
 
     def complete(
-        self, messages: list[dict[str, str]], schema: dict[str, Any] | None = None
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, Any] | None = None,
+        cancel_event: Any = None,
+        on_progress: Callable[[int, str], None] | None = None,
     ) -> dict[str, Any]:
+        if cancel_event is not None and cancel_event.is_set():
+            raise ModelCancelledError("模型请求已取消")
         self.calls.append({"messages": messages, "schema": schema})
         index = len(self.calls)
         if self.on_call is not None:
@@ -92,6 +113,9 @@ class FakeModel:
             result = item
         if not isinstance(result, dict):
             raise ModelOutputError("模型输出必须是 JSON 对象", str(result))
+        if on_progress is not None:
+            serialized = json.dumps(result, ensure_ascii=False)
+            on_progress(len(serialized), serialized[-240:])
         return result
 
 
@@ -150,16 +174,45 @@ class CompatibleChatClient:
         self.close()
 
     # ------------------------------------------------------------------ 内部
-    def _payload(self, messages, schema):
+    def _payload(
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, Any] | None,
+        *,
+        stream: bool = True,
+    ) -> dict[str, Any]:
+        payload_messages = messages
+        if schema is not None and not self.native_schema:
+            copied = [dict(m) for m in messages]
+            schema_hint = (
+                "\n\n输出 JSON Schema 约束（仅输出符合该结构的纯 JSON 对象，禁止额外字段或 Markdown 代码块）：\n"
+                + json.dumps(simplify_json_schema(schema), ensure_ascii=False)
+            )
+            if not copied:
+                copied = [{"role": "system", "content": schema_hint.lstrip()}]
+            else:
+                target_idx = next(
+                    (idx for idx, item in enumerate(copied) if item.get("role") == "system"),
+                    0,
+                )
+                existing = str(copied[target_idx].get("content") or "")
+                if "JSON Schema" not in existing and "json_schema" not in existing:
+                    copied[target_idx]["content"] = existing + schema_hint
+            payload_messages = copied
         payload: dict[str, Any] = {
             "model": self.model,
-            "messages": messages,
+            "messages": payload_messages,
             "temperature": 0,
+            "stream": stream,
         }
         if schema is not None and self.native_schema:
             payload["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": "result", "schema": schema, "strict": True},
+                "json_schema": {
+                    "name": "result",
+                    "schema": simplify_json_schema(schema),
+                    "strict": True,
+                },
             }
         return payload
 
@@ -179,55 +232,249 @@ class CompatibleChatClient:
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
 
-    def _post(self, url: str, payload: dict) -> bytes:
+    @staticmethod
+    def _extract_delta_text(data: Any) -> str:
+        if not isinstance(data, dict):
+            return ""
+        choices = data.get("choices")
+        if not isinstance(choices, list) or not choices:
+            return ""
+        choice = choices[0]
+        if not isinstance(choice, dict):
+            return ""
+        delta = choice.get("delta")
+        if isinstance(delta, dict):
+            content = delta.get("content")
+            if isinstance(content, str):
+                return content
+            if isinstance(content, list):
+                return "".join(
+                    item["text"]
+                    for item in content
+                    if isinstance(item, dict) and isinstance(item.get("text"), str)
+                )
+        return ""
+
+    def _raise_http_error(
+        self, status: int, headers: httpx.Headers, detail: str
+    ) -> None:
+        suffix = f"：{detail}" if detail else ""
+        if status in (401, 403):
+            raise ProviderError(
+                "provider_unavailable",
+                f"模型凭据被拒绝，请在主进程重新配置（HTTP {status}）{suffix}",
+                details={"status": status, "upstream_error": detail},
+            )
+        if status == 429:
+            raise ProviderError(
+                "provider_unavailable",
+                f"模型请求过于频繁或额度不足，请稍后重试（HTTP 429）{suffix}",
+                retryable=True,
+                details={
+                    "status": status,
+                    "retry_after": headers.get("retry-after"),
+                    "upstream_error": detail,
+                },
+            )
+        if status >= 500:
+            raise ProviderError(
+                "provider_unavailable",
+                f"模型服务暂时不可用（HTTP {status}）{suffix}",
+                retryable=True,
+                details={"status": status, "upstream_error": detail},
+            )
+        raise ProviderError(
+            "provider_unavailable",
+            f"模型请求被拒绝（HTTP {status}）{suffix}",
+            details={"status": status, "upstream_error": detail},
+        )
+
+    def _post(
+        self,
+        url: str,
+        payload: dict[str, Any],
+        *,
+        cancel_event: Any = None,
+        on_progress: Callable[[int, str], None] | None = None,
+        allow_non_stream_retry: bool = False,
+    ) -> str:
+        if cancel_event is not None and cancel_event.is_set():
+            raise ModelCancelledError("模型请求已取消")
         try:
             with self._client.stream(
                 "POST", url, json=payload, headers=self._headers()
             ) as response:
                 status = response.status_code
-                if status in (401, 403):
-                    raise ProviderError(
-                        "provider_unavailable",
-                        "模型凭据被拒绝，请在主进程重新配置（HTTP %d）" % status,
-                        details={"status": status},
-                    )
-                if status == 429:
-                    raise ProviderError(
-                        "provider_unavailable",
-                        "模型请求过于频繁或额度不足，请稍后重试（HTTP 429）",
-                        retryable=True,
-                        details={"status": status, "retry_after": response.headers.get("retry-after")},
-                    )
-                if status >= 500:
-                    raise ProviderError(
-                        "provider_unavailable",
-                        f"模型服务暂时不可用（HTTP {status}）",
-                        retryable=True,
-                        details={"status": status},
-                    )
                 if status >= 400:
-                    raise ProviderError(
-                        "provider_unavailable",
-                        f"模型请求被拒绝（HTTP {status}）",
-                        details={"status": status},
-                    )
-                buffer = bytearray()
+                    err_buf = bytearray()
+                    try:
+                        for chunk in response.iter_bytes():
+                            err_buf.extend(chunk)
+                            if len(err_buf) >= 4096:
+                                break
+                    except httpx.HTTPError:
+                        pass
+                    detail = extract_upstream_error(bytes(err_buf[:4096]), self.api_key)
+                    if (
+                        status == 400
+                        and allow_non_stream_retry
+                        and payload.get("stream") is True
+                        and "stream" in detail.lower()
+                    ):
+                        raise _RetryNonStream()
+                    self._raise_http_error(status, response.headers, detail)
+
+                content_type = (response.headers.get("content-type") or "").lower()
+                is_sse: bool | None = True if "text/event-stream" in content_type else None
+                total_bytes = 0
+                raw_buffer = bytearray()
+                decoder = codecs.getincrementaldecoder("utf-8")("replace")
+                line_buf = ""
+                acc_parts: list[str] = []
+                acc_len = 0
+                last_progress_at: float | None = None
+                last_reported_len = 0
+
+                def _process_sse_line(line: str) -> None:
+                    nonlocal acc_len, last_progress_at, last_reported_len
+                    if not line.startswith("data:"):
+                        return
+                    data_str = line[5:].strip()
+                    if not data_str or data_str == "[DONE]":
+                        return
+                    try:
+                        chunk_obj = json.loads(data_str)
+                    except json.JSONDecodeError as exc:
+                        raise ModelOutputError(
+                            "模型流式响应不是有效 JSON", data_str[:2000]
+                        ) from exc
+                    if (
+                        isinstance(chunk_obj, dict)
+                        and "error" in chunk_obj
+                        and not chunk_obj.get("choices")
+                    ):
+                        detail = extract_upstream_error(
+                            data_str.encode("utf-8"), self.api_key
+                        )
+                        msg = (
+                            f"模型流式返回错误：{detail}"
+                            if detail
+                            else "模型流式返回错误"
+                        )
+                        raise ProviderError(
+                            "provider_unavailable",
+                            msg,
+                            details={"upstream_error": detail},
+                        )
+                    delta_text = self._extract_delta_text(chunk_obj)
+                    if delta_text:
+                        acc_parts.append(delta_text)
+                        acc_len += len(delta_text)
+                        now = time.monotonic()
+                        if on_progress is not None and (
+                            last_progress_at is None
+                            or (now - last_progress_at) >= 0.25
+                        ):
+                            acc = "".join(acc_parts)
+                            on_progress(acc_len, acc[-240:])
+                            last_progress_at = now
+                            last_reported_len = acc_len
+
+                def _handle_sse_text(text_chunk: str, *, flush: bool = False) -> None:
+                    nonlocal line_buf
+                    if text_chunk:
+                        line_buf += text_chunk
+                    while True:
+                        nl_idx = line_buf.find("\n")
+                        if nl_idx == -1:
+                            break
+                        line = line_buf[:nl_idx].rstrip("\r")
+                        line_buf = line_buf[nl_idx + 1 :]
+                        _process_sse_line(line)
+                    if flush and line_buf:
+                        line = line_buf.rstrip("\r")
+                        line_buf = ""
+                        _process_sse_line(line)
+
                 for chunk in response.iter_bytes():
-                    buffer.extend(chunk)
-                    if len(buffer) > self.max_response_bytes:
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise ModelCancelledError("模型请求已取消")
+                    if not chunk:
+                        continue
+                    total_bytes += len(chunk)
+                    if total_bytes > self.max_response_bytes:
                         raise ProviderError(
                             "SIZE_LIMIT",
                             "模型响应超过大小上限，已中止读取",
                             details={"limit": self.max_response_bytes},
                         )
-                return bytes(buffer)
-        except ProviderError:
+                    if is_sse is None:
+                        raw_buffer.extend(chunk)
+                        stripped_bytes = bytes(raw_buffer).lstrip()
+                        if not stripped_bytes:
+                            continue
+                        if stripped_bytes.startswith(b"data:"):
+                            is_sse = True
+                            _handle_sse_text(
+                                decoder.decode(bytes(raw_buffer), final=False)
+                            )
+                            raw_buffer.clear()
+                        elif len(stripped_bytes) >= 5 or stripped_bytes[:1] in (
+                            b"{",
+                            b"[",
+                        ):
+                            is_sse = False
+                    elif is_sse:
+                        _handle_sse_text(decoder.decode(chunk, final=False))
+                    else:
+                        raw_buffer.extend(chunk)
+
+                if cancel_event is not None and cancel_event.is_set():
+                    raise ModelCancelledError("模型请求已取消")
+
+                if is_sse is None:
+                    stripped_bytes = bytes(raw_buffer).lstrip()
+                    if stripped_bytes.startswith(b"data:"):
+                        is_sse = True
+                        _handle_sse_text(
+                            decoder.decode(bytes(raw_buffer), final=False)
+                        )
+                        raw_buffer.clear()
+                    else:
+                        is_sse = False
+
+                if is_sse:
+                    _handle_sse_text(decoder.decode(b"", final=True), flush=True)
+                    acc = "".join(acc_parts)
+                    if not acc:
+                        raise ModelOutputError("模型响应缺少文本内容")
+                    if on_progress is not None and len(acc) > last_reported_len:
+                        on_progress(len(acc), acc[-240:])
+                    return acc
+
+                raw = bytes(raw_buffer)
+                try:
+                    envelope = json.loads(raw.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise ModelOutputError(
+                        "模型响应不是有效 UTF-8 JSON",
+                        raw[:2000].decode("utf-8", "replace"),
+                    ) from exc
+                content = self._extract_content(envelope)
+                if on_progress is not None:
+                    on_progress(len(content), content[-240:])
+                return content
+        except (ProviderError, ModelOutputError, ModelCancelledError, _RetryNonStream):
             raise
         except httpx.TimeoutException as exc:
+            if cancel_event is not None and cancel_event.is_set():
+                raise ModelCancelledError("模型请求已取消") from exc
             raise ProviderError(
                 "provider_unavailable", "模型请求超时，已中止并保留当前结果", retryable=True
             ) from exc
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+            if cancel_event is not None and cancel_event.is_set():
+                raise ModelCancelledError("模型请求已取消") from exc
             raise ProviderError(
                 "provider_unavailable", "模型连接失败，已中止并保留当前结果", retryable=True
             ) from exc
@@ -256,15 +503,30 @@ class CompatibleChatClient:
 
     # ------------------------------------------------------------------ 协议
     def complete(
-        self, messages: list[dict[str, str]], schema: dict[str, Any] | None = None
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, Any] | None = None,
+        cancel_event: Any = None,
+        on_progress: Callable[[int, str], None] | None = None,
     ) -> dict[str, Any]:
         url = self.base_url + "/chat/completions"
-        raw = self._post(url, self._payload(messages, schema))
         try:
-            envelope = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ModelOutputError("模型响应不是有效 UTF-8 JSON", raw[:2000].decode("utf-8", "replace")) from exc
-        content = self._strip_json_fence(self._extract_content(envelope))
+            raw_content = self._post(
+                url,
+                self._payload(messages, schema, stream=True),
+                cancel_event=cancel_event,
+                on_progress=on_progress,
+                allow_non_stream_retry=True,
+            )
+        except _RetryNonStream:
+            raw_content = self._post(
+                url,
+                self._payload(messages, schema, stream=False),
+                cancel_event=cancel_event,
+                on_progress=on_progress,
+                allow_non_stream_retry=False,
+            )
+        content = self._strip_json_fence(raw_content)
         try:
             parsed = json.loads(content)
         except json.JSONDecodeError as exc:

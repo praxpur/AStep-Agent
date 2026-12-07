@@ -8,6 +8,7 @@ import {
   type AssignmentMeta,
   type ChapterSection,
   type CurriculumInfo,
+  type FileItem,
   type GitInfo,
   type Project,
   type QuickPrompt,
@@ -52,6 +53,7 @@ type TaskStatus = {
   proposal_id?: string | null;
   repairs?: number;
   handoffs?: number;
+  stream_progress?: { chars?: number; preview?: string } | null;
   result?: Record<string, unknown> | null;
   finished_at?: number | null;
 };
@@ -104,16 +106,19 @@ type Props = {
   curriculum: CurriculumInfo | null;
   selectedAssignmentId: string;
   selectedRoleId: string;
+  roleSwitchSignal?: number;
   currentSandboxId?: string | null;
   onSelectAssignment: (assignmentId: string) => void;
   onSelectRole: (roleId: string) => void;
   onOpenRoleMap: () => void;
   onInitStarter: (assignmentId: string) => void;
+  onImportAsset?: (opts?: { author?: string; license?: string }) => Promise<string | null>;
+  onSelectProjectFile?: (file: FileItem) => void;
   onDeployGit: (opts?: { userName?: string; userEmail?: string; initialCommit?: boolean }) => Promise<void>;
   onOpenTerminal: (initialCmd?: string) => void;
   onViewProposalDiff: (diffs: ProposalDiffItem[], focusPath?: string) => void;
   onNotice: (text: string, error?: boolean) => void;
-  onApplied: (paths: string[]) => Promise<void>;
+  onApplied: (projectId: string, paths: string[], kind: 'proposal' | 'asset') => Promise<void>;
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -182,6 +187,63 @@ const NODE_LABEL: Record<string, string> = {
 };
 
 const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
+const GLOBAL_ROLE_IDS = new Set(['tutor', 'review', 'asset']);
+const MEDIA_ASSET_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'mp3', 'wav', 'mp4', 'woff2']);
+
+function assetKindBadge(path: string): { label: string; kind: 'image' | 'audio' | 'video' | 'font' | 'text' } {
+  const ext = path.split('.').pop()?.toLowerCase() || '';
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico'].includes(ext)) return { label: '图', kind: 'image' };
+  if (['mp3', 'wav'].includes(ext)) return { label: '音', kind: 'audio' };
+  if (ext === 'mp4') return { label: '视', kind: 'video' };
+  if (ext === 'woff2') return { label: '字', kind: 'font' };
+  return { label: '文', kind: 'text' };
+}
+
+function buildAssetHtmlSnippet(path: string): string {
+  const kind = assetKindBadge(path).kind;
+  const stem = (path.split('/').pop() || path).replace(/\.[^.]+$/, '') || '素材';
+  if (kind === 'image') return `<img src="${path}" alt="${stem}">`;
+  if (kind === 'audio') return `<audio controls src="${path}"></audio>`;
+  if (kind === 'video') return `<video controls src="${path}"></video>`;
+  if (kind === 'font') return `@font-face { font-family: '${stem}'; src: url('${path}') format('woff2'); }`;
+  return path;
+}
+
+function fallbackPromptsForRole(roleId: string, chapterTitle: string, assignmentTitle: string): QuickPrompt[] {
+  if (roleId === 'review') {
+    return [
+      {
+        label: '独立审查当前章节合规性',
+        role_id: 'review',
+        intent: 'diagnose',
+        prompt: `请按${chapterTitle}的语法与工程边界，对「${assignmentTitle}」现有代码做一次只读独立审查，指出越界语法、结构隐患与行号。`,
+      },
+      {
+        label: '审查链接与可访问性',
+        role_id: 'review',
+        intent: 'diagnose',
+        prompt: `逐行检查「${assignmentTitle}」中的相对路径链接、图片 alt、表单 label 关联及语义层级是否存在缺陷。`,
+      },
+    ];
+  }
+  if (roleId === 'asset') {
+    return [
+      {
+        label: '全局素材路径与许可体检',
+        role_id: 'asset',
+        intent: 'diagnose',
+        prompt: `结合「${assignmentTitle}」项目文件与素材清单，逐项检查图片/音视频相对路径、大小写匹配、alt 替代文本及 unknown 来源许可项。`,
+      },
+      {
+        label: '规划项目素材目录与引用标签',
+        role_id: 'asset',
+        intent: 'design',
+        prompt: `为「${assignmentTitle}」梳理图片、音视频与字体素材的目录组织规范，并给出符合当前章节要求的 HTML 媒体引用示例（暂不改写业务代码）。`,
+      },
+    ];
+  }
+  return [];
+}
 
 function defaultIntentForRole(role: RoleInfo | null): AgentIntent {
   if (!role) return 'generate';
@@ -201,7 +263,7 @@ function inferIntentFromPrompt(promptBody: string, fallback: AgentIntent): Agent
     promptBody
   );
   const hasExplainCue =
-    /(是啥|是什么|啥意思|什么意思|为什么|怎么理解|有啥区别|有什么区别|区别|原理|没听|不懂|概念|怎么用|啥叫)/.test(
+    /(是啥|是什么|啥意思|什么意思|为啥|为什么|怎么理解|如何理解|有啥区别|有什么区别|区别|原理|没听|不懂|概念|怎么用|啥叫|有啥问题|什么问题|哪里有问题|哪有问题|有问题吗|对吗|合理吗|合适吗|行吗|可以吗|对不对|合不合理|行不行|可不可以|怎么看|怎么样|能不能解释|讲讲|说说)/.test(
       promptBody
     ) ||
     (/git/i.test(promptBody) && !/(检查|状态|配置好了吗|初始化|查看|看看|诊断|部署)/.test(promptBody));
@@ -212,7 +274,7 @@ function inferIntentFromPrompt(promptBody: string, fallback: AgentIntent): Agent
     if (hasExplainCue) return 'explain';
     if (hasDiagnoseCue) return 'diagnose';
     if (hasDesignCue) return 'design';
-    if (/[？?]$/.test(promptBody)) return 'explain';
+    if (/([？?]|[吗呢][？?]?)$/.test(promptBody)) return 'explain';
   }
   if (hasCodeEditVerb) return 'generate';
   return fallback;
@@ -232,9 +294,11 @@ function extractDiagnosticItems(diagnostic: Record<string, unknown> | null): str
   }
   if (Array.isArray(diagnostic.findings)) {
     for (const f of diagnostic.findings as Record<string, unknown>[]) {
-      const loc = f.path ? `${String(f.path)}:${String(f.line || 1)}` : '';
+      const loc = f.location_verified === true && f.path && f.line
+        ? `${String(f.path)} 第 ${String(f.line)} 行：`
+        : (f.path ? `${String(f.path)}（行号待核对）：` : '');
       const hint = f.hint ? `（建议：${String(f.hint)}）` : '';
-      list.push(`[${String(f.code || 'INFO')}] ${loc} ${String(f.message || '')}${hint}`.trim());
+      list.push(`${loc}${String(f.message || '')}${hint}`.trim());
     }
   }
   if (Array.isArray(diagnostic.layout_notes)) {
@@ -301,18 +365,22 @@ export default function AgentPanel({
   curriculum,
   selectedAssignmentId,
   selectedRoleId,
+  roleSwitchSignal,
   currentSandboxId,
   onSelectAssignment,
   onSelectRole,
   onOpenRoleMap,
   onInitStarter,
+  onImportAsset,
+  onSelectProjectFile,
   onDeployGit,
   onOpenTerminal,
   onViewProposalDiff,
   onNotice,
   onApplied,
 }: Props) {
-  const [agentTab, setAgentTab] = useState<'collaborate' | 'response' | 'records'>('collaborate');
+  const [agentTab, setAgentTab] = useState<'collaborate' | 'records'>('collaborate');
+  const [collabView, setCollabView] = useState<'card' | 'chat'>('card');
   const [intent, setIntent] = useState<AgentIntent>('generate');
   const [manualIntent, setManualIntent] = useState(false);
   const [showGitDeploy, setShowGitDeploy] = useState(false);
@@ -322,6 +390,13 @@ export default function AgentPanel({
   const [note, setNote] = useState('');
   const [followUpNote, setFollowUpNote] = useState('');
 
+  const [showAssetMeta, setShowAssetMeta] = useState(false);
+  const [assetAuthor, setAssetAuthor] = useState('');
+  const [assetLicense, setAssetLicense] = useState('');
+  const [assetImagePrompt, setAssetImagePrompt] = useState('');
+  const [lastImportedAsset, setLastImportedAsset] = useState<string | null>(null);
+  const [imageBusy, setImageBusy] = useState(false);
+  const [imageDraft, setImageDraft] = useState<{id: string; projectId: string; url: string; model: string} | null>(null);
   const [taskBusy, setTaskBusy] = useState(false);
   const [runs, setRuns] = useState<TaskRunSummary[]>([]);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
@@ -330,7 +405,6 @@ export default function AgentPanel({
   const [runDetail, setRunDetail] = useState<TaskRunDetail | null>(null);
   const [decisionValue, setDecisionValue] = useState('');
 
-  const skipNextRoleAutoRef = React.useRef(false);
   const freshConversationRef = React.useRef(false);
   const responseScrollRef = React.useRef<HTMLDivElement | null>(null);
   const promptInputRef = React.useRef<HTMLTextAreaElement | null>(null);
@@ -357,9 +431,9 @@ export default function AgentPanel({
 
   const chapterRoleIds = useMemo(() => {
     if (!chapter) return [] as string[];
-    const list = Array.from(new Set([chapter.lead_role, ...chapter.collaborators, 'tutor'])).filter((id) =>
-      roleMap.has(id)
-    );
+    const list = Array.from(
+      new Set([chapter.lead_role, ...chapter.collaborators, 'tutor', 'review', 'asset'])
+    ).filter((id) => roleMap.has(id));
     return list;
   }, [chapter, roleMap]);
 
@@ -381,11 +455,14 @@ export default function AgentPanel({
     setManualIntent(false);
   }
 
-  function handleSwitchRole(roleId: string) {
+  function handleSwitchRole(roleId: string, options?: { keepView?: boolean }) {
     const nextRole = roleMap.get(roleId) || null;
-    skipNextRoleAutoRef.current = true;
     onSelectRole(roleId);
     applyRoleDefaults(nextRole);
+    if (!options?.keepView) {
+      setAgentTab('collaborate');
+      setCollabView('card');
+    }
   }
 
   function handleSelectIntent(nextIntent: AgentIntent) {
@@ -396,12 +473,15 @@ export default function AgentPanel({
   // 当切换角色或课程加载时，默认跟随当前角色自动带出最适合的功能
   useEffect(() => {
     if (!activeRole) return;
-    if (skipNextRoleAutoRef.current) {
-      skipNextRoleAutoRef.current = false;
-      return;
-    }
     applyRoleDefaults(activeRole);
   }, [activeRole?.id]);
+
+  // 从 13 角色图谱弹窗切换角色时，回到协同卡片视图
+  useEffect(() => {
+    if (!roleSwitchSignal) return;
+    setAgentTab('collaborate');
+    setCollabView('card');
+  }, [roleSwitchSignal]);
 
   async function loadRuns(projectId: string) {
     if (!ready || !projectId) {
@@ -426,6 +506,19 @@ export default function AgentPanel({
       }
       return [...prev, turn];
     });
+  }
+
+  async function waitForAgent(runId: string, promptFallback = '') {
+    let current = await inspectRun(runId, promptFallback);
+    while (current.status === 'queued' || current.status === 'running') {
+      await new Promise((resolve) => window.setTimeout(resolve, 350));
+      current = await rpc<TaskStatus>('task.status', { run_id: runId });
+      setActiveStatus(current);
+      if (current.status !== 'queued' && current.status !== 'running') {
+        break;
+      }
+    }
+    return inspectRun(runId, promptFallback);
   }
 
   async function inspectRun(runId: string, promptFallback = '') {
@@ -460,6 +553,8 @@ export default function AgentPanel({
     setRunDetail(null);
     setTurns([]);
     setFollowUpNote('');
+    setLastImportedAsset(null);
+    setCollabView('card');
     freshConversationRef.current = false;
     if (project?.project_id) {
       void loadRuns(project.project_id);
@@ -469,10 +564,10 @@ export default function AgentPanel({
   }, [project?.project_id, ready]);
 
   useEffect(() => {
-    if (agentTab !== 'response') return;
+    if (agentTab !== 'collaborate') return;
     const el = responseScrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [agentTab, turns.length, activeStatus?.run_id, activeStatus?.status]);
+  }, [agentTab, turns.length, activeStatus?.run_id, activeStatus?.status, imageDraft?.id, imageBusy]);
 
   function syncTextareaHeight(
     el: HTMLTextAreaElement | null,
@@ -493,11 +588,11 @@ export default function AgentPanel({
 
   React.useLayoutEffect(() => {
     if (agentTab !== 'collaborate') return;
-    syncTextareaHeight(promptInputRef.current, note, 112, 0.42, 240);
+    syncTextareaHeight(promptInputRef.current, note, 88, 0.36, 200);
   }, [note, agentTab]);
 
   React.useLayoutEffect(() => {
-    if (agentTab !== 'response') return;
+    if (agentTab !== 'collaborate') return;
     syncTextareaHeight(followUpInputRef.current, followUpNote, 88, 0.36, 200);
   }, [followUpNote, agentTab]);
 
@@ -528,6 +623,73 @@ export default function AgentPanel({
     return null;
   }
 
+  async function discardImage() {
+    if (!imageDraft) return;
+    try { await rpc('image.discard', { project_id: imageDraft.projectId, draft_id: imageDraft.id }); } catch { /* Session may have restarted. */ }
+    setImageDraft(null);
+    if (!activeStatus && turns.length === 0) setCollabView('card');
+  }
+
+  async function generateAsset(customPrompt?: string, options?: { stayInCard?: boolean }) {
+    const promptText = (customPrompt ?? (assetImagePrompt.trim() || note)).trim();
+    if (!project || !promptText || imageBusy) return;
+    const projectId = project.project_id;
+    setImageBusy(true);
+    setAgentTab('collaborate');
+    if (!options?.stayInCard) {
+      setCollabView('chat');
+    }
+    try {
+      if (imageDraft) await discardImage();
+      const draft = await invoke<{draft_id: string; mime: string; model: string; length: number}>('image_generate', { projectId, prompt: promptText });
+      let offset = 0;
+      const chunks: string[] = [];
+      while (offset < draft.length) {
+        const part = await rpc<{data: string; next_offset: number}>('image.chunk', { project_id: projectId, draft_id: draft.draft_id, offset });
+        if (part.next_offset <= offset) throw new Error('图片预览读取失败');
+        chunks.push(part.data);
+        offset = part.next_offset;
+      }
+      setImageDraft({id: draft.draft_id, projectId, model: draft.model, url: 'data:' + draft.mime + ';base64,' + chunks.join('')});
+      onNotice('图片已生成，请在预览区核对后选择是否导入项目。');
+    } catch (error) { onNotice(formatRpcError(error), true); } finally { setImageBusy(false); }
+  }
+
+  async function importGeneratedAsset() {
+    if (!imageDraft || !project || project.project_id !== imageDraft.projectId) return;
+    setImageBusy(true);
+    try {
+      const result = await rpc<{path: string}>('image.import', {
+        project_id: project.project_id,
+        draft_id: imageDraft.id,
+        operation_id: crypto.randomUUID(),
+        author: assetAuthor.trim() || 'AI生成',
+        license: assetLicense.trim() || 'unknown',
+      });
+      setImageDraft(null);
+      setLastImportedAsset(result.path);
+      await onApplied(project.project_id, [result.path], 'asset');
+      if (!activeStatus && turns.length === 0) setCollabView('card');
+      onNotice('图片已导入 ' + result.path + '，可一键复制引用标签或继续核查许可。');
+    } catch (error) { onNotice(formatRpcError(error), true); } finally { setImageBusy(false); }
+  }
+
+  async function triggerLocalAssetImport() {
+    if (!onImportAsset || !project) return;
+    const importedPath = await onImportAsset({
+      author: assetAuthor.trim() || 'unknown',
+      license: assetLicense.trim() || 'unknown',
+    });
+    if (importedPath) {
+      setLastImportedAsset(importedPath);
+    }
+  }
+
+  function copyAssetText(text: string, noticeText: string) {
+    void navigator.clipboard?.writeText(text);
+    onNotice(noticeText);
+  }
+
   async function startTask(override?: {
     roleId?: string;
     intent?: AgentIntent;
@@ -535,6 +697,11 @@ export default function AgentPanel({
     fromFollowUp?: boolean;
   }) {
     if (!project || !curriculum || !activeAssignment) return;
+    const requestedText = (override?.promptText ?? (override?.fromFollowUp ? followUpNote : note)).trim();
+    if ((!override || override.fromFollowUp) && activeRole?.id === 'asset' && /(?:生成|制作|绘制|画|设计).{0,24}(?:图片|插图|封面|图像|素材|背景|水墨画|海报|壁纸|配图)/.test(requestedText)) {
+      await generateAsset(requestedText, { stayInCard: !override?.fromFollowUp && collabView === 'card' });
+      return;
+    }
     let chosenRoleId = override?.roleId || activeRole?.id || chapter?.lead_role || 'visual';
     const rawText = override?.promptText ?? (override?.fromFollowUp ? followUpNote : note);
     const promptBody = rawText.trim();
@@ -542,14 +709,27 @@ export default function AgentPanel({
     if (chosenRoleId === 'tutor' && !override?.intent) {
       chosenIntent = 'explain';
       if (intent !== 'explain') setIntent('explain');
-    } else if (!manualIntent && !override?.intent && promptBody.length > 0 && chosenRoleId !== 'tutor') {
+    } else if (chosenRoleId === 'review' && !override?.intent) {
+      if (!manualIntent) {
+        chosenIntent = 'diagnose';
+        if (intent !== 'diagnose') setIntent('diagnose');
+      }
+    } else if (chosenRoleId === 'asset' && !override?.intent) {
+      if (!manualIntent && promptBody.length > 0) {
+        const inferred = inferIntentFromPrompt(promptBody, chosenIntent);
+        const nextAssetIntent: AgentIntent = inferred === 'design' ? 'design' : 'diagnose';
+        chosenIntent = nextAssetIntent;
+        if (intent !== nextAssetIntent) setIntent(nextAssetIntent);
+      }
+    } else if (!override?.intent && promptBody.length > 0) {
       const inferred = inferIntentFromPrompt(promptBody, chosenIntent);
-      if (inferred === 'explain') {
+      if (inferred === 'explain' && (!manualIntent || chosenIntent === 'generate')) {
         chosenRoleId = 'tutor';
         chosenIntent = 'explain';
         onSelectRole('tutor');
         setIntent('explain');
-      } else if (inferred !== chosenIntent) {
+        setManualIntent(false);
+      } else if (!manualIntent && inferred !== chosenIntent) {
         chosenIntent = inferred;
         setIntent(inferred);
       }
@@ -586,14 +766,17 @@ export default function AgentPanel({
         },
       });
       freshConversationRef.current = false;
-      const current = await inspectRun(started.run_id, promptBody);
+      setAgentTab('collaborate');
+      setCollabView('chat');
+      const current = await waitForAgent(started.run_id, promptBody);
       await loadRuns(project.project_id);
       if (override?.fromFollowUp) {
         setFollowUpNote('');
       } else {
         setNote('');
       }
-      setAgentTab('response');
+      setAgentTab('collaborate');
+      setCollabView('chat');
       if (current.status === 'waiting_student') {
         onNotice(`${current.role_title || '智能体'} 需要你先回答项目选择问题，然后继续生成。`);
       } else if (current.status === 'waiting_apply') {
@@ -604,6 +787,8 @@ export default function AgentPanel({
         } else {
           onNotice(`${current.role_title || '智能体'} 已完成只读${INTENT_META[chosenIntent].label}，未修改项目文件。`);
         }
+      } else if (current.status === 'cancelled') {
+        onNotice('任务已取消。');
       } else if (current.status === 'failed') {
         onNotice(current.error?.message || '提案未通过当前章节边界检查，已阻断且未写入文件。', true);
       }
@@ -623,7 +808,7 @@ export default function AgentPanel({
         decision_id: activeStatus.waiting.decision.id,
         value: decisionValue,
       });
-      const current = await inspectRun(activeStatus.run_id);
+      const current = await waitForAgent(activeStatus.run_id);
       await loadRuns(project.project_id);
       if (current.status === 'waiting_student') {
         onNotice('请继续回答下一项项目决策。');
@@ -631,6 +816,8 @@ export default function AgentPanel({
         onNotice('决定已记录，提案已通过章节策略复核，请对比 Diff 并确认应用。');
       } else if (current.status === 'completed') {
         onNotice('任务已完成（未修改项目文件）。');
+      } else if (current.status === 'cancelled') {
+        onNotice('任务已取消。');
       } else if (current.status === 'failed') {
         onNotice(current.error?.message || '未通过章节策略检查，未修改文件。', true);
       }
@@ -650,10 +837,12 @@ export default function AgentPanel({
         proposal_id: proposal.proposal_id,
         confirm_token: proposal.confirm_token,
       });
+      if (applied.status === 'completed') {
+        await onApplied(project.project_id, applied.paths || [], 'proposal');
+      }
       await inspectRun(activeStatus.run_id);
       await loadRuns(project.project_id);
       if (applied.status === 'completed') {
-        await onApplied(applied.paths || []);
         onNotice('已应用提案并创建修改前安全快照，实时预览已同步更新。');
       } else {
         onNotice('应用未完成，未覆盖项目文件。', true);
@@ -667,7 +856,6 @@ export default function AgentPanel({
 
   async function cancelRun() {
     if (!activeStatus || !project) return;
-    setTaskBusy(true);
     try {
       await rpc('task.cancel', { run_id: activeStatus.run_id });
       await inspectRun(activeStatus.run_id);
@@ -675,8 +863,6 @@ export default function AgentPanel({
       onNotice('已取消当前任务，暂存提案已作废。');
     } catch (error) {
       onNotice(formatRpcError(error), true);
-    } finally {
-      setTaskBusy(false);
     }
   }
 
@@ -700,8 +886,24 @@ export default function AgentPanel({
       seen.add(key);
       matched.push(qp);
     }
-    return matched;
+    if (matched.length > 0) return matched;
+    return fallbackPromptsForRole(activeRole.id, chapter.title, activeAssignment.title);
   }, [chapter, activeAssignment, activeRole]);
+
+  const projectAssetItems = useMemo(() => {
+    if (!project) return [];
+    const metaByPath = new Map((project.assets || []).map((a) => [a.path, a]));
+    return project.files
+      .filter((f) => {
+        const ext = f.path.split('.').pop()?.toLowerCase() || '';
+        return MEDIA_ASSET_EXTS.has(ext) || f.path.includes('素材') || ext === 'txt' || metaByPath.has(f.path);
+      })
+      .map((f) => ({
+        file: f,
+        badge: assetKindBadge(f.path),
+        meta: metaByPath.get(f.path) || null,
+      }));
+  }, [project]);
 
   const verdict = (activeStatus?.result?.verdict as { status?: string; issues?: VerdictIssue[] } | undefined) || null;
   const diagnostic = (activeStatus?.result?.diagnostic as Record<string, unknown> | undefined) || null;
@@ -726,7 +928,43 @@ export default function AgentPanel({
   const activeTurn = turns.find((t) => t.run_id === activeStatus?.run_id) || null;
   const previousTurns = activeStatus ? turns.filter((t) => t.run_id !== activeStatus.run_id) : turns;
   const hasContextSource = turns.length > 0 || !!activeStatus;
+  const hasActiveImage = Boolean(imageBusy || (imageDraft && imageDraft.projectId === project?.project_id));
+  const hasChatContent = Boolean(activeStatus || turns.length > 0 || hasActiveImage);
   const activeIntentMeta = INTENT_META[intent];
+
+  const imagePreviewBlock = hasActiveImage ? (
+    <div className="generated-image-panel">
+      {imageBusy && !imageDraft && <p className="muted">正在调用网关生成图片，请稍候…</p>}
+      {imageDraft && imageDraft.projectId === project?.project_id && (
+        <div className="generated-image-card">
+          <img
+            src={imageDraft.url}
+            alt="AI 生成图片预览"
+            style={{ maxWidth: '100%', maxHeight: 280, objectFit: 'contain' }}
+          />
+          <p className="muted">由 {imageDraft.model} 生成，确认后将写入项目 assets/ 目录。</p>
+          <div className="mini-actions">
+            <button
+              type="button"
+              className="mini-btn primary"
+              disabled={imageBusy}
+              onClick={() => void importGeneratedAsset()}
+            >
+              {imageBusy ? '导入中…' : '确认导入'}
+            </button>
+            <button
+              type="button"
+              className="mini-btn"
+              disabled={imageBusy}
+              onClick={() => void discardImage()}
+            >
+              放弃
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  ) : null;
 
   return (
     <aside className="agent-sidebar" aria-label="多角色 AI 协同工作区">
@@ -788,15 +1026,6 @@ export default function AgentPanel({
           onClick={() => setAgentTab('collaborate')}
         >
           角色协同
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={agentTab === 'response'}
-          className={agentTab === 'response' ? 'active' : ''}
-          onClick={() => setAgentTab('response')}
-        >
-          当前响应
           {activeStatus && (
             <span className={`dot-indicator st-${activeStatus.status}`} aria-hidden="true" />
           )}
@@ -813,14 +1042,14 @@ export default function AgentPanel({
       </div>
 
       <div className="agent-tab-body">
-        {agentTab === 'collaborate' && (
+        {agentTab === 'collaborate' && collabView === 'card' && (
           <div className="collab-pane">
             <div className="collab-scroll">
               <div className="role-strip" role="group" aria-label="选择协同卡片">
               {chapterRoleIds.map((rid) => {
                 const r = roleMap.get(rid)!;
                 const isLead = chapter?.lead_role === rid;
-                const isQa = rid === 'tutor';
+                const globalTag = rid === 'tutor' ? '全项目' : rid === 'asset' ? '全局' : rid === 'review' ? '跨章' : '';
                 const selected = activeRole?.id === rid;
                 const theme = getRoleTheme(rid);
                 return (
@@ -828,7 +1057,7 @@ export default function AgentPanel({
                     key={rid}
                     type="button"
                     disabled={disabled}
-                    className={`role-chip${selected ? ' selected' : ''}${isLead ? ' lead' : ''}${isQa ? ' qa-global' : ''}`}
+                    className={`role-chip${selected ? ' selected' : ''}${isLead ? ' lead' : ''}${globalTag ? ' qa-global' : ''}`}
                     style={
                       selected
                         ? { background: theme.color, borderColor: theme.color, color: 'var(--accent-contrast, #ffffff)' }
@@ -840,7 +1069,7 @@ export default function AgentPanel({
                     <RoleAvatar roleId={rid} size="xs" inverted={selected} />
                     <span>{r.short_title}</span>
                     {isLead && <span className="role-chip-tag">主责</span>}
-                    {isQa && <span className="role-chip-tag">全项目</span>}
+                    {!isLead && globalTag && <span className="role-chip-tag">{globalTag}</span>}
                   </button>
                 );
               })}
@@ -855,7 +1084,13 @@ export default function AgentPanel({
                   <div>
                     <RoleAvatar roleId={activeRole.id} size="md" />
                     <div className="role-title-col">
-                      <strong>{activeRole.id === 'tutor' ? '全项目答疑（诊断导师）' : activeRole.title}</strong>
+                      <strong>
+                        {activeRole.id === 'tutor'
+                          ? '全项目答疑（诊断导师）'
+                          : activeRole.id === 'asset'
+                          ? '全局素材助手（素材管家）'
+                          : activeRole.title}
+                      </strong>
                       <span
                         className="badge kind"
                         style={{
@@ -907,6 +1142,182 @@ export default function AgentPanel({
                     </>
                   )}
                 </div>
+                {activeRole.id === 'asset' && (
+                  <div className="asset-assistant-panel" aria-label="全局素材助手工作区">
+                    <div className="asset-assistant-head">
+                      <span className="asset-assistant-title">
+                        {project ? `项目素材清单（${projectAssetItems.length} 项）` : '未打开项目'}
+                      </span>
+                      <div className="mini-actions">
+                        <button
+                          type="button"
+                          className="mini-btn primary"
+                          disabled={disabled || !project || !onImportAsset}
+                          onClick={() => void triggerLocalAssetImport()}
+                        >
+                          ＋导入本地素材
+                        </button>
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          disabled={disabled || !project}
+                          onClick={() => setShowAssetMeta((v) => !v)}
+                        >
+                          {showAssetMeta ? '收起登记' : '来源登记'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {showAssetMeta && (
+                      <div className="asset-meta-fields">
+                        <input
+                          aria-label="素材作者或来源"
+                          value={assetAuthor}
+                          disabled={disabled}
+                          placeholder="来源/作者（留空默认 unknown）"
+                          onChange={(e) => setAssetAuthor(e.target.value)}
+                        />
+                        <input
+                          aria-label="素材许可协议"
+                          value={assetLicense}
+                          disabled={disabled}
+                          placeholder="许可协议（如 CC-BY / 自绘 / unknown）"
+                          onChange={(e) => setAssetLicense(e.target.value)}
+                        />
+                      </div>
+                    )}
+
+                    <div className="asset-gen-row">
+                      <input
+                        aria-label="AI 配图描述"
+                        value={assetImagePrompt}
+                        disabled={disabled || imageBusy || !project}
+                        placeholder="输入配图描述（如：李白月下吟诗水墨插画）…"
+                        onChange={(e) => setAssetImagePrompt(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            if (!disabled && !imageBusy && project && assetImagePrompt.trim()) {
+                              void generateAsset(assetImagePrompt, { stayInCard: true });
+                            }
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        disabled={disabled || imageBusy || !project || !assetImagePrompt.trim()}
+                        onClick={() => void generateAsset(assetImagePrompt, { stayInCard: true })}
+                      >
+                        {imageBusy ? '生图中…' : 'AI 生成配图'}
+                      </button>
+                    </div>
+
+                    {imagePreviewBlock}
+
+                    {lastImportedAsset && (
+                      <div className="asset-imported-banner">
+                        <span>已入库：<code>{lastImportedAsset}</code></span>
+                        <div className="mini-actions">
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            onClick={() =>
+                              copyAssetText(buildAssetHtmlSnippet(lastImportedAsset), `已复制引用标签：${lastImportedAsset}`)
+                            }
+                          >
+                            复制引用标签
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            onClick={() => copyAssetText(lastImportedAsset, `已复制路径：${lastImportedAsset}`)}
+                          >
+                            复制路径
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {project && (
+                      <div className="asset-list-compact" role="list" aria-label="当前项目素材列表">
+                        {projectAssetItems.length === 0 ? (
+                          <div className="asset-empty-line">当前项目暂无图片、音视频或文本素材，可点击上方导入或 AI 生成。</div>
+                        ) : (
+                          projectAssetItems.map(({ file, badge, meta }) => (
+                            <div key={file.path} className="asset-row" role="listitem">
+                              <span className={`asset-kind-tag kind-${badge.kind}`}>{badge.label}</span>
+                              <button
+                                type="button"
+                                className="asset-path-btn"
+                                title={
+                                  meta
+                                    ? `${file.path}\n作者：${meta.author} · 许可：${meta.license}${meta.generated ? ` · 模型：${meta.generated.model}` : ''}`
+                                    : `${file.path}（点击预览或查看）`
+                                }
+                                onClick={() => onSelectProjectFile?.(file)}
+                              >
+                                {file.path}
+                              </button>
+                              <span className={`badge ${meta && meta.license !== 'unknown' ? 'ok' : 'warn'}`}>
+                                {meta ? meta.license : '本地'}
+                              </span>
+                              <button
+                                type="button"
+                                className="mini-btn"
+                                title={`复制 ${file.path} 的 HTML/CSS 引用代码`}
+                                onClick={() =>
+                                  copyAssetText(buildAssetHtmlSnippet(file.path), `已复制 ${file.path} 引用代码`)
+                                }
+                              >
+                                引用
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+
+                    <div className="role-cap-pills" role="group" aria-label="全局素材助手专项能力">
+                      <button
+                        type="button"
+                        className="role-cap-pill asset-pill"
+                        disabled={disabled}
+                        onClick={() => {
+                          setIntent('diagnose');
+                          setManualIntent(true);
+                          setNote('请结合当前项目 project_assets 与 HTML/CSS 代码，逐项检查图片/音视频相对路径、大小写与文件引用是否全部匹配。');
+                        }}
+                      >
+                        素材路径体检
+                      </button>
+                      <button
+                        type="button"
+                        className="role-cap-pill asset-pill"
+                        disabled={disabled}
+                        onClick={() => {
+                          setIntent('diagnose');
+                          setManualIntent(true);
+                          setNote('核查当前项目所有 img 标签的 alt 替代文本、音视频 controls 属性及 unknown 许可素材，给出整改建议。');
+                        }}
+                      >
+                        alt 与许可核查
+                      </button>
+                      <button
+                        type="button"
+                        className="role-cap-pill asset-pill"
+                        disabled={disabled}
+                        onClick={() => {
+                          setIntent('design');
+                          setManualIntent(true);
+                          setNote('请为当前项目规划合理的 images/assets 素材目录结构，并给出规范的 img/audio/video HTML 引用写法（暂不改写业务文件）。');
+                        }}
+                      >
+                        目录与引用规划
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {activeRole.id === 'environment' && (
                   <div className="env-git-panel">
                     <div className="env-git-head">
@@ -1065,13 +1476,17 @@ export default function AgentPanel({
             </div>
 
             <div className="prompt-composer">
-              {hasContextSource && (
+              {hasChatContent && (
                 <div className="context-carry-row">
-                  <span className="muted">当前对话共 {turns.length || 1} 轮（自动携带上下文）</span>
+                  <span className="muted">
+                    {hasContextSource
+                      ? `当前对话共 ${turns.length || 1} 轮（自动携带上下文）`
+                      : '有正在进行的图片生成或待导入预览'}
+                  </span>
                   <button
                     type="button"
                     className="mini-btn"
-                    onClick={() => setAgentTab('response')}
+                    onClick={() => setCollabView('chat')}
                   >
                     回到对话
                   </button>
@@ -1085,6 +1500,10 @@ export default function AgentPanel({
                 placeholder={
                   activeRole?.id === 'tutor'
                     ? '直接输入你的前端概念、Git 命令、语法或报错疑问…'
+                    : activeRole?.id === 'asset'
+                    ? '输入素材检查要求、目录规划，或图片描述后点击「根据描述生成图片」…'
+                    : activeRole?.id === 'review'
+                    ? '输入审查重点（如：检查 HTML 语义、超纲属性或链接完整性）…'
                     : `以「背景 / 任务 / 约束」向 ${activeRole?.title || '智能体'} 下达请求…`
                 }
                 value={note}
@@ -1116,19 +1535,55 @@ export default function AgentPanel({
                       : `由「${activeRole?.short_title || '智能体'}」执行${INTENT_META[intent].label}`}
                   </span>
                 </button>
+                {activeRole?.id === 'asset' && (
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    disabled={disabled || imageBusy || !project || !note.trim()}
+                    onClick={() => void generateAsset(note, { stayInCard: true })}
+                  >
+                    {imageBusy ? '正在处理图片…' : '根据描述生成图片'}
+                  </button>
+                )}
               </div>
             </div>
           </div>
         )}
 
-        {agentTab === 'response' && (
+        {agentTab === 'collaborate' && collabView === 'chat' && (
           <div className="response-pane">
-            {!activeStatus ? (
-              <div className="compact-empty">
-                <p>尚未选中任务响应</p>
-                <small>在「角色协同」发起一次任务，或在「记录与画像」选择历史运行。</small>
+            {!activeStatus && (
+              <div className="resp-status-bar">
+                <div className="resp-status-left">
+                  <span className="status-tag">素材预览</span>
+                  {activeRole && (
+                    <span
+                      className="role-pill-sm"
+                      style={{
+                        background: getRoleTheme(activeRole.id).bg,
+                        color: getRoleTheme(activeRole.id).color,
+                        borderColor: getRoleTheme(activeRole.id).border,
+                      }}
+                    >
+                      <RoleAvatar roleId={activeRole.id} size="xs" />
+                      <span>{activeRole.title}</span>
+                    </span>
+                  )}
+                </div>
+                <div className="mini-actions">
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    disabled={disabled}
+                    onClick={() => setCollabView('card')}
+                  >
+                    角色卡片
+                  </button>
+                </div>
               </div>
-            ) : (
+            )}
+            {imagePreviewBlock}
+            {activeStatus && (
               <>
                 <div className="resp-status-bar">
                   <div className="resp-status-left">
@@ -1153,11 +1608,20 @@ export default function AgentPanel({
                     )}
                   </div>
                   <div className="mini-actions">
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      disabled={disabled}
+                      title="返回角色卡片与素材/Git 工具面板"
+                      onClick={() => setCollabView('card')}
+                    >
+                      角色卡片
+                    </button>
                     <button type="button" className="mini-btn" disabled={disabled} onClick={() => void inspectRun(activeStatus.run_id)}>
                       刷新
                     </button>
                     {!TERMINAL.has(activeStatus.status) && (
-                      <button type="button" className="mini-btn danger" disabled={disabled} onClick={() => void cancelRun()}>
+                      <button type="button" className="mini-btn danger" disabled={busy || !ready} onClick={() => void cancelRun()}>
                         取消
                       </button>
                     )}
@@ -1174,6 +1638,7 @@ export default function AgentPanel({
                         setFollowUpNote('');
                         freshConversationRef.current = true;
                         setAgentTab('collaborate');
+                        setCollabView('card');
                       }}
                     >
                       新对话
@@ -1233,6 +1698,55 @@ export default function AgentPanel({
                       ))}
                     </div>
                   )}
+
+                  {activeStatus && (activeStatus.status === 'queued' || activeStatus.status === 'running') && (() => {
+                    const stepKey = activeStatus.node || activeStatus.step || '';
+                    const stepLabel = NODE_LABEL[stepKey] || stepKey;
+                    const repairsCount = activeStatus.repairs ?? 0;
+                    const handoffsCount = activeStatus.handoffs ?? 0;
+                    const streamChars = activeStatus.stream_progress?.chars ?? 0;
+                    const rawPreview = activeStatus.stream_progress?.preview;
+                    const previewSnippet =
+                      typeof rawPreview === 'string' && rawPreview.trim()
+                        ? rawPreview.trim().slice(-240)
+                        : '';
+                    return (
+                      <div className="agent-card compact-card" aria-live="polite">
+                        <div className="sub-head">
+                          <strong>
+                            {activeStatus.status === 'queued'
+                              ? '任务排队中…'
+                              : stepKey === 'specialist' || !stepLabel
+                              ? '正在请求模型…'
+                              : `正在执行：${stepLabel}…`}
+                          </strong>
+                          <div className="mini-actions">
+                            {stepLabel && <span className="badge">{stepLabel}</span>}
+                            {repairsCount > 0 && (
+                              <span className="badge warn">第 {repairsCount} 轮自修复</span>
+                            )}
+                            {handoffsCount > 0 && (
+                              <span className="badge">第 {handoffsCount} 轮转交</span>
+                            )}
+                          </div>
+                        </div>
+                        {streamChars > 0 ? (
+                          <>
+                            <p className="muted">已接收 {streamChars} 字符</p>
+                            {previewSnippet && (
+                              <pre className="code-preview explain-code-block">{previewSnippet}</pre>
+                            )}
+                          </>
+                        ) : (
+                          <p className="muted">
+                            {activeStatus.status === 'queued'
+                              ? '等待执行队列分配槽位…'
+                              : '正在流式接收与解析输出，可随时点击上方「取消」中止…'}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {activeStatus.status === 'waiting_student' && activeStatus.waiting?.decision && (
                     <div className="agent-card warn compact-card">
@@ -1490,95 +2004,104 @@ export default function AgentPanel({
                     </div>
                   )}
                 </div>
-
-                <div className="followup-composer">
-                  <div className="followup-role-bar">
-                    <div className="role-strip compact-strip" role="group" aria-label="切换后续对话角色">
-                      {chapterRoleIds.map((rid) => {
-                        const r = roleMap.get(rid)!;
-                        const selected = activeRole?.id === rid;
-                        const theme = getRoleTheme(rid);
-                        return (
-                          <button
-                            key={rid}
-                            type="button"
-                            disabled={disabled}
-                            className={`role-chip${selected ? ' selected' : ''}`}
-                            style={
-                              selected
-                                ? { background: theme.color, borderColor: theme.color, color: 'var(--accent-contrast, #ffffff)' }
-                                : { borderColor: theme.border }
-                            }
-                            onClick={() => handleSwitchRole(rid)}
-                            title={r.description}
-                          >
-                            <RoleAvatar roleId={rid} size="xs" inverted={selected} />
-                            <span>{r.short_title}</span>
-                          </button>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        className="mini-btn accent-outline"
-                        disabled={disabled}
-                        onClick={onOpenRoleMap}
-                        title="从全部 13 位角色中选择"
-                      >
-                        13角色
-                      </button>
-                    </div>
-                    {activeRole?.id !== 'tutor' && (
-                      <div className="followup-intent-bar" role="group" aria-label="切换后续功能">
-                        {CARD_INTENT_ORDER.map((itemIntent) => {
-                          const active = intent === itemIntent;
-                          return (
-                            <button
-                              key={itemIntent}
-                              type="button"
-                              disabled={disabled}
-                              aria-pressed={active}
-                              className={`intent-pill compact${active ? ' active' : ''}`}
-                              onClick={() => handleSelectIntent(itemIntent)}
-                              title={INTENT_META[itemIntent].desc}
-                            >
-                              {INTENT_META[itemIntent].label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                  <div className="followup-input-row">
-                    <textarea
-                      ref={followUpInputRef}
-                      aria-label="继续追问或切换智能体角色"
-                      rows={4}
-                      disabled={disabled}
-                      placeholder={`继续向「${activeRole?.short_title || '智能体'}」追问，或切换上方角色接着聊…`}
-                      value={followUpNote}
-                      onChange={(e) => setFollowUpNote(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                          e.preventDefault();
-                          if (!disabled && project && !project.blocked && curriculum && activeAssignment && followUpNote.trim()) {
-                            void startTask({ fromFollowUp: true });
-                          }
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="primary primary-with-icon"
-                      disabled={disabled || !project || project.blocked || !curriculum || !activeAssignment || !followUpNote.trim()}
-                      onClick={() => void startTask({ fromFollowUp: true })}
-                    >
-                      {activeRole && <RoleAvatar roleId={activeRole.id} size="xs" inverted />}
-                      <span>{taskBusy ? '执行中…' : '继续发送'}</span>
-                    </button>
-                  </div>
-                </div>
               </>
             )}
+
+            <div className="followup-composer">
+              <div className="followup-role-bar">
+                <div className="role-strip compact-strip" role="group" aria-label="切换后续对话角色">
+                  {chapterRoleIds.map((rid) => {
+                    const r = roleMap.get(rid)!;
+                    const selected = activeRole?.id === rid;
+                    const theme = getRoleTheme(rid);
+                    return (
+                      <button
+                        key={rid}
+                        type="button"
+                        disabled={disabled}
+                        className={`role-chip${selected ? ' selected' : ''}`}
+                        style={
+                          selected
+                            ? { background: theme.color, borderColor: theme.color, color: 'var(--accent-contrast, #ffffff)' }
+                            : { borderColor: theme.border }
+                        }
+                        onClick={() => handleSwitchRole(rid, { keepView: true })}
+                        title={r.description}
+                      >
+                        <RoleAvatar roleId={rid} size="xs" inverted={selected} />
+                        <span>{r.short_title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {activeRole?.id !== 'tutor' && (
+                  <div className="followup-intent-bar" role="group" aria-label="切换后续功能">
+                    {CARD_INTENT_ORDER.map((itemIntent) => {
+                      const active = intent === itemIntent;
+                      return (
+                        <button
+                          key={itemIntent}
+                          type="button"
+                          disabled={disabled}
+                          aria-pressed={active}
+                          className={`intent-pill compact${active ? ' active' : ''}`}
+                          onClick={() => handleSelectIntent(itemIntent)}
+                          title={INTENT_META[itemIntent].desc}
+                        >
+                          {INTENT_META[itemIntent].label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <div className="followup-input-row">
+                <textarea
+                  ref={followUpInputRef}
+                  aria-label="继续追问或切换智能体角色"
+                  rows={4}
+                  disabled={disabled}
+                  placeholder={`继续向「${activeRole?.short_title || '智能体'}」追问，或切换上方角色接着聊…`}
+                  value={followUpNote}
+                  onChange={(e) => setFollowUpNote(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      if (!disabled && project && !project.blocked && curriculum && activeAssignment && followUpNote.trim()) {
+                        void startTask({ fromFollowUp: true });
+                      }
+                    }
+                  }}
+                />
+                <div className="composer-actions">
+                  <button
+                    type="button"
+                    className="primary wide primary-with-icon"
+                    disabled={disabled || !project || project.blocked || !curriculum || !activeAssignment || !followUpNote.trim()}
+                    onClick={() => void startTask({ fromFollowUp: true })}
+                  >
+                    {activeRole && <RoleAvatar roleId={activeRole.id} size="xs" inverted />}
+                    <span>
+                      {taskBusy
+                        ? '执行中…'
+                        : activeRole?.id === 'tutor'
+                        ? '继续答疑'
+                        : `继续由「${activeRole?.short_title || '智能体'}」${INTENT_META[intent].label}`}
+                    </span>
+                  </button>
+                  {activeRole?.id === 'asset' && (
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      disabled={disabled || imageBusy || !project || !followUpNote.trim()}
+                      onClick={() => void generateAsset(followUpNote)}
+                    >
+                      {imageBusy ? '生成中…' : '生成图片'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1590,7 +2113,10 @@ export default function AgentPanel({
             activeRunId={activeStatus?.run_id || null}
             disabled={disabled}
             onSelectRun={(runId) => {
-              void inspectRun(runId).then(() => setAgentTab('response'));
+              void inspectRun(runId).then(() => {
+                setAgentTab('collaborate');
+                setCollabView('chat');
+              });
             }}
             onNotice={onNotice}
           />
@@ -1599,3 +2125,4 @@ export default function AgentPanel({
     </aside>
   );
 }
+

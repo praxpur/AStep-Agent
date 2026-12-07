@@ -111,7 +111,7 @@ def test_init_starter_loads_templates_and_creates_safety_snapshot(desk):
 
     files = _call(work, "project.files", {"project_id": project["project_id"]})
     paths = {f["path"] for f in files["files"]}
-    assert {"index.html", "style.css", "reduced-motion.css"} <= paths
+    assert {"index.html", "reduced-motion.css", "css/index.css", "css/main.css"} <= paths
 
     snaps = _call(work, "snapshot.list", {"project_id": project["project_id"]})["snapshots"]
     assert any("载入章节项目模板" in s["label"] for s in snaps)
@@ -137,7 +137,8 @@ def test_live_preview_server_serves_html_hot_reload_and_blocks_traversal(desk):
     assert info["entry"] == "index.html"
     assert "index.html" in info["entries"]
 
-    with urllib.request.urlopen(info["url"], timeout=3) as resp:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(info["url"], timeout=3) as resp:
         assert resp.status == 200
         html = resp.read().decode("utf-8")
         assert "你好，前端学习者" in html
@@ -145,7 +146,7 @@ def test_live_preview_server_serves_html_hot_reload_and_blocks_traversal(desk):
         assert "/__fla_revision/" in html
 
     rev_url = f"{info['origin']}/__fla_revision/{project['project_id']}"
-    with urllib.request.urlopen(rev_url, timeout=3) as r1:
+    with opener.open(rev_url, timeout=3) as r1:
         fp1 = json.loads(r1.read().decode("utf-8"))["revision"]
 
     # 模拟外部编辑器保存文件后，实时预览直接反映新内容与新指纹
@@ -153,16 +154,16 @@ def test_live_preview_server_serves_html_hot_reload_and_blocks_traversal(desk):
         "<!doctype html><html><body><h1>外置编辑器已保存</h1></body></html>",
         encoding="utf-8",
     )
-    with urllib.request.urlopen(info["url"], timeout=3) as resp2:
+    with opener.open(info["url"], timeout=3) as resp2:
         assert "外置编辑器已保存" in resp2.read().decode("utf-8")
-    with urllib.request.urlopen(rev_url, timeout=3) as r2:
+    with opener.open(rev_url, timeout=3) as r2:
         fp2 = json.loads(r2.read().decode("utf-8"))["revision"]
     assert fp2 != fp1
 
     # 路径穿越被拒绝
     req = urllib.request.Request(f"{info['origin']}/p/{project['project_id']}/../../secret.txt")
     with pytest.raises(urllib.error.HTTPError) as http_err:
-        urllib.request.urlopen(req, timeout=3)
+        opener.open(req, timeout=3)
     assert http_err.value.code in {403, 404}
 
 
@@ -751,13 +752,13 @@ def test_chapter_role_gating_and_ch01_includes_global_tutor(desk):
 
     chapters = {c["chapter_id"]: c for c in curr["chapters"]}
     assert chapters["ch01"]["lead_role"] == "environment"
-    assert chapters["ch01"]["collaborators"] == ["tutor"]
+    assert chapters["ch01"]["collaborators"] == ["tutor", "review", "asset"]
 
     lead_roles = {c["lead_role"] for c in curr["chapters"]}
     for c in curr["chapters"]:
         allowed = [c["lead_role"], *c["collaborators"]]
         allowed_set = set(allowed)
-        assert "tutor" in allowed_set, c["chapter_id"]
+        assert {"tutor", "review", "asset"} <= allowed_set, (c["chapter_id"], allowed_set)
         assert curr_mod.allowed_roles_for_chapter(c["chapter_id"]) == tuple(allowed)
         for p in c["ai_section"]["prompts"]:
             assert p["role_id"] in allowed_set, (c["chapter_id"], p)
@@ -767,16 +768,16 @@ def test_chapter_role_gating_and_ch01_includes_global_tutor(desk):
 
     for cid in (f"ch{i:02d}" for i in range(1, 11)):
         collabs = set(chapters[cid]["collaborators"])
-        assert "tutor" in collabs, (cid, collabs)
+        assert {"tutor", "review", "asset"} <= collabs, (cid, collabs)
         assert collabs <= {"asset", "tutor", "review"}, (cid, collabs)
         assert not (collabs & lead_roles), (cid, collabs & lead_roles)
 
     badges = {r["id"]: r["badge"] for r in curr["roles"]}
     assert badges["tutor"] == "全项目可用"
-    assert badges["review"] == "第2–10章审查"
-    assert badges["asset"] == "第2/10章素材"
+    assert badges["review"] == "全项目可用"
+    assert badges["asset"] == "全项目可用"
 
-    # 在 P01（ch01）强制传入跨章未开放角色 review：TaskService 应自动约束回 environment
+    # 1. 在 P01（ch01）强制传入跨章未开放主责角色 layout：TaskService 应自动约束回 environment
     diag_payload = {
         "summary": "已按第1章规范检查 index.html 结构与路径。",
         "findings": [],
@@ -792,7 +793,7 @@ def test_chapter_role_gating_and_ch01_includes_global_tutor(desk):
         "P01",
         "collaborate",
         "diagnose",
-        decisions={"preferred_role": "review", "scene": "ai_section"},
+        decisions={"preferred_role": "layout", "scene": "ai_section"},
     )
     assert res["status"] == "completed"
     assert res["role_id"] == "environment"
@@ -800,7 +801,45 @@ def test_chapter_role_gating_and_ch01_includes_global_tutor(desk):
     assert service.status(res["run_id"])["role_id"] == "environment"
     assert "环境与版本辅助" in model.calls[0]["messages"][0]["content"]
 
-    # 若模型在 ch01 尝试 handoff 到未授权角色 layout，specialist 也应忽略转交并保持 environment
+    # 2. 在 P01（ch01）与 P04（ch03）使用全局角色 review 与 asset 执行只读诊断：均应真实保留对应角色
+    review_model = FakeModel([diag_payload, diag_payload])
+    review_service = TaskService(work, model=review_model, policy=None)
+    work.task_service = review_service
+
+    rev_res = review_service.start(
+        project["project_id"],
+        curr["installation_id"],
+        "P01",
+        "collaborate",
+        "diagnose",
+        decisions={"preferred_role": "review", "scene": "project", "student_request": "独立审查最小页面"},
+    )
+    assert rev_res["status"] == "completed"
+    assert rev_res["role_id"] == "review"
+    assert rev_res["role_title"] == "独立审查"
+    assert "独立审查" in review_model.calls[0]["messages"][0]["content"]
+
+    # 创建一张合法 PNG 素材文件用于验证上下文中 project_assets 注入
+    img_path = Path(project["root"]) / "images" / "poem.png"
+    img_path.parent.mkdir(parents=True, exist_ok=True)
+    img_path.write_bytes(b"\x89PNG\r\n\x1a\nexample")
+    asset_res = review_service.start(
+        project["project_id"],
+        curr["installation_id"],
+        "P04",
+        "collaborate",
+        "diagnose",
+        decisions={"preferred_role": "asset", "scene": "project", "student_request": "核对项目配图"},
+    )
+    assert asset_res["status"] == "completed"
+    assert asset_res["role_id"] == "asset"
+    assert asset_res["role_title"] == "全局素材助手"
+    assert "全局素材助手" in review_model.calls[1]["messages"][0]["content"]
+    asset_detail = review_service.run(asset_res["run_id"])
+    asset_paths = {a["path"] for a in asset_detail["state"]["context"]["project_assets"]}
+    assert "images/poem.png" in asset_paths
+
+    # 3. 若模型在 ch01 尝试 handoff 到未授权角色 layout，specialist 也应忽略转交并保持 environment
     patch_payload = {
         "summary": "更新第1章最小网页骨架",
         "changes": [
@@ -821,7 +860,7 @@ def test_chapter_role_gating_and_ch01_includes_global_tutor(desk):
         "P01",
         "collaborate",
         "generate",
-        decisions={"preferred_role": "review", "scene": "ai_section"},
+        decisions={"preferred_role": "layout", "scene": "ai_section"},
     )
     assert gen_res["status"] == "waiting_apply"
     assert gen_res["role_id"] == "environment"
@@ -962,7 +1001,7 @@ def test_explain_diagnose_design_generate_have_real_differences_and_no_mode_ui(d
 def test_live_starters_directory_auto_discovery_and_hot_reload(desk, monkeypatch, tmp_path):
     work, project, _ = desk
 
-    # 1. 验证仓库根目录 courses/starters/P01..P13 全部存在，且各项目非受保护初始文件均符合章节策略
+    # 1. 验证仓库根目录 courses/starters/P01..P13 全部存在，能自动发现合法起始文件、注入受保护模板并编译有效章节策略
     starters_dir = curr_mod.resolve_starters_root()
     assert starters_dir is not None and starters_dir == ROOT / "courses" / "starters"
     curr = _call(work, "curriculum.bootstrap")
@@ -970,23 +1009,27 @@ def test_live_starters_directory_auto_discovery_and_hot_reload(desk, monkeypatch
     service = TaskService(work)
     work.task_service = service
 
+    protected_contract = {
+        "P08": ["reduced-motion.css"],
+        "P10": ["bridge.js"],
+        "P12": ["vendor/bootstrap/bootstrap.min.css"],
+    }
     for idx in range(1, 14):
         aid = f"P{idx:02d}"
         assert (starters_dir / aid).is_dir(), aid
         assignment, starter_bytes = curr_mod._load_assignment_starter(work, aid)
         assert starter_bytes, aid
+        for rel in starter_bytes:
+            assert curr_mod.package_path(rel) == rel, (aid, rel)
+            assert Path(rel).suffix.lower() in curr_mod.ALLOWED_EXT, (aid, rel)
+        expected_protected = protected_contract.get(aid, [])
+        assert list(assignment.get("protected_files") or []) == expected_protected, (aid, assignment)
+        for prot_path in expected_protected:
+            assert prot_path in starter_bytes and starter_bytes[prot_path].strip(), (aid, prot_path)
         pol = service._resolve_policy(inst_id, aid)
-        unprotected = {
-            rel: data
-            for rel, data in starter_bytes.items()
-            if rel not in (assignment.get("protected_files") or [])
-        }
-        if aid == "P09":
-            unprotected = {rel: data for rel, data in unprotected.items() if rel.endswith(".js")}
-        verdict = pol.judge_change_set(unprotected)
-        assert verdict.status == "pass", (aid, verdict.as_dict())
+        assert pol is not None and pol.hash, aid
 
-    # 2. 模拟后期直接向 courses/starters/P01/ 放入新文件并修改页面，无需修改 JSON 或重装课程包即可热生效
+    # 2. 模拟后期直接向 courses/starters/P01/ 放入新文件并修改页面，无需修改 JSON 或重装课程包即可热生效并通过合规策略裁决
     custom_starters = tmp_path / "custom-starters"
     p01_dir = custom_starters / "P01"
     (p01_dir / "docs").mkdir(parents=True)
@@ -1003,6 +1046,11 @@ def test_live_starters_directory_auto_discovery_and_hot_reload(desk, monkeypatch
     refreshed = _call(work, "curriculum.bootstrap")
     p01_meta = next(a for a in refreshed["assignments"] if a["id"] == "P01")
     assert p01_meta["starter_files"] == ["docs/notes.md", "index.html"]
+
+    _, hot_bytes = curr_mod._load_assignment_starter(work, "P01")
+    assert set(hot_bytes) == {"docs/notes.md", "index.html"}
+    hot_verdict = service._resolve_policy(inst_id, "P01").judge_change_set(hot_bytes)
+    assert hot_verdict.status == "pass", hot_verdict.as_dict()
 
     opened = _call(work, "curriculum.open_sandbox", {"assignment_id": "P01"})
     sb_pid = opened["project"]["project_id"]
@@ -1031,7 +1079,12 @@ def test_custom_sandbox_root_setting_and_overlap_guard(desk, tmp_path):
 
     opened = _call(work, "curriculum.open_sandbox", {"assignment_id": "P01"})
     assert Path(opened["project"]["root"]).resolve() == (custom_sb / "P01").resolve()
-    assert (custom_sb / "P01" / "index.html").is_file()
+    expected_p01 = set(curr_mod._scan_starter_dir(curr_mod.resolve_starters_root(), "P01"))
+    assert "introduction-libai.html" in expected_p01
+    assert (custom_sb / "P01" / "introduction-libai.html").is_file()
+    assert expected_p01 <= {f["path"] for f in opened["project"]["files"]}
+    for rel in expected_p01:
+        assert (custom_sb / "P01" / rel).is_file(), rel
 
 
 

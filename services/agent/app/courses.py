@@ -9,7 +9,7 @@ from .source_library import SourceLibrary
 from .course_index import CourseIndex
 from .paths import no_links,overlaps,ALLOWED_EXT,MEDIA_EXT
 from .protocol import Fault
-MAX_FILES=2000;MAX_FILE=25*1024*1024;MAX_TOTAL=64*1024*1024;MAX_JSON=1024*1024
+MAX_FILES=2000;MAX_FILE=64*1024*1024;MAX_TOTAL=256*1024*1024;MAX_JSON=4*1024*1024
 MODELS={"chapters":Chapter,"knowledge":KnowledgeUnit,"policies":Policy,"assignments":Assignment}
 def encoded(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(",",":"))
 def sha(data):return hashlib.sha256(data).hexdigest()
@@ -40,7 +40,7 @@ def capture_directory(root):
    if len(data)>MAX_FILE:fail("COURSE_SIZE_LIMIT","读取时课程文件超过限制")
    total+=len(data)
    if path.suffix.lower()==".json":json_total+=len(data)
-   if len(files)>=MAX_FILES or total>MAX_TOTAL or json_total>MAX_JSON:fail("COURSE_SIZE_LIMIT","课程包超过数量、64MiB或1MiB元数据限制")
+   if len(files)>=MAX_FILES or total>MAX_TOTAL or json_total>MAX_JSON:fail("COURSE_SIZE_LIMIT","课程包超过数量、256MiB或4MiB元数据限制")
    if relative.casefold() in {key.casefold() for key in files}:fail("COURSE_PATH_DENIED","课程路径存在大小写冲突")
    files[relative]=data
  if "manifest.json" not in files:fail("COURSE_MANIFEST_MISSING","目录缺少manifest.json")

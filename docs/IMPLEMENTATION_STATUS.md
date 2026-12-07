@@ -1,6 +1,6 @@
 # 实施状态
 
-更新：2026-11-18。目标仓库由用户指定，Git 已提交至 `847c503`（工作区含最新 Tauri 高分屏适配、亮色图标及目录/文档治理增量），未推送。没有修改原教材或规划文件。
+更新：2026-11-20。目标仓库由用户指定，Git 已提交至 `5d913a8`（其后含前端 Vite 拆包与文档同步），未推送。2026-11-19 起新增 VS Code 风格侧栏、ConPTY 多标签交互终端、可配置沙盒目录与 `courses/starters` 热加载，详见 [CHANGELOG.md](CHANGELOG.md)；2026-11-20 复测：`pytest` 488 passed / 1 skipped，`npm run build`（含 `tsc --noEmit`）通过，Rust 侧本次未复测。没有修改原教材或规划文件。
 
 ## P0
 
@@ -232,3 +232,5 @@ Rust `agent_request`白名单与`packages/contracts/request.schema.json`已补�
 | 随包 `fla-agent.exe` 分层与冒烟 | `FLA_TEST_SIDECAR=...fla-agent.exe` 运行 `pytest -q tests/test_stdio.py tests/test_p1_stdio.py` 与 `scripts/verify-packaged-sidecar.py` | **3 passed**（`36.18s`）+ 正常（Chromium `159.0.8154.6`）/ 降级（`BROWSER_UNAVAILABLE`）冒烟通过 | `artifacts/reports/p7-packaged-smoke.json`、`artifacts/screenshots/p1-packaged-project-preview.png` |
 
    > 外部环境人工验收项（独立干净 Windows 虚拟机/缺失 WebView2 实测、真实云端大模型 API 全 10 章联调、原生窗口与物理中文 IME 操作、安装包代码签名）仍待后续实机验证。
+
+2026-11-22：素材管家接入网关生图，支持预览后确认导入、项目版本冲突检查和生成来源记录，SQLite升级到v8。已验证本机网关及打包后台的真实生成和导入；生图面板的原生桌面点击流程仍待人工体验。
