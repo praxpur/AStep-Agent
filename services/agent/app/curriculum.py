@@ -40,7 +40,7 @@ from .paths import ALLOWED_EXT, PRIVATE, inside, no_links, overlaps, project_nam
 from .protocol import Fault
 
 BUILTIN_COURSE_ID = "frontend.builtin"
-BUILTIN_COURSE_VERSION = "0.3.0-workbench"
+BUILTIN_COURSE_BASE_VERSION = "0.3.1-workbench"
 BUILTIN_COURSE_TITLE = "Web前端智能体辅助知识库（第1–10章）"
 STARTERS_ROOT = Path(__file__).resolve().parents[3] / "courses" / "starters"
 
@@ -582,6 +582,483 @@ def _write_json(path: Path, payload: Any) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+# ====================================================================== 第 3–10 章内置教学提要
+# 第 3–10 章教材正文尚未导入正式课程包，原始课程包中这 34 个单元只有目录条目
+# （material_state="outline_only"），检索时会被 CourseIndex.query 直接跳过，形成
+# “检索黑洞”。这里提供 AI 辅助教学提要：每个单元给出核心知识点、常见提问与易错点，
+# 由 _write_teaching_sources() 生成为内置 markdown 来源并把单元升级为 partial，
+# 使其既可被检索命中，又能按单元归属到正确的章节。
+OUTLINE_TEACHING: dict[str, list[str]] = {
+    "ch03.1.css_overview": [
+        "核心知识点：CSS（层叠样式表）把结构与表现分离——HTML 负责内容与语义，CSS 负责颜色、字体、间距等外观。",
+        "核心知识点：样式引入方式有行内 style 属性、页面内部 <style> 块和外部样式表 <link rel=\"stylesheet\" href=\"style.css\">，教学与工程都优先用外部样式表。",
+        "核心知识点：一条 CSS 规则由选择器与声明块组成，例如 p { color: #333; }，选择器决定“哪些元素被这条规则影响”。",
+        "常见提问：CSS 到底写在哪里？→ 优先外部样式表 style.css，其次 <style> 块，最后才是行内 style 属性。",
+        "易错点：<link> 的 href 与样式表真实路径不一致时样式不生效；路径大小写与文件系统不一致也会失效。",
+        "常见提问：CSS 和 HTML 有什么区别？→ HTML 描述结构与语义，CSS 描述外观与布局，两者分工不同。",
+        "常见提问：为什么我的样式完全没生效？→ 先确认选择器是否命中元素，再确认样式表是否被正确引入、路径与大小写是否一致。",
+    ],
+    "ch03.2.creation_and_selectors": [
+        "核心知识点：标签选择器 p、类选择器 .note、ID 选择器 #top；类选择器可复用，ID 唯一且权重最高。",
+        "核心知识点：组合器包括后代 nav a、子代 nav > a、并列 h1, h2；伪类 :hover、:first-child 与伪元素 ::before 用于状态与装饰。",
+        "常见提问：怎么只改某一个段落的颜色？→ 给它加一个 class，再用 .类名 选择器，不要用行内 style 覆盖。",
+        "常见提问：为什么加了 class 却没生效？→ 检查选择器拼写、类名与 HTML 中 class 是否完全一致、是否有多余空格。",
+        "易错点：#id 与 .class 写反是最高频的选择器错误。",
+        "常见提问：怎么选中某一个元素？→ 标签选择器写标签名，class 选择器写 .类名，id 选择器写 #id。",
+        "常见提问：一个元素能有多个 class 吗？→ 可以，写成 class='note highlight'，选择器用 .note.highlight。",
+    ],
+    "ch03.3.typography_color": [
+        "核心知识点：font-family 字体、font-size 字号、font-weight 字重、font-style 倾斜；text-align 对齐、line-height 行高、letter-spacing 字间距。",
+        "核心知识点：颜色用 color（文字）与 background-color（背景），可用十六进制 #336699、rgb() 与带透明度的 rgba()。",
+        "核心知识点：text-decoration 文本装饰、text-indent 首行缩进、white-space 换行处理；border-radius 圆角、box-shadow 盒阴影。",
+        "常见提问：怎么让标题居中？→ h1 { text-align: center; }。",
+        "常见提问：怎么去掉默认的边距？→ body { margin: 0; } 清掉浏览器默认外边距。",
+        "常见提问：怎么让两行文字不要挤在一起？→ 调 line-height，而不是反复插入换行标签。",
+        "常见提问：字体颜色怎么改？→ color 设置文字颜色，background-color 设置背景颜色。",
+        "常见提问：怎么给文字加阴影？→ text-shadow: 1px 1px 2px #999;（第 3 章已开放该属性）。",
+        "常见提问：字号怎么调？→ font-size: 18px，或用 em、百分比相对父级字号。",
+        "常见提问：怎么给图片加阴影？→ 盒子阴影用 box-shadow: 2px 2px 6px rgba(0,0,0,.2);，文字阴影用 text-shadow。",
+        "常见提问：字体大小怎么设置？→ font-size: 18px，或用 em、rem 相对单位跟随父级缩放。",
+        "常见提问：背景色怎么铺满整个盒子？→ 给盒子设置 width: 100%; height: 100%;，再设置 background-color。",
+    ],
+    "ch03.4.box_display_cascade": [
+        "核心知识点：边框用 border-width / border-style / border-color，border-collapse 控制表格边框合并。",
+        "核心知识点：display 决定显示类型：block 块级独占一行、inline 行内随文排布、inline-block 行内块、none 不显示。",
+        "核心知识点：层叠与优先级按“来源 → 权重 → 顺序”判断：行内 style 高于 style 块与外部样式表，ID 选择器权重高于类选择器高于标签选择器，同权重时后写的覆盖先写的。",
+        "常见提问：两条规则打架到底谁赢？→ 用开发者工具查看被划掉的规则，按来源、权重、顺序三步定位。",
+        "易错点：important 标记会打断层叠规则，教学中应优先改用更精确的选择器。",
+        "常见提问：怎么让元素隐藏？→ display: none（不占位）或 visibility: hidden（仍占位）。",
+        "常见提问：为什么两条规则同时作用在一个元素上？→ 选择器权重与来源顺序共同决定，先看是否用了 important 标记。",
+    ],
+    "ch04.1.box_model": [
+        "核心知识点：每个元素都是一个盒子，由 content 内容、padding 内边距、border 边框、margin 外边距四层组成。",
+        "核心知识点：box-sizing: border-box 让 width 包含 padding 与 border，工程上推荐全局设置。",
+        "核心知识点：margin 是元素之间的外部间距（相邻外边距会合并），padding 是内容与边框之间的内部留白。",
+        "常见提问：怎么让盒子居中？→ 块级元素水平居中用 margin: 0 auto;（需要先给定宽度）。",
+        "常见提问：设了 margin-top 为什么里面的内容没动？→ margin 作用在盒子外部，内容位置请用 padding 调整。",
+        "常见提问：内边距和外边距有什么区别？→ padding 在边框内侧、属于盒子内部；margin 在边框外侧、属于盒子外部。",
+        "常见提问：宽度怎么算才准？→ 用 box-sizing: border-box，让 width 直接等于最终占位宽度。",
+    ],
+    "ch04.2.float_position": [
+        "核心知识点：float: left / right 让元素脱离常规文档流并靠向一侧，文字环绕；clear 用于清除浮动。",
+        "核心知识点：浮动会造成父元素高度塌陷，可用 clearfix（父元素伪元素设置 content 与 clear: both）或父元素 overflow: hidden 解决。",
+        "核心知识点：position 取值 static 默认、relative 相对偏移且不脱离文档流、absolute 绝对定位、fixed 相对视口固定。",
+        "常见提问：怎么让图片靠右显示？→ img 设置 float: right，或用弹性布局的 justify-content。",
+        "常见提问：怎么让弹窗固定在屏幕中间？→ position: fixed 配合 left / top 与 transform: translate(-50%, -50%)。",
+        "易错点：absolute 元素的参照物是最近的非 static 定位祖先，而不是浏览器窗口。",
+        "常见提问：怎么让两个元素左右并排？→ 经典写法是 float: left 配合 clear: both，现代写法改用弹性布局。",
+        "常见提问：父元素高度塌陷怎么解决？→ 父元素设置 clearfix（伪元素配合 clear: both）或 overflow: hidden。",
+    ],
+    "ch04.3.flex": [
+        "核心知识点：display: flex 让容器成为弹性容器，直接子元素成为弹性项目；justify-content 控制主轴排列，align-items 控制交叉轴对齐。",
+        "核心知识点：主轴与交叉轴随 flex-direction 改变，常用方向有 row、column、row-reverse。",
+        "核心知识点：flex: 1 等价于 flex-grow: 1; flex-shrink: 1; flex-basis: 0%，用于等分剩余空间；flex-wrap: wrap 允许换行。",
+        "核心知识点：gap 设置项目之间的间距，优于给每个项目加 margin。",
+        "常见提问：怎么让三个卡片等宽并排？→ 父容器 display: flex，每个卡片 flex: 1，再配 gap: 16px。",
+        "常见提问：怎么让盒子在容器里水平垂直都居中？→ 父容器 display: flex; justify-content: center; align-items: center;。",
+        "常见提问：flex 弹性布局一行放不下怎么换行？→ flex-wrap: wrap。",
+        "易错点：gap 不生效多半是加在了项目上而不是容器上。",
+        "常见提问：怎么让最后一个元素靠右？→ 父容器 justify-content: space-between，或给该项目 margin-left: auto。",
+        "常见提问：flex 子元素为什么会换行？→ 父容器开了 flex-wrap: wrap，或内容宽度超出容器。",
+    ],
+    "ch04.4.grid": [
+        "核心知识点：display: grid 定义行列网格，grid-template-columns 与 grid-template-rows 定义轨道尺寸。",
+        "核心知识点：常用单位 fr（等分剩余空间）、repeat() 批量定义、minmax() 限定范围；gap 控制行列间距。",
+        "核心知识点：网格项目用 grid-column / grid-row 指定所在区域，grid-area 可用命名区域。",
+        "常见提问：怎么做两列三行的卡片墙？→ grid-template-columns: repeat(2, 1fr);。",
+        "常见提问：Flex 和 Grid 怎么选？→ Flex 解决一条轴线上的排列，Grid 解决二维行列结构。",
+        "常见提问：网格怎么留出间距？→ gap: 16px 同时控制行列间距。",
+        "常见提问：怎么做九宫格？→ grid-template-columns: repeat(3, 1fr); 配合 grid-auto-rows: 120px;。",
+    ],
+    "ch04.5.layout_case": [
+        "核心知识点：布局选型顺序为普通文档流 → Flex（一维排列）→ Grid（二维结构），先问“是否需要脱离常规流”。",
+        "核心知识点：窄窗口溢出防治：图片设置 max-width: 100%，长英文配合 word-break，避免固定 px 宽度。",
+        "常见提问：手机上出现横向滚动条怎么办？→ 查找固定宽度的元素，改用百分比、max-width 或弹性布局。",
+        "常见提问：怎么让左右两栏比例是 2 比 1？→ Flex 用 flex: 2 与 flex: 1，Grid 用 grid-template-columns: 2fr 1fr。",
+        "常见提问：手机上看不清怎么办？→ 去掉固定像素宽度，改用 max-width 与百分比，让内容自适应容器。",
+        "常见提问：为什么图片会撑破布局？→ 给图片设置 max-width: 100%; height: auto;。",
+    ],
+    "ch05.1.filter_blend": [
+        "核心知识点：filter 支持 blur()、grayscale()、brightness()、contrast()、drop-shadow()，可链式书写。",
+        "核心知识点：mix-blend-mode 让图层按混合规则叠加，isolation: isolate 用于限制混合范围。",
+        "常见提问：怎么让图片变成黑白？→ img 设置 filter: grayscale(1)，鼠标移入时用 hover 切换回去。",
+        "常见提问：怎么做毛玻璃效果？→ backdrop-filter: blur(8px) 搭配半透明背景色。",
+        "常见提问：怎么让整站图片变灰？→ img { filter: grayscale(1); }。",
+        "常见提问：怎么给图片加投影？→ filter: drop-shadow(0 2px 6px rgba(0,0,0,.3))。",
+    ],
+    "ch05.2.transition": [
+        "核心知识点：transition: 属性 时长 缓动 延迟，例如 transition: color .3s ease;。",
+        "核心知识点：过渡的前提是状态发生变化（如 hover）且目标属性可被动画。",
+        "常见提问：怎么让按钮 hover 时颜色平滑变化？→ 基础规则写 transition: background-color .25s ease，hover 规则改背景色。",
+        "易错点：transition 要写在基础规则上，只写在 hover 上会导致鼠标移开时没有回退动画。",
+        "常见提问：过渡怎么写才平滑回来？→ transition 写在基础选择器上，hover 规则只改目标属性。",
+        "常见提问：能不能同时过渡多个属性？→ transition: color .3s ease, background-color .3s ease;。",
+    ],
+    "ch05.3.animation": [
+        "核心知识点：keyframes 定义关键帧（from/to 或百分比），animation: 名称 时长 缓动 次数 填充 状态。",
+        "核心知识点：animation-iteration-count: infinite 循环播放，animation-fill-mode: forwards 保留终态。",
+        "核心知识点：优先用 transform 做动画，避免动画 width、height、top 等会触发布局的属性。",
+        "常见提问：keyframes 关键帧动画怎么循环播放？→ animation: move 2s linear infinite;。",
+        "常见提问：动画结束后怎么保持最后一帧？→ animation-fill-mode: forwards。",
+        "易错点：动效必须尊重 prefers-reduced-motion 偏好（见项目八的 reduced-motion.css）。",
+        "常见提问：怎么让动画一直播放？→ animation-iteration-count: infinite。",
+        "常见提问：动画和过渡有什么区别？→ 过渡用于状态之间的插值，动画用于关键帧序列，可以分段控制。",
+    ],
+    "ch05.4.transform": [
+        "核心知识点：transform 支持 translate()、rotate()、scale()、skew()，transform-origin 指定变换原点。",
+        "核心知识点：多个变换以空格分隔，顺序会影响结果，先 translate 再 rotate 与相反顺序效果不同。",
+        "常见提问：怎么水平垂直居中一个绝对定位的盒子？→ left: 50%; top: 50%; transform: translate(-50%, -50%);。",
+        "常见提问：怎么让按钮悬停时放大一点？→ hover 时设置 transform: scale(1.05);。",
+        "常见提问：怎么让卡片翻面？→ transform: rotateY(180deg) 配合 backface-visibility: hidden。",
+        "常见提问：transform 会不会影响布局？→ transform 只产生视觉变换，不改变文档流占位。",
+        "常见提问：怎么让元素旋转缩放？→ rotate() 负责旋转、scale() 负责缩放，例如 transform: rotate(45deg) scale(1.2);。",
+        "常见提问：2D 和 3D 变形怎么区分？→ 3D 变形需要 perspective 设置视距，并配合 translateZ、rotateX 等函数。",
+    ],
+    "ch05.5.new_features": [
+        "核心知识点：现代特性包括 aspect-ratio、backdrop-filter、has 选择器与 CSS 变量（双横线声明与 var() 引用）。",
+        "核心知识点：CSS 变量便于统一主题：在 root 选择器声明主色变量，之后各处用 var 引用。",
+        "常见提问：怎么一次改全站主色？→ 定义 CSS 变量并在各处引用，避免逐处硬编码颜色。",
+        "易错点：为开启 prefers-reduced-motion 的用户关闭动画，避免眩晕与不适。",
+        "常见提问：怎么用 has 选择器做父级样式？→ .card:has(img) { border-color: #2a1959; }。",
+        "常见提问：CSS 变量能统一控制字号吗？→ 可以，定义 --base-size 后用 font-size: var(--base-size);。",
+    ],
+    "ch06.1.js_role_intro": [
+        "核心知识点：JavaScript 让页面具备交互能力：响应点击、修改内容、读取与请求数据。",
+        "核心知识点：引入方式为 script 标签加 src 指向 app.js，通常放在 body 结束前，或在 head 中使用 defer。",
+        "核心知识点：console.log 输出调试信息，浏览器开发者工具的 Sources 面板可打断点。",
+        "常见提问：脚本写了没反应怎么办？→ 依次检查脚本路径、控制台报错信息、脚本是否放在目标元素之后。",
+        "常见提问：脚本放在哪里比较好？→ 放在 body 结束前，或在 head 里加 defer，避免阻塞页面解析。",
+        "常见提问：怎么查看脚本报错？→ 打开浏览器开发者工具的 Console 面板查看红色错误信息。",
+    ],
+    "ch06.2.variables_types": [
+        "核心知识点：使用 let 与 const 声明变量，优先 const；类型有 number、string、boolean、null、undefined、array、object。",
+        "核心知识点：模板字符串用反引号包裹并用占位符插入变量，类型转换用 Number() 与 String()。",
+        "常见提问：为什么打印出来是 undefined？→ 变量只声明未赋值，或者用等号比较了 undefined。",
+        "易错点：字符串拼接优先用模板字符串，不要用加号拼接数字与字符串混排。",
+        "常见提问：let 和 const 有什么区别？→ const 声明后不能重新赋值，let 可以。",
+        "常见提问：怎么把数字转成字符串？→ String(123)；把字符串转成数字用 Number('123')。",
+    ],
+    "ch06.3.flow_control": [
+        "核心知识点：分支用 if/else 与 switch，循环用 for、for...of、while，用 break 跳出、continue 跳过本轮。",
+        "核心知识点：for...of 直接遍历数组元素，for...in 遍历对象键名。",
+        "常见提问：怎么遍历数组打印每一项？→ for (const item of list) { console.log(item); }。",
+        "易错点：循环变量用 let 声明才能在回调中保留每一次的值。",
+        "常见提问：怎么跳出整个循环？→ break；只跳过本轮用 continue。",
+        "常见提问：怎么遍历对象的属性？→ for (const key in obj) { ... }。",
+    ],
+    "ch06.4.functions_scope": [
+        "核心知识点：函数有声明式与表达式两种写法，参数决定输入，返回值决定输出；箭头函数写作 (a, b) => a + b。",
+        "核心知识点：作用域分为函数作用域与块级作用域，let 与 const 只在所在块内有效。",
+        "常见提问：为什么函数里读不到外面的变量？→ 变量声明在另一个块里，或名字拼写不一致。",
+        "易错点：函数没有写 return 时返回 undefined。",
+        "常见提问：怎么写一个函数？→ function add(a, b) { return a + b; } 或 const add = (a, b) => a + b;。",
+        "常见提问：函数怎么传参数？→ 定义时写形参，调用时按顺序传入实参。",
+        "常见提问：箭头函数和普通函数有什么区别？→ 箭头函数没有自己的 this，也不能用 new 调用。",
+    ],
+    "ch06.5.array_object": [
+        "核心知识点：数组常用方法有 push、pop、shift、unshift、map、filter、reduce、find、forEach、includes。",
+        "核心知识点：对象属性用点号或方括号访问，解构赋值 const { name } = item; 可一次取出多个属性。",
+        "常见提问：怎么统计数组有多少条？→ list.length；怎么求和？→ list.reduce((sum, item) => sum + item.value, 0)。",
+        "常见提问：怎么筛选出符合条件的项？→ list.filter(item => item.score >= 60)。",
+        "易错点：map 与 filter 返回新数组，不会修改原数组。",
+        "常见提问：数组怎么排序？→ list.sort((a, b) => a.score - b.score) 按分值排序。",
+        "常见提问：怎么求平均分？→ list.reduce((sum, item) => sum + item.score, 0) 除以 list.length。",
+        "常见提问：对象怎么取值？→ obj.name 或 obj['name']，解构可以一次取出多个属性。",
+        "常见提问：怎么统计数量？→ list.length 是数组长度，要按条件计数可以用 filter(...).length。",
+        "常见提问：怎么求和？→ list.reduce((sum, item) => sum + item.value, 0)。",
+    ],
+    "ch07.1.dom_tree": [
+        "核心知识点：DOM 是 HTML 文档的对象树，document.documentElement 是根元素，节点包含元素、文本与属性。",
+        "核心知识点：定位方式有 getElementById、getElementsByClassName、getElementsByTagName 与更通用的 querySelector / querySelectorAll。",
+        "常见提问：怎么拿到某个按钮？→ document.querySelector(\"#btn\")，类用点号前缀，标签写 tag 名。",
+        "易错点：querySelector 只返回第一个匹配元素，需要全部匹配时用 querySelectorAll。",
+        "常见提问：怎么选中所有列表项？→ document.querySelectorAll('li')。",
+        "常见提问：怎么拿到页面的根元素？→ document.documentElement。",
+    ],
+    "ch07.2.read_modify": [
+        "核心知识点：读取内容用 textContent 与 innerHTML，读取属性用 getAttribute，读取类名用 classList，读取表单值用 value。",
+        "核心知识点：修改内容用 textContent 赋值、修改类名用 classList 的 add/remove/toggle、修改属性用 setAttribute。",
+        "常见提问：怎么把标题文字改掉？→ 取到 h1 元素后写 title.textContent = \"新标题\";。",
+        "安全提醒：来自用户输入的内容不要直接写进 innerHTML，应使用 textContent 避免脚本注入。",
+        "常见提问：怎么修改元素里的文字？→ element.textContent = '新文字'。",
+        "常见提问：怎么换掉元素的 class？→ element.classList.remove('old'); element.classList.add('new');。",
+    ],
+    "ch07.3.create_insert_remove": [
+        "核心知识点：document.createElement 创建元素、createTextNode 创建文本节点、appendChild 追加、insertBefore 插入到指定位置。",
+        "核心知识点：removeChild 与 replaceChild 删除或替换节点，replaceChildren 可一次性清空容器。",
+        "常见提问：怎么动态加一条列表项？→ createElement 建元素并写 textContent，再用 ul.appendChild(li)。",
+        "易错点：节点必须先插入文档再移动，移动会自动从原位置摘除。",
+        "常见提问：怎么删除一个元素？→ element.remove() 或父节点.removeChild(element)。",
+        "常见提问：怎么在列表最前面插入一条？→ ul.insertBefore(li, ul.firstChild)。",
+    ],
+    "ch08.1.events": [
+        "核心知识点：addEventListener 绑定事件，事件对象 event 提供 target 与 preventDefault() 等能力。",
+        "核心知识点：事件委托把监听器挂在父容器上，用 event.target 判断实际来源，适合动态生成的列表。",
+        "常见提问：点击按钮换文字怎么写？→ 监听按钮的 click 事件，在回调里把标题元素的 textContent 改成新文字。",
+        "常见提问：怎么阻止链接跳转？→ 在处理函数里调用 event.preventDefault()。",
+        "常见提问：怎么知道用户点了哪一项？→ 用事件委托，在父容器监听 click 并读取 event.target。",
+        "常见提问：怎么只响应一次？→ addEventListener 后再 removeEventListener 移除，或使用 once 选项。",
+    ],
+    "ch08.2.data_model": [
+        "核心知识点：用数据驱动界面：先定义 state，再由渲染函数依据 state 更新 DOM，事件只负责修改 state。",
+        "核心知识点：状态对象里放页面需要的全部数据，避免同一份信息散落在多处 DOM 属性中。",
+        "常见提问：怎么让页面上多处显示同一个数据？→ 统一存进 state，由渲染函数一次性更新所有展示位置。",
+        "常见提问：状态应该放在哪？→ 集中放在一个 state 对象里，由渲染函数统一更新界面。",
+        "常见提问：怎么避免多处状态打架？→ 只在事件里改 state，再由渲染函数写回 DOM。",
+        "常见提问：数据变了界面怎么跟着变？→ 修改 state 之后调用渲染函数重新写入 DOM，让界面始终由数据驱动。",
+        "常见提问：什么是状态？→ 页面运行过程中需要记住的数据就是状态，统一放在 state 对象里管理。",
+    ],
+    "ch08.3.localstorage_state": [
+        "核心知识点：localStorage（浏览器本地存储）提供 setItem、getItem、removeItem 三个常用方法，只能存字符串，复杂数据需 JSON.stringify 与 JSON.parse。",
+        "核心知识点：localStorage 按同源隔离，容量通常约 5MB，隐私模式下可能不可用，需要容错处理。",
+        "常见提问：本地保存数据怎么写？→ localStorage.setItem(\"favorites\", JSON.stringify(list));。",
+        "常见提问：怎么把本地数据读回来？→ JSON.parse(localStorage.getItem(\"favorites\") || \"[]\")。",
+        "常见提问：怎么记住用户的选择？→ 用 localStorage 把用户的选择存下来，下次打开页面再读回来恢复。",
+        "易错点：存进去再读出来变成 object Object 是因为漏了 JSON.stringify 与 JSON.parse。",
+        "常见提问：收藏功能的数据怎么存？→ localStorage.setItem('favorites', JSON.stringify(list)) 保存收藏列表。",
+        "常见提问：怎么判断本地有没有数据？→ 先 localStorage.getItem('favorites')，为空就用默认值初始化。",
+        "常见提问：localStorage 本地存储怎么用？→ localStorage.setItem(key, value) 写入，localStorage.getItem(key) 读取，localStorage.removeItem(key) 删除。",
+        "常见提问：sessionStorage 和 localStorage 有什么区别？→ sessionStorage 只在当前标签页有效、关闭即失效，localStorage 会长期保留。",
+        "常见提问：存储的键和值是什么关系？→ 以键值对的方式存取，key 唯一标识一项数据，value 是对应的内容。",
+    ],
+    "ch08.4.dynamic_a11y": [
+        "核心知识点：动态插入内容后要把焦点移到新区域，并给状态提示容器设置 aria-live 为 polite。",
+        "核心知识点：表单控件用 label 的 for 关联；可点击元素用 button 而不是 div，保证键盘可操作。",
+        "常见提问：屏幕阅读器怎么知道内容更新了？→ 给状态区域设置 aria-live=\"polite\"。",
+        "常见提问：键盘能不能操作我的页面？→ 检查焦点顺序、可见焦点样式，避免用 div 代替按钮。",
+        "常见提问：怎么让读屏软件播报结果？→ 给结果容器设置 aria-live='polite'。",
+        "常见提问：表单提示怎么和输入框关联？→ 用 label 的 for 指向控件 id。",
+    ],
+    "ch09.1.responsive_basics": [
+        "核心知识点：视口声明 meta viewport 加 width=device-width 与 initial-scale=1，是移动端适配的前提。",
+        "核心知识点：流式布局用百分比、max-width 与弹性图片 img 设置 max-width: 100% 与 height: auto。",
+        "常见提问：手机屏幕自适应怎么写？→ 先加 viewport meta，再用 max-width: 100% 防止图片撑破容器。",
+        "常见提问：为什么手机上页面被放大？→ 缺少 viewport meta 或使用了固定 px 宽度。",
+        "常见提问：视频能自适应吗？→ video { max-width: 100%; height: auto; }。",
+        "常见提问：为什么手机上字太大？→ 用 rem、em 相对单位或媒体查询，而不是固定 px。",
+        "常见提问：meta viewport 怎么写？→ 在 head 里写 <meta name='viewport' content='width=device-width, initial-scale=1'>。",
+        "常见提问：手机上有横向滚动条怎么办？→ 检查固定宽度的元素，改用 max-width、百分比宽度或弹性布局。",
+        "常见提问：屏幕变小怎么换布局？→ 用媒体查询在断点处切换布局方式。",
+    ],
+    "ch09.2.media_queries": [
+        "核心知识点：媒体查询写作 @media (max-width: 600px) { ... }，按视口宽度套用不同样式。",
+        "核心知识点：移动优先写法常用 min-width，断点应来自内容需要而不是照搬设备型号。",
+        "常见提问：@media 媒体查询怎么写？→ @media (max-width: 768px) { .nav { flex-direction: column; } }。",
+        "常见提问：为什么媒体查询不生效？→ 括号或冒号写法错误，或者视口宽度没有达到断点。",
+        "常见提问：怎么针对平板写样式？→ @media (min-width: 768px) and (max-width: 1024px) { ... }。",
+        "常见提问：断点该怎么定？→ 按内容什么时候开始挤为准，而不是照抄设备型号。",
+    ],
+    "ch09.3.bootstrap": [
+        "核心知识点：本地固定版本 Bootstrap 提供 container 容器、row 与 col 栅格以及按钮、表单等样式。",
+        "核心知识点：栅格共 12 列，col-md-6 表示中等及以上宽度占 6 列，与原生 Flex、Grid 写法可对照理解。",
+        "常见提问：用框架还是手写？→ 教学阶段先手写理解原理，再用框架提高效率。",
+        "易错点：第三方压缩库是只读受保护文件，不要改写其内容。",
+        "常见提问：bootstrap 怎么用？→ 引入本地 bootstrap.min.css 后使用 container、row、col 类。",
+        "常见提问：栅格怎么分列？→ row 里放 col，col-md-6 表示中等及以上占 6 列（栅格共 12 列）。",
+    ],
+    "ch10.1.positioning_columns": [
+        "核心知识点：建站先确定目标受众与内容定位，再规划栏目结构与页面数量，最后决定导航结构。",
+        "核心知识点：多页面站点保持导航一致，每个栏目至少有一个可达页面，文件名体现栏目层级。",
+        "常见提问：一个站点该做几个页面？→ 按栏目划分，先做首页与核心栏目页，再逐步扩展。",
+        "常见提问：导航栏要放几个入口？→ 只保留核心栏目，避免超过一行。",
+        "常见提问：文件名怎么起？→ 用栏目名加序号，站点首页固定为 index.html。",
+    ],
+    "ch10.2.content_assets": [
+        "核心知识点：素材必须确认授权并记录来源与许可信息，无授权素材要替换或明确标注 unknown。",
+        "核心知识点：媒体文件按类型放入 images、audio、video 目录，页面中使用相对路径引用。",
+        "常见提问：图片能直接用网上的吗？→ 必须确认授权并注明来源，没有授权就不能发布。",
+        "常见提问：图片和视频放在哪？→ 放在 images、video 目录，页面里用相对路径引用。",
+        "常见提问：素材授权要注意什么？→ 记录来源与许可，没有授权就不要发布。",
+    ],
+    "ch10.3.design_release_check": [
+        "核心知识点：发布前检查清单：链接可达无断链、图片有 alt、标题层级正确、编码 UTF-8、index.html 存在、无敏感信息。",
+        "核心知识点：CSS 中的 url() 引用同样要确认目标文件真实存在，否则会留下断链。",
+        "常见提问：发布前要检查什么？→ 按清单逐项过一遍：结构、链接、素材、可访问性、敏感信息。",
+        "常见提问：怎么检查有没有断链？→ 逐个核对 href 与 src 指向的文件是否存在。",
+        "常见提问：发布前要看什么？→ 结构、链接、素材授权、可访问性、敏感信息与编码。",
+    ],
+    "ch10.4.collaboration": [
+        "核心知识点：用 Git 或系统快照做版本管理与回退，提交信息写清改动意图与影响范围。",
+        "核心知识点：静态发布只需输出目录包含 index.html 与全部资源，即可部署到任意静态服务器。",
+        "常见提问：改坏了怎么回退？→ 使用快照或版本回退到上一个可用版本，再重新修改。",
+        "常见提问：怎么提交一次改动？→ git add 之后 git commit，提交信息写清改了什么。",
+        "常见提问：怎么发布到服务器？→ 导出静态站点目录后上传到静态服务器即可。",
+    ],
+    "ch10.5.ai_collaboration": [
+        "核心知识点：多角色协作顺序为环境勘察 → 语义结构 → 视觉样式 → 布局 → 动效 → 逻辑 → DOM → 交互 → 响应式 → 发布检查。",
+        "核心知识点：AI 产出必须通过策略校验与人工确认后才能落地，每一处改动都要能说明理由。",
+        "常见提问：AI 写的代码能直接用吗？→ 需要按检查清单复核，必要时与手写版本对比后再采纳。",
+        "常见提问：AI 生成的代码怎么验收？→ 逐项对照章节检查清单，并说明采纳或不采纳的理由。",
+        "常见提问：要不要完全照抄 AI 的方案？→ 保留自己的判断，把 AI 当作可核对的建议。",
+    ],
+    "ch02.4_1.images": [
+        "核心知识点：图片用 img 标签，必须写 alt 替代文本，src 写相对路径。",
+        "常见提问：图片写不出来怎么办？→ 依次检查 src 路径是否与文件真实位置一致、文件名大小写是否一致、图片是否放在页面同级目录或子目录里。",
+        "常见提问：图片 alt 该怎么写？→ 用一句话描述图片内容，不要写 picture、image 这类没有信息量的词。",
+        "常见提问：图片太大把版面撑破了怎么办？→ 给图片设置 max-width: 100%，或直接写 width 属性控制显示宽度。",
+    ],
+    "ch02.6.tables": [
+        "核心知识点：表格用 table 标签，表格行用 tr，单元格用 td 或 th，表头单元格用 th 并配 scope 属性。",
+        "常见提问：表格怎么写？→ table 里面放 tr，tr 里面放 td 或 th，th 表示表头单元格。",
+        "常见提问：单元格怎么合并？→ 用 colspan 合并列、用 rowspan 合并行。",
+        "常见提问：表格边框怎么显示？→ 给 table 设置 border，并用 border-collapse: collapse 合并相邻边框。",
+    ],
+}
+
+
+def _write_teaching_sources(dest: Path) -> list[dict[str, Any]]:
+    """为第 3–10 章生成内置教学提要来源，并把对应单元升级为 partial。
+
+    返回新增的来源清单，供调用方并入 manifest["sources"]。
+    """
+    sources: list[dict[str, Any]] = []
+    for chapter_id in [f"ch{index:02d}" for index in range(1, 11)]:
+        knowledge_dir = dest / "knowledge"
+        if not knowledge_dir.is_dir():
+            continue
+        unit_paths = sorted(
+            (path for path in knowledge_dir.glob(f"{chapter_id}*.json")),
+            key=lambda path: path.name,
+        )
+        if not unit_paths:
+            continue
+        chapter_path = dest / "chapters" / f"{chapter_id}.json"
+        chapter_title = ""
+        if chapter_path.is_file():
+            chapter_title = json.loads(chapter_path.read_text(encoding="utf-8")).get("title", "")
+        lines: list[str] = [
+            f"# {chapter_title} · 内置教学提要（AI 辅助知识库补充）",
+            "",
+            "> 本章教材正文尚未导入正式课程包；以下内容为 AI 辅助教学提要，仅用于检索与答疑，不替代教材正文，也不作为成绩评定依据。",
+            "",
+            "## 本章项目实践",
+        ]
+        assignments_dir = dest / "assignments"
+        if assignments_dir.is_dir():
+            for assignment_path in sorted(assignments_dir.glob("*/assignment.json")):
+                try:
+                    assignment = json.loads(assignment_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if assignment.get("chapter_id") != chapter_id:
+                    continue
+                lines.append(f"- {assignment.get('id','')} {assignment.get('title','')}")
+        lines.append("")
+        entries: list[tuple[str, int, int]] = []
+        for unit_path in unit_paths:
+            data = json.loads(unit_path.read_text(encoding="utf-8"))
+            unit_id = str(data.get("id") or "")
+            body = OUTLINE_TEACHING.get(unit_id)
+            if not body:
+                continue
+            start = len(lines) + 1
+            lines.append(f"## {data.get('title', unit_id)}")
+            for item in body:
+                lines.append(f"- {item}")
+            lines.append("")
+            entries.append((unit_id, start, len(lines)))
+        if not entries:
+            continue
+        # 已有教材正文的章节（ch01/ch02）只追加检索提要来源，不改变其 material_state
+        digest_only = all(
+            json.loads(path.read_text(encoding="utf-8")).get("material_state") == "available"
+            for path in unit_paths
+            if json.loads(path.read_text(encoding="utf-8")).get("id") in OUTLINE_TEACHING
+        )
+        source_id = f"builtin.{chapter_id}.digest" if digest_only else f"builtin.{chapter_id}"
+        rel_path = f"sources/{source_id}.md"
+        target = dest / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        for unit_id, start, end in entries:
+            unit_path = dest / "knowledge" / f"{unit_id}.json"
+            data = json.loads(unit_path.read_text(encoding="utf-8"))
+            refs = [
+                ref for ref in (data.get("source_refs") or [])
+                if ref.get("source_id") != source_id
+            ]
+            refs.append(
+                {
+                    "source_id": source_id,
+                    "locator": {"kind": "lines", "start": start, "end": end},
+                }
+            )
+            items = OUTLINE_TEACHING[unit_id]
+            core = [item for item in items if item.startswith("核心知识点")][:2]
+            ask = [item for item in items if item.startswith("常见提问")][:1]
+            digest = "；".join([*core, *ask]) or "；".join(items[:2])
+            data["source_refs"] = refs
+            if data.get("material_state") == "outline_only":
+                data["material_state"] = "partial"
+                data["summary"] = f"教材正文尚未导入课程包，本单元提供内置 AI 辅助教学提要：{digest}。"
+            _write_json(unit_path, data)
+        if chapter_path.is_file() and not digest_only:
+            chapter = json.loads(chapter_path.read_text(encoding="utf-8"))
+            chapter["material_state"] = "partial"
+            _write_json(chapter_path, chapter)
+        sources.append(
+            {
+                "id": source_id,
+                "title": f"{chapter_title} · 内置教学提要",
+                "format": "markdown",
+                "path": rel_path,
+                "material_state": "partial",
+                "origin": "builtin",
+                "license_note": "AI 辅助教学提要（内置生成，不替代教材正文）",
+            }
+        )
+    return sources
+
+
+def _starters_signature() -> str:
+    """起始素材目录指纹：文件清单、大小与修改时间。
+
+    起始素材由运行时实时扫描，但 `protected_files` 是包构建期写入数据库的快照；
+    把目录指纹并入课程版本，可让新增的媒体或第三方压缩库触发换版并重建保护集。
+    """
+    root = resolve_starters_root()
+    if root is None:
+        return ""
+    parts: list[str] = []
+    try:
+        for item in sorted(root.rglob("*")):
+            if not item.is_file():
+                continue
+            stat = item.stat()
+            parts.append(f"{item.relative_to(root).as_posix()}:{stat.st_size}:{stat.st_mtime_ns}")
+    except OSError:
+        return ""
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+
+def builtin_content_fingerprint() -> str:
+    """内置知识库内容指纹：章节策略、教材原稿清单或教学提要任一变化，指纹随之改变。
+
+    指纹参与课程版本号，因此既有工作区的 SQLite 库在内容更新后会自动安装新版本
+    并重建策略、单元状态与 FTS5 索引，不再被旧缓存锁死。
+    """
+    parts = [BUILTIN_COURSE_BASE_VERSION]
+    source = resolve_source_package()
+    if source is not None:
+        manifest_file = source / "manifest.json"
+        try:
+            parts.append(hashlib.sha256(manifest_file.read_bytes()).hexdigest())
+        except OSError:
+            pass
+    for chapter in ("ch01", "ch02", "ch03", "ch04", "ch05"):
+        parts.append(json.dumps(p4_policy_for(chapter, include_electives=False), sort_keys=True, ensure_ascii=False))
+    for chapter in ("ch06", "ch07", "ch08", "ch09"):
+        parts.append(json.dumps(p5_policy_for(chapter, include_electives=False), sort_keys=True, ensure_ascii=False))
+    parts.append(json.dumps(p6_policy_for("ch10", include_electives=False), sort_keys=True, ensure_ascii=False))
+    parts.append(json.dumps(OUTLINE_TEACHING, sort_keys=True, ensure_ascii=False))
+    parts.append(_starters_signature())
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:12]
+
+
+# 版本号必须匹配课程包契约 ^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9.-]+)?$，指纹以点号后缀并入。
+# 实际赋值放在模块末尾（需要 resolve_starters_root 已定义）。
+
+
 # ====================================================================== 内置知识库构建与自动装配
 def _synthesize_fallback_package(dest: Path) -> None:
     """当独立打包环境中未携带 courses/frontend/package 原稿目录时，生成完整合法的 10 章 13 项目数据包。"""
@@ -837,6 +1314,41 @@ def resolve_starters_root() -> Path | None:
     return None
 
 
+MEDIA_PROTECTED_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".mp3", ".wav", ".mp4", ".woff2"}
+
+
+def _protected_starter_files(starter_files) -> list[str]:
+    """返回需要只读保护的起始文件：媒体素材与第三方压缩库。"""
+    protected: set[str] = set()
+    for name in starter_files or ():
+        text = str(name)
+        base = text.rsplit("/", 1)[-1].lower()
+        if Path(text).suffix.lower() in MEDIA_PROTECTED_EXT or ".min." in base:
+            protected.add(text)
+    return sorted(protected)
+
+
+def _starter_entry_html(pages: list[str], assignment_id: str) -> str:
+    """生成缺失 index.html 的项目入口页（只使用第 1 章即已开放的最小标签集）。"""
+    items = "\n".join(f'    <li><a href="{page}">{page}</a></li>' for page in pages)
+    return (
+        "<!doctype html>\n"
+        '<html lang="zh-CN">\n'
+        "<head>\n"
+        '  <meta charset="utf-8">\n'
+        f"  <title>项目起始页（{assignment_id}）</title>\n"
+        "</head>\n"
+        "<body>\n"
+        f"  <h1>项目起始页（{assignment_id}）</h1>\n"
+        "  <p>请从下面的起始材料文件开始本项目的实践，并按章节要求补全页面。</p>\n"
+        "  <ul>\n"
+        f"{items}\n"
+        "  </ul>\n"
+        "</body>\n"
+        "</html>\n"
+    )
+
+
 def _scan_starter_dir(starters_root: Path | None, assignment_id: str) -> dict[str, bytes]:
     """实时递归扫描指定项目（P01–P13）初始文件夹内的合法文件，免维护 JSON 清单。"""
     if starters_root is None or not isinstance(assignment_id, str):
@@ -864,6 +1376,13 @@ def _scan_starter_dir(starters_root: Path | None, assignment_id: str) -> dict[st
         files[rel] = item.read_bytes()
     if not files:
         return {}
+    if "index.html" not in files:
+        pages = sorted(
+            name for name in files
+            if name.lower().endswith((".html", ".htm"))
+        )
+        if pages:
+            files["index.html"] = _starter_entry_html(pages, assignment_id).encode("utf-8")
     if assignment_id == "P08":
         files.setdefault(REDUCED_MOTION_FILE, REDUCED_MOTION_TEMPLATE.encode("utf-8"))
         if "index.html" in files:
@@ -946,6 +1465,11 @@ def _build_builtin_package(dest: Path) -> None:
             assignment["allowed_outputs"] = ["design_spec", "patch_proposal", "diagnostic_report", "release_bundle"]
         else:
             assignment["protected_files"] = []
+        # 媒体素材与第三方压缩库一律只读保护：智能体不得改写二进制资源，也不得改写压缩库源码
+        assignment["protected_files"] = sorted(
+            set(assignment.get("protected_files") or [])
+            | set(_protected_starter_files(assignment.get("starter_files") or {}))
+        )
         starter_keys = sorted(assignment.get("starter_files") or {})
         if starter_keys:
             def _pick_starter_target(orig_path: str) -> str:
@@ -986,9 +1510,13 @@ def _build_builtin_package(dest: Path) -> None:
             assignment["checks"] = updated_checks
         _write_json(a_path, assignment)
 
-    # 3. 更新 manifest 并重算全量校验哈希
+    # 3. 为第 3–10 章补齐内置教学提要（outline_only → partial，建立可检索文本块）
+    teaching_sources = _write_teaching_sources(dest)
+
+    # 4. 更新 manifest 并重算全量校验哈希
     manifest_path = dest / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["sources"] = [*(manifest.get("sources") or []), *teaching_sources]
     manifest["course_id"] = BUILTIN_COURSE_ID
     manifest["course_version"] = BUILTIN_COURSE_VERSION
     manifest["title"] = BUILTIN_COURSE_TITLE
@@ -1360,13 +1888,28 @@ def _inject_live_reload(html_bytes: bytes, project_id: str, root_path: Path | No
     text = html_bytes
     if root_path is not None and root_path.is_dir():
         lower = text.lower()
-        if (root_path / "style.css").is_file() and b"style.css" not in lower:
-            link_bytes = b'<link rel="stylesheet" href="style.css">\n'
+        # 外部样式表：根目录 style.css 与 css/*.css（P04–P08、P12、P13 把样式放在 css/ 子目录）
+        stylesheets: list[str] = []
+        if (root_path / "style.css").is_file():
+            stylesheets.append("style.css")
+        css_dir = root_path / "css"
+        if css_dir.is_dir():
+            stylesheets.extend(
+                f"css/{item.name}"
+                for item in sorted(css_dir.iterdir())
+                if item.is_file() and item.suffix.lower() == ".css"
+            )
+        links = b""
+        for href in stylesheets:
+            if href.encode("utf-8").lower() not in lower:
+                links += f'  <link rel="stylesheet" href="{href}">\n'.encode("utf-8")
+        if links:
             head_idx = lower.rfind(b"</head>")
             if head_idx >= 0:
-                text = text[:head_idx] + link_bytes + text[head_idx:]
+                text = text[:head_idx] + links + text[head_idx:]
             else:
-                text = link_bytes + text
+                text = links + text
+            lower = text.lower()
         extra_scripts: list[bytes] = []
         lower = text.lower()
         for js_name in ("bridge.js", "app.js"):
@@ -1777,6 +2320,8 @@ def open_external_tool(work, params: dict[str, Any]) -> dict[str, Any]:
 __all__ = [
     "BUILTIN_COURSE_ID",
     "BUILTIN_COURSE_VERSION",
+    "BUILTIN_COURSE_BASE_VERSION",
+    "builtin_content_fingerprint",
     "CHAPTER_AI_SECTIONS",
     "CHAPTER_SECTION_MAP",
     "LivePreviewServer",
@@ -1791,3 +2336,7 @@ __all__ = [
     "open_external_tool",
     "save_external_tools",
 ]
+
+
+# 课程版本号 = 基础版本 + 内容指纹；放在模块末尾求值，确保起始素材目录指纹可用。
+BUILTIN_COURSE_VERSION = f"{BUILTIN_COURSE_BASE_VERSION}.{builtin_content_fingerprint()}"

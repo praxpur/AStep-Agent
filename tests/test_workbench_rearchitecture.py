@@ -107,7 +107,8 @@ def test_init_starter_loads_templates_and_creates_safety_snapshot(desk):
     )
     assert res["status"] == "applied"
     assert "reduced-motion.css" in res["paths"]
-    assert res["protected_files"] == ["reduced-motion.css"]
+    assert "reduced-motion.css" in res["protected_files"]
+    assert res["protected_files"] == sorted(res["protected_files"])
 
     files = _call(work, "project.files", {"project_id": project["project_id"]})
     paths = {f["path"] for f in files["files"]}
@@ -1023,9 +1024,20 @@ def test_live_starters_directory_auto_discovery_and_hot_reload(desk, monkeypatch
             assert curr_mod.package_path(rel) == rel, (aid, rel)
             assert Path(rel).suffix.lower() in curr_mod.ALLOWED_EXT, (aid, rel)
         expected_protected = protected_contract.get(aid, [])
-        assert list(assignment.get("protected_files") or []) == expected_protected, (aid, assignment)
+        protected = list(assignment.get("protected_files") or [])
+        assert protected == sorted(protected), (aid, protected)
+        assert set(protected) <= set(starter_bytes), (aid, protected)
         for prot_path in expected_protected:
+            assert prot_path in protected, (aid, prot_path)
             assert prot_path in starter_bytes and starter_bytes[prot_path].strip(), (aid, prot_path)
+        # 媒体素材与第三方压缩库必须只读保护，避免智能体改写二进制资源与压缩库源码
+        expected_media = {
+            rel for rel in starter_bytes
+            if Path(rel).suffix.lower() in curr_mod.MEDIA_PROTECTED_EXT
+            or ".min." in Path(rel).name.lower()
+        }
+        # 保护集必须恰好等于「契约集 + 媒体/压缩库集」，既不缺也不多
+        assert set(protected) == set(expected_protected) | expected_media, (aid, protected)
         pol = service._resolve_policy(inst_id, aid)
         assert pol is not None and pol.hash, aid
 
@@ -1059,6 +1071,27 @@ def test_live_starters_directory_auto_discovery_and_hot_reload(desk, monkeypatch
     assert "新版初始模板" in work.read({"project_id": sb_pid, "path": "index.html"})["text"]
     assert "项目一说明" in work.read({"project_id": sb_pid, "path": "docs/notes.md"})["text"]
 
+
+def test_all_starter_projects_pass_their_chapter_policy(desk):
+    work, _, _ = desk
+    curr = _call(work, "curriculum.bootstrap")
+    inst_id = curr["installation_id"]
+    service = TaskService(work)
+    work.task_service = service
+    for idx in range(1, 14):
+        aid = f"P{idx:02d}"
+        assignment, starter_bytes = curr_mod._load_assignment_starter(work, aid)
+        protected = set(assignment.get("protected_files") or ())
+        policy = service._resolve_policy(inst_id, aid)
+        assert policy is not None and policy.hash, aid
+        for rel, content in sorted(starter_bytes.items()):
+            if rel in protected:
+                continue
+            if Path(rel).suffix.lower() not in {".html", ".htm", ".css", ".js"}:
+                continue
+            assert content.strip(), (aid, rel)
+            verdict = policy.judge_change_set({rel: content})
+            assert verdict.status == "pass", (aid, rel, verdict.as_dict())
 
 def test_custom_sandbox_root_setting_and_overlap_guard(desk, tmp_path):
     work, _, _ = desk

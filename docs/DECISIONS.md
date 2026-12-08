@@ -113,7 +113,7 @@ API密钥由Rust使用Windows Credential Manager保存；没有从UI读回密钥
 
 1. **三栏一体化 IDE 工作台与静默知识库装配（`cb7d373`）**：
    - 移除独立 `apps/desktop/src/course.tsx` 视图，将左侧项目树（`explorer.tsx`）、中央「代码编辑器 / 本地实时预览 / 底部项目终端」、右侧「多角色 AI 协同 + 记录与画像」（`agent.tsx` + `memory.tsx`）整合为可拖拽、比例持久化到 `localStorage` 的三栏工作台，配套 13 个专属 SVG 角色头像与色板（`role_icons.tsx`）。
-   - 启动时静默执行 `curriculum.bootstrap`（`app/curriculum.py` `ensure_builtin_curriculum`），在不修改 `courses/frontend/package/` 原稿的前提下自动装配并索引 `frontend.builtin@0.3.0-workbench`（含 `p4_policies` / `p5_policies` / `p6_release` 完整第 1–10 章策略、`ROLE_CATALOG` 与 `P01–P13` 项目模板），并在 `<data_dir>/sandboxes/P01..P13` 中按项目互不叠加地提供独立沙盒（`curriculum.open_sandbox`）。
+   - 启动时静默执行 `curriculum.bootstrap`（`app/curriculum.py` `ensure_builtin_curriculum`），在不修改 `courses/frontend/package/` 原稿的前提下自动装配并索引 `frontend.builtin@0.3.1-workbench.<内容指纹>`（含 `p4_policies` / `p5_policies` / `p6_release` 完整第 1–10 章策略、`ROLE_CATALOG` 与 `P01–P13` 项目模板），并在 `<data_dir>/sandboxes/P01..P13` 中按项目互不叠加地提供独立沙盒（`curriculum.open_sandbox`）。
 2. **按项目分端口的本地实时预览与外部工具联动（`cb7d373`）**：
    - 新增 `LivePreviewServer`（`preview.live`），为每个 `project_id` 启动独立 `127.0.0.1:<port>` 静态服务，保障各项目 `localStorage` 同源隔离并通过轻量目录指纹轮询实现保存/外部编辑/AI 应用后自动热刷新。
    - 新增 `workspace.tools.get`/`save` 与 `workspace.open_external`，支持在系统资源管理器、自定义外部编辑器（VS Code / Cursor / 记事本 / `.exe`）与外置浏览器中打开当前项目。

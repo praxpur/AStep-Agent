@@ -223,8 +223,8 @@ specialist ◀──────────────────────
 课程包格式与双重来源机制详见 [COURSE_MAINTENANCE.md](COURSE_MAINTENANCE.md) 及 [archive/P2_COURSE_FORMAT.md](archive/P2_COURSE_FORMAT.md)。简要契约：
 
 - 原始课程包 `courses/frontend/package/`（`frontend.textbook@0.1.1-draft`）保持只读数据目录形态，导入后数据库 `policy_approval` 默认为 `not_approved`。
-- 独立项目初始文件夹目录 `courses/starters/P01..P13/`（打包后位于 `resources/agent/starters/`）支持直接放入或调整各项目初始文件（HTML/CSS/JS/图片/文档等），`curriculum.py`（`resolve_starters_root` / `_scan_starter_dir`）在装配与每次 `curriculum.open_sandbox` / `curriculum.init_starter` 时实时递归扫描目录热生效，免改 JSON 清单并自动兜底 `P08`/`P10`/`P12` 只读受保护模板。
-- 工作台启动调用 `curriculum.bootstrap`（`ensure_builtin_curriculum`）静默装配 `frontend.builtin@0.3.0-workbench`（整合 Ch01–Ch10 策略、P01–P13 受保护模板与全部知识点 FTS5 索引），不修改原稿目录。
+- 独立项目初始文件夹目录 `courses/starters/P01..P13/`（打包后位于 `resources/agent/starters/`）支持直接放入或调整各项目初始文件（HTML/CSS/JS/图片/文档等），`curriculum.py`（`resolve_starters_root` / `_scan_starter_dir`）在装配与每次 `curriculum.open_sandbox` / `curriculum.init_starter` 时实时递归扫描目录热生效，免改 JSON 清单；媒体素材与第三方 `.min.` 压缩库按只读 `protected_files` 处理，`P08`/`P10`/`P12` 的只读模板自动兜底，`P01`/`P02`/`P04`/`P05`/`P06`/`P07` 缺入口时自动合成 `index.html`。
+- 工作台启动调用 `curriculum.bootstrap`（`ensure_builtin_curriculum`）静默装配 `frontend.builtin@0.3.1-workbench.<内容指纹>`（整合 Ch01–Ch10 策略、P01–P13 受保护模板与全部知识点 FTS5 索引），不修改原稿目录。
 
 ### 6.3 公平归因学习记忆（`app/memory.py`）与第 10 章发布门禁（`app/p6_release.py`）
 

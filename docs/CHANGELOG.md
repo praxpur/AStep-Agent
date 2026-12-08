@@ -1,5 +1,19 @@
 # 版本变更说明（Changelog）
 
+## [0.3.1] — 2026-12-07（第三阶段第 3 批：课程检索打通、教材正文补齐与起始沙盒清理）
+
+- **`ch03–ch10` 检索黑洞打通**：`services/agent/app/curriculum.py` 新增 `OUTLINE_TEACHING`（`ch03`–`ch10` 共 `34` 个单元的核心知识点／常见提问／易错点）与 `_write_teaching_sources()`，在 `_build_builtin_package()` 内生成 `sources/builtin.ch03.md` … `sources/builtin.ch10.md` 共 `8` 个内置来源，把 `outline_only` 单元升级为 `partial` 并按行区间建立 `source_refs`。实测内置包单元状态由 `available 26 / outline_only 34` 变为 `available 26 / partial 34`，`knowledge.query` 的 `allowed_units` 由 `26` 升至 `60`，`flex 弹性布局`、`keyframes 关键帧动画`、`localStorage 本地存储`、`@media 媒体查询` 等查询均命中对应章节单元。
+- **索引切片归属与多版本主键修复**：`services/agent/app/course_index.py` 新增 `resolve_owner()` 与 `CourseIndex.source_refs()`，按定位器段落号精确匹配 → 行区间重叠 → 最近段落回退，把共享来源切片分派给真正引用它的单元（内置教学提要切片由“全部落到首个单元”改为分布在 `34` 个单元）；`unit_meta` 主键改为 `unit_meta:<installation_id>:<unit_id>`，同课程多版本并存不再触发 `UNIQUE constraint failed: index_chunks.chunk_id`；召回条件收紧为“已授权单元 或 已授权来源的未归属切片”，使进度门控对切片同样生效。
+- **口语化检索评测扩充**：`tests/eval_search.py` 扩展至 `81` 组学生口语提问（覆盖 `ch01–ch10`）并新增首位精度断言（阈值 `0.8`）与前 5 章节命中率断言（阈值 `0.9`），实测前 5 章节命中率 `80/81 = 0.988`、首位命中率 `73/81 = 0.901`、`16` 组无关查询零召回，产物写入 `artifacts/reports/p3-eval-colloquial.json`；`tests/test_course_index.py` 新增多版本索引回归测试。
+- **`courses/starters/P01..P13` 起始沙盒系统整治**：清除 `http-equiv`、`<style>`（越章 CSS）、`<iframe>`、`<marquee>`、`http:`/`mailto:` 外链、`@font-face` 断链字体、`overflow`/`overflow-wrap`/`float` 等越章属性与未开放的 `data-*` 属性；`P01/intrduction.txt` 更名为 `introduction.txt`；清理 `P04/css/libai-achievement.css` 错名空文件；`P07` 字体改为系统字体栈；`P01`、`P02`、`P04`、`P05`、`P06`、`P07` 的 `index.html` 入口由 `_scan_starter_dir()` 自动合成；媒体素材与第三方压缩库统一列入只读 `protected_files`。实测 `P01..P13` 全部非受保护文本文件在本章策略下 `100%` 通过 `judge_change_set`。
+- **写范围与预览注入**：`ch01` 写范围新增 `*.html`（项目一需在第 1 章即可改写自己的页面）；`_inject_live_reload` 兼容 `css/*.css` 路径，为 `P04–P08`、`P12`、`P13` 的子目录样式表补齐预览用 `<link>`。
+- **版本与缓存失效**：`BUILTIN_COURSE_VERSION` 由 `0.3.0-workbench` 升级为 `0.3.1-workbench.<内容指纹>`，`curriculum.builtin_content_fingerprint()` 对 `ch01–ch10` 策略、教材原稿 `manifest.json`、内置教学提要及起始素材目录（`_starters_signature()`）计算指纹，内容变化即自动换版并重建策略、单元状态与 FTS5 索引，旧工作区 SQLite 库不再被旧缓存锁死。
+- **教学提要扩写与检索提要（第三批补强）**：`OUTLINE_TEACHING` 由每单元 3–7 条扩写到共 `36` 个单元、每单元 5–10 条，覆盖真实学生口语提问；新增 `ch02.4_1.images`、`ch02.6.tables` 两个**检索提要**单元（教材正文已存在的章节只追加提要来源、不改 `material_state`），并为每章生成「本章项目实践」段落。
+- **切片归属补强**：新增 `match_by_title()` 与 `CourseIndex.title_index()`，对没有定位器的目录表格条目按标题文字找回所属单元；多候选仍无法定位时留空，不再把整本目录记到某个单元名下。
+- **像素级渲染验证与修复**：安装 Playwright Chromium 后，用无头浏览器在 `375/768/1280` 三档宽度逐页比较整改前后的滚动宽度与坏图、控制台错误；据此回退了「给原本没有样式表链接的页面补 `<link>`」的错误改动（会激活教材里未启用的固定宽度 CSS），按章节策略逐条过滤后恢复了 `P05`/`P07`/`P13` 的内联样式（丢弃 `overflow-wrap` 等越章声明），并把 `P08` 的 `main{width:1200px}` 改为 `max-width` + `width:100%`（桌面端视觉不变、窄窗口溢出减少）。
+- **常驻巡检脚本**：新增 `scripts/verify-starter-policies.py`（只读巡检 `P01–P13` 起始项目：装配内置课程 → 从 `course_assignments` 取章节与受保护声明 → 逐文件 `judge_change_set` → 核对媒体/`.min.` 压缩库/关键只读模板的保护契约；数据只落 `%TEMP%`，有问题逐条打印并以退出码 1 结束），并在 `scripts/README.md` 登记。
+- **文档回写**：`docs/AUDIT_AND_ROADMAP.md` 标记第 3 批已完成并附实测数据，`docs/KNOWN_LIMITATIONS.md` 更新第 3–10 章正文边界、多版本索引说明与窄窗口溢出边界，`docs/COURSE_MAINTENANCE.md` 更新版本号语义，新增 `docs/PHASE3_M4_HANDOFF.md`（第三批任务书与执行记录）。
+
 ## [0.3.0] — 2026-11-17 / 2026-11-18（P2–P7+ 完整三栏 IDE 教学工作台与交付候选版）
 
 ### P7+ 三栏 IDE 工作台重构、协同体验升级与全仓治理（2026-11-17 ~ 2026-11-20）

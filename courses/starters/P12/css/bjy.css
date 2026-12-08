@@ -1,0 +1,6 @@
+/* 起始样式：按本章策略补全字体、颜色与布局。 */
+body {
+  margin: 0;
+  font-family: "Microsoft YaHei", "SimSun", sans-serif;
+  color: #203f51;
+}

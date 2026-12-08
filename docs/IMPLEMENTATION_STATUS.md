@@ -184,7 +184,7 @@ Rust `agent_request`白名单与`packages/contracts/request.schema.json`已补�
 
 1. **三栏一体化 IDE 工作台重构（提交 `cb7d373`）**：
    - 新增 `apps/desktop/src/explorer.tsx`（可折叠项目树、分页、外置编辑器/资源管理器联动与沙盒入口）、`apps/desktop/src/role_icons.tsx`（13 个专属 SVG 角色头像与主题色板）、`apps/desktop/src/types.ts`、`apps/desktop/src/errors.ts`，移除旧版独立课程标签视图，形成「左栏资源管理器 + 中栏 Monaco/本地实时预览/内置项目终端 + 右栏多角色 AI 协同与记录画像」三栏可拖拽布局。
-   - 新增 `services/agent/app/curriculum.py`（`ensure_builtin_curriculum` / `curriculum.bootstrap`），启动即静默装配并索引 `frontend.builtin@0.3.0-workbench`（整合 `p4_policies.py`、`p5_policies.py`、`p6_release.py` 全十章策略与 13 角色目录），并提供 `P01–P13` 互不叠加的独立项目沙盒（`curriculum.open_sandbox`、`curriculum.init_starter`）及 `project.close`。
+   - 新增 `services/agent/app/curriculum.py`（`ensure_builtin_curriculum` / `curriculum.bootstrap`），启动即静默装配并索引 `frontend.builtin@0.3.1-workbench.<内容指纹>`（整合 `p4_policies.py`、`p5_policies.py`、`p6_release.py` 全十章策略与 13 角色目录），并提供 `P01–P13` 互不叠加的独立项目沙盒（`curriculum.open_sandbox`、`curriculum.init_starter`）及 `project.close`。
    - 上线每项目独立端口静态预览服务 `LivePreviewServer`（`preview.live`，同源 `localStorage` 隔离 + 轻量目录指纹热刷新 + 多视口切换）与外部工具集成（`workspace.tools.get`/`save`、`workspace.open_external`）。
    - 上线第 1 章 `git.setup` 一键部署（仓库初始化、身份配置、`.gitignore`、`docs/learning-log.md` 与首次提交；无 Git 时保留模板生成并降级本地快照）及受控非交互项目终端 `terminal.exec`（锁定当前项目目录，30s 超时）。
    - 允许本机回环地址（`127.0.0.1`、`localhost`、`[::1]`）以 `http://` 连接本地模型网关（`providers.py`、`runtime/model.py`、`main.rs`），远程地址仍强制 HTTPS；顶栏新增无边框窗口控制（`window_control`）与系统/亮色/暗色三态主题切换。JSONL v1 后端受控方法扩充至 **73 项**（`request.schema.json` 与 `app/main.py` 对齐，Rust `agent_request` 开放 **71 项**）。

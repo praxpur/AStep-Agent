@@ -133,32 +133,26 @@ cargo.exe test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline
 ```
 
 ### 3.3 Python 分层自动化测试
-运行 `pytest` 时请统一将缓存目录与临时目录定向到 `$env:TEMP`，避免在仓库根目录产生 `.pytest_cache/` 或 `.pytest-*` 残留目录；若运行在带批量删除拦截保护的沙盒终端（如 `safe-delete`），需设置 `$env:CODEBUDDY_SAFE_DELETE_ENABLED = "0"` 以便临时清理与导入回滚测试正常执行：
+`pyproject.toml` 与 `tests/conftest.py` 已配置测试结束后自动清理 `%TEMP%` 下的临时目录；建议配合 `-p no:cacheprovider` 运行 `pytest` 以避免留下 `.pytest_cache/`。若运行在带批量删除拦截保护的沙盒终端（如 `safe-delete`），需设置 `$env:CODEBUDDY_SAFE_DELETE_ENABLED = "0"` 以便临时清理与导入回滚测试正常执行：
 
 - **全量回归（含隔离 Chromium 浏览器用例）**：
   ```powershell
   $env:CODEBUDDY_SAFE_DELETE_ENABLED = "0"
   $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\.tools\browsers"
-  .\.venv\Scripts\python.exe -m pytest -q `
-    -o "cache_dir=$env:TEMP\fla-pytest-cache" `
-    --basetemp="$env:TEMP\fla-pytest-tmp"
+  .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
   ```
 - **工作台重构与交付专项回归**：
   ```powershell
   $env:CODEBUDDY_SAFE_DELETE_ENABLED = "0"
   $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\.tools\browsers"
-  .\.venv\Scripts\python.exe -m pytest -q `
-    -o "cache_dir=$env:TEMP\fla-pytest-cache" `
-    --basetemp="$env:TEMP\fla-pytest-tmp" `
+  .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider `
     tests/test_workbench_rearchitecture.py tests/test_p7_delivery_and_acceptance.py
   ```
 - **打包后独立 Sidecar 验证**（在执行 PyInstaller 打包后运行）：
   ```powershell
   $env:FLA_TEST_SIDECAR = "$PWD\apps\desktop\src-tauri\resources\agent\fla-agent.exe"
   $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\apps\desktop\src-tauri\resources\browsers"
-  .\.venv\Scripts\python.exe -m pytest -q `
-    -o "cache_dir=$env:TEMP\fla-pytest-cache" `
-    --basetemp="$env:TEMP\fla-pytest-tmp" `
+  .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider `
     tests/test_stdio.py tests/test_p1_stdio.py
   ```
 

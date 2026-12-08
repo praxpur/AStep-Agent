@@ -18,3 +18,4 @@ npm-audit.json
 .coverage
 coverage.xml
 apps/desktop/src-tauri/gen/
+~$*.docx

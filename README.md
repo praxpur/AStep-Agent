@@ -59,7 +59,7 @@ npm.cmd run build
 
 ### 2. 分层自动化测试与无窗口工作台 E2E 验证
 
-为避免在仓库根目录遗留 `.pytest_cache` 或 `.pytest-*` 临时目录，运行 pytest 时建议显式将缓存与临时目录指向 `$env:TEMP`：
+为避免在仓库或系统 `%TEMP%` 遗留测试缓存与临时目录，`pyproject.toml` 与 `tests/conftest.py` 已配置自动清理测试临时目录；如需完全不生成 `.pytest_cache`，可加上 `-p no:cacheprovider`：
 
 ```powershell
 # Rust 离线单元测试（含 Windows 凭据读写与 HiDPI 工作区窗口钳制 3 项单测；可复用本机 Readest 工具链）
@@ -72,7 +72,7 @@ cargo.exe test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline
 # Python 全量自动化测试（含隔离 Chromium 浏览器用例）
 $env:CODEBUDDY_SAFE_DELETE_ENABLED = "0"
 $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\.tools\browsers"
-.\.venv\Scripts\python.exe -m pytest -q -o "cache_dir=$env:TEMP\fla-pytest-cache" --basetemp="$env:TEMP\fla-pytest-tmp"
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 
 # 三栏 IDE 工作台无窗口端到端 UI 验证（需先完成 npm.cmd run build）
 .\.venv\Scripts\python.exe scripts/verify-workbench-ui.py

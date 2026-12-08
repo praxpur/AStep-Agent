@@ -7,7 +7,7 @@
 > **状态总览**
 > - **一、智能体与大模型链路的核心体验短板**：已完成并验证
 > - **二、AST 策略引擎安全漏洞与规则不一致**：已完成并验证
-> - **三、教学内容、课程检索与评测闭环短板**：待后续分批修复
+> - **三、教学内容、课程检索与评测闭环短板**：3.1–3.3 已完成并验证；3.4–3.6 待后续分批修复
 > - **四、桌面端工程、开发体验与契约漂移**：待后续分批修复
 
 ---
@@ -83,15 +83,17 @@
 
 ## 三、教学内容、课程检索与评测闭环短板
 
-> **当前状态：待后续分批修复**
+> **当前状态：3.1–3.3 已于第三批完成并验证；3.4–3.6 待后续分批修复**
+>
+> **行号口径**：3.1–3.3 的「整改前实测」描述与行号均基于基线 commit `0ed10d4`；第三批修复后的实现位置见各节末尾的「第三批修复结果」块（按函数名引用，不受行号漂移影响）。
 
 ### 3.1 `ch03–ch10` `outline_only` 导致的检索静默黑洞与缓存锁死
 
-- **课程包正文覆写边界**（`courses/frontend/package/manifest.json:4-8`，`frontend.textbook@0.1.1-draft`；见 `courses/frontend/README.md:5-8`、`courses/frontend/REVIEW_NOTES.md:117,134`、`docs/KNOWN_LIMITATIONS.md:27`）：
+- **课程包正文覆写边界**（`courses/frontend/package/manifest.json:4-8`，`frontend.textbook@0.1.1-draft`；见 `courses/frontend/README.md:5-8`、`courses/frontend/REVIEW_NOTES.md:117,134`、`docs/KNOWN_LIMITATIONS.md:26`）：
   - `ch01–ch02`（共 `26` 个单元）为 `available`（含 `.docx`/`.html` 教材正文），而 `ch03–ch10`（共 `8` 章 `34` 个单元，如 `chapters/ch03.json:6`、`knowledge/ch04.3.flex.json:10`）仍标记为 `outline_only`（仅含 `toc.undergraduate` 目录条目），且原始包策略规则为空、`policy_approval="not_approved"`（`services/agent/app/courses.py:130`）。
   - `services/agent/app/curriculum.py:586-824,883-1010`：`_build_builtin_package` 在 `resolve_source_package()` 成功时拷贝 `courses/frontend/package/`（`885-887`），仅用 `p4_policy_for`/`p5_policy_for`/`p6_policy_for`（`include_electives=False`）替换 `policies/ch01..ch10.json` 并用 `courses/starters/` 替换 `assignments/Pxx/starter/`；而 `_synthesize_fallback_package`（`586-824`，包含单行 `partial` 摘要与 `builtin-outline.md`）仅在 `resolve_source_package()` 返回 `None` 时才会运行（`888-889`）。
-- **实测检索黑洞**：因为 `_build_builtin_package` 保留了 `courses/frontend/package/` 中 `ch03–ch10` 单元的 `material_state="outline_only"`，虽然 `curriculum.py:1051-1066` 将全部 `60` 个单元写入 `course_progress`，但 `CourseIndex.query()`（`services/agent/app/course_index.py:56`）会直接跳过非 `available`/`partial` 单元（`if data["material_state"] not in {"available","partial"}: continue`）。在临时 `Workspace` 运行 `ensure_builtin_curriculum` + `knowledge.query` 实测确认：`allowed_units=26`（仅含 ch01–ch02），搜索 `"flex 弹性布局"`、`"keyframes 关键帧动画"`、`"localStorage 本地存储"` 与 `"@media 媒体查询"` 时 **0 条 `ch03–ch10` 命中**（仅误召回共享“布局/动画/本地/媒体”双字词的 ch01/ch02 片段）。
-- **既有 SQLite 库不自动刷新**：`curriculum.py:1015-1026` 中 `ensure_builtin_curriculum` 按 `(BUILTIN_COURSE_ID, BUILTIN_COURSE_VERSION)`（`0.3.0-workbench`）缓存安装包，若不提升版本号，既有工作区数据库不会更新策略或单元元数据（仅 `courses/starters/` 在 `1071,1116` 实时重扫）。
+- **实测检索黑洞（整改前实测，第三批已修复）**：因为 `_build_builtin_package` 保留了 `courses/frontend/package/` 中 `ch03–ch10` 单元的 `material_state="outline_only"`，虽然 `curriculum.py:1051-1066` 将全部 `60` 个单元写入 `course_progress`，但 `CourseIndex.query()`（`services/agent/app/course_index.py:56`）会直接跳过非 `available`/`partial` 单元（`if data["material_state"] not in {"available","partial"}: continue`）。在临时 `Workspace` 运行 `ensure_builtin_curriculum` + `knowledge.query` 实测确认：`allowed_units=26`（仅含 ch01–ch02），搜索 `"flex 弹性布局"`、`"keyframes 关键帧动画"`、`"localStorage 本地存储"` 与 `"@media 媒体查询"` 时 **0 条 `ch03–ch10` 命中**（仅误召回共享“布局/动画/本地/媒体”双字词的 ch01/ch02 片段）。
+- **既有 SQLite 库不自动刷新（整改前实测，第三批已通过版本指纹修复）**：整改前 `ensure_builtin_curriculum` 按 `(BUILTIN_COURSE_ID, BUILTIN_COURSE_VERSION)`（`0.3.0-workbench`）缓存安装包，若不提升版本号，既有工作区数据库不会更新策略或单元元数据（仅 `courses/starters/` 在 `1071,1116` 实时重扫）。
 
 ### 3.2 `P01..P13` 初始沙盒与策略/命名/字体冲突实测明细
 
@@ -103,8 +105,8 @@
 2. **文件拼写错误、命名错位、缺口与断链**：
    - `courses/starters/P01/intrduction.txt`：文件名拼写错误（见 `courses/frontend/REVIEW_NOTES.md:35`）。
    - `courses/starters/P04/css/libai-achievement.css`：`P04`（“杜甫个人成就页面（1）”）目录下残留李白命名 CSS 文件。
-   - `P01, P02, P04, P05, P06, P07` 均缺少 `index.html`（而 `release_preflight_check` 在 `p6_release.py:153,220` 与 `Workspace.export` 在 `workspace.py:250` 均强制要求 `index.html`；`curriculum.py:1363` 的 `_inject_live_reload` 仅检测根目录 `style.css`，而 `P04..P08, P12..P13` 将样式置于 `css/*.css`）。
-   - `courses/starters/P07/css/dufu-achievement.css:3`：`url("../font/三极行楷简体-粗.ttf")` 引用缺失的 `font/三极行楷简体-粗.ttf`（且 `.ttf` 未被列入 `services/agent/app/paths.py:5` 的 `ALLOWED_EXT`）。
+   - `P01, P02, P04, P05, P06, P07` 均缺少 `index.html`（而 `release_preflight_check` 在 `p6_release.py:153,220` 与 `Workspace.export` 在 `workspace.py:250` 均强制要求 `index.html`；`curriculum.py` 的 `_inject_live_reload` 仅检测根目录 `style.css`，而 `P04..P08, P12..P13` 将样式置于 `css/*.css`）。
+   - `courses/starters/P07/css/dufu-achievement.css:3`：`url("../font/三极行楷简体-粗.ttf")` 引用缺失的 `font/三极行楷简体-粗.ttf`（且 `.ttf` 未被列入 `services/agent/app/paths.py:6` 的 `ALLOWED_EXT`）。
    - `courses/starters/P09/app.js`、`P10/app.js`、`P11/app.js`：仅为 2 行占位注释（`// 起始脚本：具体逻辑待教材正文确认后补全，当前不包含任何函数。`）。
 3. **逐项目 AST（`judge_html` / `judge_css` / `judge_js`）违规实测**（全量 `PatchChange` 若未重写或剔除起始模板代码将被直接拦截）：
 
@@ -124,16 +126,34 @@
 | `P12` | `ch09` | `index.html` 失败（`4` 项 = `2` fail + `2` notice：`HTML_TAG_DENIED` `<script>` x2 L37-38 + 2 条 notice）；`css/bootstrap.min.css` 失败（`688` 项：`-ms-flex*`、`-webkit-*`、`data:` URL、CSS 自定义属性）；`js/bootstrap.bundle.min.js` 失败（`4,461` 项）；`js/jquery.slim.min.js` 失败（`2,743` 项）；`css/bjy.css` 与 `vendor/bootstrap/bootstrap.min.css`（via `curriculum.py:943` 受保护）通过。注：`P12` 未保护 `css/bootstrap.min.css`、`js/bootstrap.bundle.min.js` 与 `js/jquery.slim.min.js` |
 | `P13` | `ch10` | `index.html` 失败（`58` 项 = `56` fail + `2` notice：`38` 项 `HTML_TAG_DENIED` [36 个 `{http://www.w3.org/2000/svg}svg/title/rect/text` + 2 个 `<script>`]、`13` 项 `HTML_ATTRIBUTE_DENIED` [`data-toggle`/`data-target`/`data-ride`/`data-slide-to`/`data-slide`]、`5` 项 `CSS_PROPERTY_DENIED` [`text-anchor`/`*-user-select`]）；`css/bootstrap.min.css`（`688` 项）、`js/bootstrap.bundle.min.js`（`4,461` 项）、`js/jquery.slim.min.js`（`2,743` 项）均失败；`css/main.css` 通过；`P13` 的 `protected_files=[]`（`curriculum.py:945`、`p6_release.py:308`） |
 
+**第三批修复结果（已完成并验证）**：
+
+- **只读保护边界**：媒体素材（`images/*`、`audio/*`、`video/*`）与第三方 `.min.` 压缩库统一列入各 assignment 的 `protected_files`（只读），`P01..P13` 合计 `68` 个受保护条目；智能体改写这些文件时拒绝码由 `PATCH_SCOPE_DENIED` 变为 `PATCH_PROTECTED`。**受保护文件整体绕过 AST 裁决**——`P12`/`P13` 的 bootstrap 压缩包数千项 AST 违规之所以「消失」，是因为它们被列为只读、不再进入裁决流程，而不是被修复；这两条是独立问题线。
+- **写范围**：`p4_policies.py` 的 `ch01` 增加 `*.html`，使项目一在第 1 章即可改写自己的页面（`fnmatch` 语义下 `*.html` 同样命中子目录路径；标签白名单仍受 `ch01` 的 `html_rules` 约束，`<style>`、`<iframe>` 依旧被拒）。
+- **命名与断链**：`P01/intrduction.txt` 更名为 `introduction.txt`；删除 `P04/css/libai-achievement.css`（李白命名残留在杜甫项目中的空文件）；`P07/css/dufu-achievement.css` 移除 `@font-face` 与断链的 `.ttf` 引用，改用系统字体栈。
+- **项目入口**：`P01`、`P02`、`P04`、`P05`、`P06`、`P07` 缺 `index.html` 的问题由 `curriculum._scan_starter_dir()` 在扫描时合成入口页解决（磁盘目录仍只保留原始素材文件，沙盒、导出与发布预检拿到的是带 `index.html` 的完整起始项目）。
+- **AST 冲突整治**：清除 `http-equiv`、越章 `<style>` 与越章 CSS 属性、`<iframe>`、`<marquee>`、`http:`/`mailto:` 外链、`@font-face` 断链字体与未开放的 `data-*` 属性；`P05`/`P07`/`P13` 的内联样式按章节策略逐条过滤后恢复（丢弃 `overflow-wrap` 等越章声明）。实测 `P01..P13` 全部非受保护文本文件在本章策略下 `100%` 通过 `judge_change_set`（常驻巡检脚本 `scripts/verify-starter-policies.py` 输出 `projects=13 checked_files=35 problems=0`）。
+- **预览注入**：`_inject_live_reload` 兼容 `css/*.css`，为 `P04–P08`、`P12`、`P13` 把样式放在子目录的项目补齐预览用 `<link>`。
+
 ### 3.3 `CourseIndex` `source_id` 归属失真、`unit_meta` 主键冲突与检索评测单薄
 
-- **纯词法检索与失真评测基线**（`services/agent/app/knowledge.py:3-32`、`services/agent/app/course_index.py:26-44,66-69`）：`INDEX_VERSION = "han-bigram-identifier-v1"` 仅在 SQLite FTS5 上对汉字二元组与小写 ASCII 标识符做 `OR` + `bm25` 匹配；`tests/eval_search.py:12,17-43` 仅测 40 组字面关键词对（如 `("圆角","圆角")`），对学生口语提问（如 `"怎么让盒子居中"`、`"点击按钮换文字"`）极易召回失败或因双字词碰撞错召他章内容。
-- **`source_id` 单一归属失真**：`course_index.py:26-28` 使用 `owners.setdefault(ref["source_id"], unit["id"])`，将 `ch01-body.docx` 的全部 `391` 个切片统一归属给 `ch01.1_1.web_elements`，将 `ch02-body.docx` 的全部 `1,214` 个切片统一归属给 `ch02.1_1.tags_and_dom`。
-- **`unit_meta` 多版本主键冲突**：`services/agent/app/storage.py:28` 定义 `index_chunks.chunk_id` 为全局 `PRIMARY KEY`，但 `course_index.py:41` 构造 `chunk_id="unit_meta:"+unit["id"]` 时未包含 `installation_id`。在临时 `Workspace` 实测先后索引同课程两个版本（`0.0.1-test` 后再索引 `0.0.2-test`）即触发 `sqlite3.IntegrityError: UNIQUE constraint failed: index_chunks.chunk_id`（亦记录于 `docs/KNOWN_LIMITATIONS.md:54` 与 `docs/archive/P2_COMPATIBILITY.md:27`）。
+- **纯词法检索与失真评测基线（整改前实测）**（`services/agent/app/knowledge.py:3-32`、`services/agent/app/course_index.py:26-44,66-69`）：`INDEX_VERSION = "han-bigram-identifier-v1"` 仅在 SQLite FTS5 上对汉字二元组与小写 ASCII 标识符做 `OR` + `bm25` 匹配；`tests/eval_search.py:12,17-43` 仅测 40 组字面关键词对（如 `("圆角","圆角")`），对学生口语提问（如 `"怎么让盒子居中"`、`"点击按钮换文字"`）极易召回失败或因双字词碰撞错召他章内容。
+- **`source_id` 单一归属失真（整改前实测）**：`course_index.py:26-28` 使用 `owners.setdefault(ref["source_id"], unit["id"])`，将 `ch01.body`（`sources/ch01-body.docx`）的全部 `391` 个切片统一归属给 `ch01.1_1.web_elements`，将 `ch02.body`（`sources/ch02-body.docx`）的全部 `1,214` 个切片统一归属给 `ch02.1_1.tags_and_dom`。
+- **`unit_meta` 多版本主键冲突（整改前实测）**：`services/agent/app/storage.py:28` 定义 `index_chunks.chunk_id` 为全局 `PRIMARY KEY`，但 `course_index.py:41` 构造 `chunk_id="unit_meta:"+unit["id"]` 时未包含 `installation_id`。在临时 `Workspace` 实测先后索引同课程两个版本（`0.0.1-test` 后再索引 `0.0.2-test`）即触发 `sqlite3.IntegrityError: UNIQUE constraint failed: index_chunks.chunk_id`（亦记录于 `docs/KNOWN_LIMITATIONS.md:56` 与 `docs/archive/P2_COMPATIBILITY.md:27`）。
+
+**第三批修复结果（已完成并验证，2026-12-07）**：
+
+- **教学提要补齐（3.1）**：`services/agent/app/curriculum.py` 新增 `OUTLINE_TEACHING`（`ch03`–`ch10` 共 `34` 个单元的核心知识点／常见提问／易错点）与 `_write_teaching_sources()`，在 `_build_builtin_package()` 内生成 `sources/builtin.ch03.md` … `sources/builtin.ch10.md` 共 `8` 个内置来源，并把对应单元的 `material_state` 由 `outline_only` 升级为 `partial`、`source_refs` 指向各章教学提要的行区间（`kind="lines"`）。实测内置包单元状态由 `available 26 / outline_only 34` 变为 **`available 26 / partial 34`**，`knowledge.query` 的 `allowed_units` 由 `26` 升至 `60`（以上为**含教材原稿**环境的实测；离线打包环境走 `_synthesize_fallback_package` 兜底包，单元为 `partial 60` / `allowed_units 60`，差异见 `docs/KNOWN_LIMITATIONS.md`）。
+- **切片归属修正（3.3）**：`course_index.py` 新增 `resolve_owner()` 与 `CourseIndex.source_refs()`，按定位器段落号精确匹配 → 行区间重叠匹配 → 最近段落回退，把共享来源的切片分派给真正引用它的单元。实测内置教学提要的 `34` 个来源切片由原先“全部落到首个单元”改为**分布在 `34` 个不同单元**；`toc.undergraduate` 切片亦由单一归属改为跨 `34` 个单元分布。召回条件同时收紧为 `i.knowledge_id IN (已授权单元) OR (i.knowledge_id IS NULL AND i.source_id IN (已授权来源))`，使进度门控对切片同样生效。
+- **多版本主键修复（3.3）**：`chunk_id` 改为 `f"unit_meta:{installation}:{unit['id']}"`，并新增回归测试 `tests/test_course_index.py::test_two_course_versions_can_be_indexed_without_chunk_id_conflict`（同课程 `0.0.1-test` 与 `0.0.2-test` 先后索引，`20` 条 `unit_meta` 主键互不冲突，不再触发 `IntegrityError`）。
+- **口语化评测扩充（3.3）**：`tests/eval_search.py` 的 `COLLOQUIAL_QUERIES` 扩展到 `81` 组真实学生口语提问（覆盖 ch01–ch10 全部十章：ch01–ch02 为教材正文，ch03–ch10 为内置教学提要），并新增**首位精度**断言（阈值 `0.8`）与前 5 命中章节命中率断言（阈值 `0.9`）、`16` 组无关查询零召回断言；产物写入 `artifacts/reports/p3-eval-colloquial.json`。实测**前 5 命中章节命中率 `0.988`（80/81）、首位命中 `0.914`（74/81）**，唯一前 5 未命中项为 `localStorage 本地存储`（ch02 教材正文的「浏览器存储拓展」客观上更密集，属真实跨章重叠）。
+- **标题匹配归属（3.3）**：`course_index.py` 新增 `match_by_title()` 与 `CourseIndex.title_index()`，对没有定位器的切片（如教材目录表格条目）按标题文字找回所属单元，多候选无法定位时宁可留空，不再把整本目录记到某个单元名下。
+- **缓存失效刷新（3.1）**：`BUILTIN_COURSE_VERSION` 由 `0.3.0-workbench` 升级为 `0.3.1-workbench.<内容指纹>`，指纹覆盖 `ch01–ch10` 策略 JSON、教材原稿 `manifest.json` 与 `OUTLINE_TEACHING`（`curriculum.builtin_content_fingerprint()`），任一内容变化即产生新版本号，既有工作区 SQLite 库会自动安装新版本并重建策略、单元状态与 FTS5 索引。
 
 ### 3.4 `P09` 以外缺乏自动功能评分
 
 - `services/agent/app/course_checks.py:4`（`REGISTRY`）仅注册 `syntax.html_p0`、`syntax.css_p0`、`syntax.js_p0` 与 `browser.screenshot`；全部 `P01..P13` 的 `assignment.json` `checks` 仅配置语法检查（无 `browser.screenshot`，无功能/DOM/视觉评分量规），`test_cases`（`services/agent/app/course_schema.py:142-146`、`curriculum.py:787-791`）均为自然语言描述而非可执行断言。
-- 仅 `P09`（`ch06`）具备可执行功能评测 `logic.run_cases`（`main.py:144-153`、`services/agent/app/p5_browser_tools.py:141-205`、`p5_policies.py:641` 的 `run_logic_cases`）。`P01–P08` 与 `P10–P13` 均无自动化功能或视觉评分量规（`preview.responsive` 在 `main.py:117-131` 仅检横向溢出与截图；`preview.storage_verify` 在 `main.py:132-143` 仅检 `localStorage` 持久化与隔离；见 `KNOWN_LIMITATIONS.md:31`）。
+- 仅 `P09`（`ch06`）具备可执行功能评测 `logic.run_cases`（`main.py:144-153`、`services/agent/app/p5_browser_tools.py:141-205`、`p5_policies.py:641` 的 `run_logic_cases`）。`P01–P08` 与 `P10–P13` 均无自动化功能或视觉评分量规（`preview.responsive` 在 `main.py:117-131` 仅检横向溢出与截图；`preview.storage_verify` 在 `main.py:132-143` 仅检 `localStorage` 持久化与隔离；见 `docs/KNOWN_LIMITATIONS.md`）。
 
 ### 3.5 `memory.py` 与 `TaskService` 归因未闭环
 
@@ -142,8 +162,8 @@
 
 ### 3.6 `release_preflight_check` 漏检 CSS `url()` 与外部适配器未接入
 
-- **外部适配器未接入**：`services/agent/app/p6_release.py:53-75` 的 `external_adapters_status` 硬编码 `AssetSearch.search` 与 `Deployment.publish` 为 `"not_configured"`，并返回 `MANUAL_PUBLISH_GUIDE`（`p6_release.py:46-50`、`KNOWN_LIMITATIONS.md:44-46`）；`ImageGenerate.generate` 仅在配置模型网关后为 `"available_on_request"`。
-- **发布预检漏检 CSS `url()`**：`services/agent/app/p6_release.py:153-198,220,231` 的 `release_preflight_check` 校验 HTML `href`/`src`、敏感模式、UTF-8 编码与 `index.html` 存在性，但不检查 CSS `url(...)` 引用（导致 `P07/css/dufu-achievement.css:3` 的断链 `../font/三极行楷简体-粗.ttf` 未被检出），且对 `<a>` 标签上的 `http://`/`https://` 仅标为 `external_ref_check = "warn"`（第 231 行），仍返回 `status="pass"`。
+- **外部适配器未接入**：`services/agent/app/p6_release.py:53-75` 的 `external_adapters_status` 硬编码 `AssetSearch.search` 与 `Deployment.publish` 为 `"not_configured"`，并返回 `MANUAL_PUBLISH_GUIDE`（`p6_release.py:46-50`、`KNOWN_LIMITATIONS.md:47-49`）；`ImageGenerate.generate` 仅在配置模型网关后为 `"available_on_request"`。
+- **发布预检漏检 CSS `url()`**：`services/agent/app/p6_release.py:153-198,220,231` 的 `release_preflight_check` 校验 HTML `href`/`src`、敏感模式、UTF-8 编码与 `index.html` 存在性，但不检查 CSS `url(...)` 引用（`P07` 的断链字体已在第三批移除，该结论现以 `P12`/`P13` 的 `css/bootstrap.min.css` 中 `url(...)` 引用为例；这两个文件现为受保护只读文件，不走 AST 改写，与本条是两条独立问题线），且对 `<a>` 标签上的 `http://`/`https://` 仅标为 `external_ref_check = "warn"`（第 231 行），仍返回 `status="pass"`。
 
 ---
 
@@ -209,11 +229,14 @@
 - **角色提示词与章节单调策略对齐**：修改 `services/agent/app/p4_policies.py`、`services/agent/app/p5_policies.py`、`services/agent/app/roles/p4_roles.py`、`services/agent/app/roles/p5_roles.py`、`tests/test_p4_chapters.py` 与 `tests/test_p5_chapters.py`；清理 `p5_roles.py` 过时模块注释，更新 `logic`（ch06）与 `responsive`（ch09）职责及提示词以匹配单调累积权限边界；对齐 `ch01`/`ch02` 及 `ch06..ch09` 的 `output_types` 与主责角色 `outputs`；为 `build_p4_messages` 与 `build_p5_messages` 增加可选 `output_schema` 参数。
 - **本批验证记录**：跨 `ch01..ch10`（`include_electives=False/True`）Python 策略单调性、`HARD_DENY_TAGS` 互斥、`output_types` 覆盖、CSS 绕过阻断、ES2020+ 正反用例及提示词安全检查全部通过（`ALL_PYTHON_CHECKS_PASSED`）；12 份 Python 测试集（`test_core.py`、`test_policy_compiler.py`、`test_policy_html.py`、`test_policy_css.py`、`test_policy_patch.py`、`test_runtime_state.py`、`test_p3_cases.py`、`test_p4_chapters.py`、`test_p5_chapters.py`、`test_p6_memory_and_release.py`、`test_p4_p5_wiring.py`、`test_courses.py`）实测 **336 passed, 1 skipped**（`tests/test_courses.py` 目录联接权限跳过）, **0 failed**。
 
-### 第 3 批：课程检索、教材正文补齐与起始沙盒清理（待后续分批修复）
+### 第 3 批：课程检索、教材正文补齐与起始沙盒清理（已完成并验证）
 
-- 解决 `ch03–ch10` `outline_only` 检索黑洞（补齐教学正文或装配增强检索单元），修复 `CourseIndex` `owners.setdefault` 切片归属错位与 `unit_meta:<unit_id>` 缺少 `installation_id` 导致的多版本主键冲突，扩充口语化查询评测集。
-- 系统整治 `courses/starters/P01..P13/`：放开或对齐项目素材写范围、修正 `P01/intrduction.txt` 与 `P04/css/libai-achievement.css` 命名错误、补齐 `P07` 缺失字体或调整引用、处理 `P01..P07` 缺 `index.html` 与 `P01..P13` 起始模板 AST 冲突及 `P12`/`P13` 第三方库只读保护边界。
-- 升级 `BUILTIN_COURSE_VERSION` 并增加包指纹失效机制，确保旧工作区 SQLite 库能自动更新策略与索引。
+- **教学提要与检索打通**：为 `ch03–ch10` 的 `34` 个 `outline_only` 单元装配内置 AI 辅助教学提要（`8` 个 `builtin.chXX` markdown 来源），单元升级为 `partial` 且带行区间定位，检索黑洞消除（实测 `allowed_units` `26 → 60`）。
+- **索引归属与主键修复**：`CourseIndex` 切片按定位器归属到真实单元，`unit_meta` 主键纳入 `installation_id`，多版本课程索引不再冲突。
+- **口语化评测扩充**：`tests/eval_search.py` 扩展至 `81` 组口语化学生提问（覆盖 `ch01–ch10`）与首位/前 5 章节命中率断言，实测前 5 命中 `80/81 (0.988)`、首位命中 `73/81 (0.901)`、`16` 组无关查询零召回。
+- **起始沙盒系统整治**：`P01..P13` 全部非受保护文本文件在本章策略下 `100%` 通过 `judge_change_set`；媒体素材与第三方压缩库统一只读保护；`P01`/`P02`/`P04`/`P05`/`P06`/`P07` 补齐 `index.html` 入口（由 `_scan_starter_dir()` 自动合成）；修正 `P01/intrduction.txt` 拼写、清理 `P04/css/libai-achievement.css` 错名文件、`P07` 断链字体改为系统字体栈。
+- **版本与指纹失效**：`BUILTIN_COURSE_VERSION` 升级为 `0.3.1-workbench.<内容指纹>`，策略、原稿清单、教学提要与起始素材目录任一变化即自动换版并重建索引。
+- **本批验证记录**：内置包复检 `TOTAL_PROBLEM_FILES = 0`；新增常驻巡检脚本 `scripts/verify-starter-policies.py`（只读，从已安装课程包的 `course_assignments` 取章节与受保护声明逐文件裁决，正向 `SUMMARY projects=13 checked_files=35 problems=0` 退出码 0，注入 `<script>` 的负向用例退出码 1）；口语化评测 `81` 组（见上）；已清理验收中发现的 `P13/index.html` 占位符残留与 `px` 单位问题及 `P07`/`P08` 重复 `<link>` 引用；**像素级渲染验证**：安装 Playwright Chromium 后在 `375/768/1280` 三档宽度对整改前后 `15` 个起始页面逐页比较滚动宽度，结果为 `12` 页持平、`1` 页改善（`P08/index.html` 由 `825px` 降至 `388px`，`768px` 档归零）、`2` 页小幅增加（`P02` `29px`、`P06` `93px`，根因是第 1/2 章不开放 CSS 导致原 `float:right` 绕排写法失效、以及 `lang` 修正为 `zh-CN` 后中文字体度量变化；教材固定宽度插图属原设计，响应式改造是第 9 章项目 `P12` 的教学目标）；`ch01 <= ch02 <= … <= ch10` 单调累积、`HARD_DENY_TAGS` 零交集、`output_types` 对齐等第 1/2 批不变量未被破坏。
 
 ### 第 4 批：教学评测闭环、记忆归因与静态发布门禁（待后续分批修复）
 

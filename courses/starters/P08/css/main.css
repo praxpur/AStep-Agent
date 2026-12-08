@@ -13,7 +13,9 @@ body{
 }
 
 main{
-    width: 1200px;
+    /* 固定 1200px 会让窄窗口出现横向滚动，改为最大宽度 + 百分比宽度自适应 */
+    max-width: 1200px;
+    width: 100%;
     margin:30px auto ;
 }
 

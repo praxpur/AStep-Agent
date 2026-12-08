@@ -24,7 +24,9 @@
 ## 2. 教材与课程内容边界
 
 1. **教材正文覆盖范围**：
-   - 原始教材包 `courses/frontend/package/`（`frontend.textbook@0.1.1-draft`）已完成第 1、2 章正文与第 3 章语料实验提取，**第 3–10 章在正式教材定稿包中仍标记为 `outline_only`（仅目录大纲）**，所有策略处于 `needs_review` / `not_approved` 状态。三栏工作台运行时通过 `services/agent/app/curriculum.py`（`ensure_builtin_curriculum`）自动装配 `frontend.builtin@0.3.0-workbench` 以补齐第 1–10 章策略、13 位角色与 `P01–P13` 独立沙盒（不改写原始课程包目录）。
+   - 原始教材包 `courses/frontend/package/`（`frontend.textbook@0.1.1-draft`）已完成第 1、2 章正文与第 3 章语料实验提取，**第 3–10 章在正式教材定稿包中仍标记为 `outline_only`（仅目录大纲）**，所有策略处于 `needs_review` / `not_approved` 状态；该目录保持只读上游，不做改写。
+   - 第三批起，工作台运行时通过 `services/agent/app/curriculum.py`（`ensure_builtin_curriculum`）装配的 `frontend.builtin@0.3.1-workbench.<内容指纹>` 已为第 3–10 章的 `34` 个单元生成内置 AI 辅助教学提要（`sources/builtin.ch03.md` … `builtin.ch10.md`）并把单元升级为 `partial`，因此这些单元可被检索命中；但**提要仍不是教材正文**，教学表述以正式教材定稿为准，教研审阅前不得据此作为评分依据。
+   - 内置包版本号带内容指纹（策略 JSON、教材原稿 `manifest.json` 与教学提要任一变化即换版），既有工作区 SQLite 库会自动安装新版本并重建策略与索引；旧版本安装记录会保留在课程列表中，不做静默覆盖。
 2. **保留未裁决的教材矛盾**：
    - 第 1–2 章草稿中的 10 条教材矛盾（[../courses/frontend/REVIEW_NOTES.md](../courses/frontend/REVIEW_NOTES.md)）及第 3 章的 20 条矛盾（[archive/P3_CH03_CORPUS.md](archive/P3_CH03_CORPUS.md)，含示例脚手架 `display: flow-root` 矛盾 C17 等）均如实保留，待教研审阅拍板，未擅自放宽或篡改规则。
 3. **教学效果评估边界**：
@@ -51,7 +53,20 @@
    - 系统凭据保护依赖当前 Windows 用户账户隔离，不能抵御同用户权限下的恶意进程读取内存。
 6. **PDF / HTML 提取边界**：
    - PDF 仅提取纯文本层（不支持扫描件 OCR、加密 PDF 或无 Unicode 映射的 CID 字体）；HTML 提取无精确源码行号。
-7. **多版本课程 `unit_meta` 与测试清理说明**：
-   - 检索索引表在同课程多版本并存时仍保留既有架构限制（见 [archive/P2_COMPATIBILITY.md](archive/P2_COMPATIBILITY.md)）；检索命中暂返回纯文本片段摘要而无字符级高亮标签。
+7. **多版本课程索引与测试清理说明**：
+   - 第三批已修复同课程多版本并存时的 `unit_meta:<unit_id>` 主键冲突（主键改为 `unit_meta:<installation_id>:<unit_id>`，并新增多版本索引回归测试）；但检索命中仍暂返回纯文本片段摘要而无字符级高亮标签（见 [archive/P2_COMPATIBILITY.md](archive/P2_COMPATIBILITY.md)）。
    - 在部分带 `safe-delete` 保护的沙箱终端中运行全量 pytest 删除大量临时文件时，需设置 `CODEBUDDY_SAFE_DELETE_ENABLED=0` 并指定工作区外 `--basetemp` 与 `cache_dir` 以避免沙箱误拦截或残留 `.pytest-*` 临时目录。
 8. **前端包体积**：Monaco 核心编辑器仍为单个约 `4 MB` 的 chunk（`monaco-*.js`，已与业务代码拆分且仅保留 html/css/js/ts/markdown 语言定义），`ts.worker` 约 `6.9 MB`，均随安装包本地加载；尚未对编辑器做按需动态加载。
+9. **起始沙盒的项目入口与第三方脚本边界（第三批新增）**：
+   - `P01`、`P02`、`P04`、`P05`、`P06`、`P07` 的 `index.html` 入口由 `curriculum._scan_starter_dir()` 在扫描时自动合成（仓库内 `courses/starters/` 目录仍只保留原始素材文件），因此磁盘目录看不到入口文件，但沙盒、导出与发布预检拿到的都是带 `index.html` 的完整起始项目；
+   - `P12`/`P13` 的 `bootstrap.bundle.min.js`、`jquery.slim.min.js` 作为只读受保护文件保留在项目中，但 `script` 标签属于 `HARD_DENY_TAGS`，起始页面不再引用这两个脚本（Bootstrap 的 JS 交互需要学生自行实现或改用纯 CSS 方案）；
+   - `courses/starters/` 由运行时实时扫描；内容指纹（`builtin_content_fingerprint()`）已覆盖课程策略、教材原稿 `manifest.json`、内置教学提要及起始素材目录（`_starters_signature()`），起始素材增删或改动后会随新指纹自动触发换版与受保护清单重建；
+   - **窄窗口横向溢出仍属教材原有固定排版**：第三批用无头 Chromium（`playwright install chromium`）在 `375 / 768 / 1280` 三档宽度对整改前后 15 个起始页面做了逐页滚动宽度对比：整改后 **12 页持平、1 页改善（`P08/index.html` 由 825px 降至 388px，768px 档归零）、2 页小幅增加**（`P02/libai-representativeworks1.html` 29px、`P06/libai-experience1.html` 93px）。增量来源有二：第 1、2 章不开放 CSS，原先靠 `float:right` 让诗体 `<pre>` 文字绕排的写法失效；以及 `lang` 由 `en` 修正为 `zh-CN` 后中文字体度量变化。教材页面中 `2106px` 宽的插图等固定宽度元素（`P04`/`P05`/`P07`）同样保留原状——**响应式改造正是第 9 章项目 `P12` 的教学目标**，此处不代做。
+   - 起始项目的常态化复核入口为 `scripts/verify-starter-policies.py`（只读，退出码非 0 即表示存在策略违规）：它从已安装课程包的 `course_assignments` 取章节与受保护文件声明，逐文件执行 `judge_change_set`，并核对媒体素材、`.min.` 压缩库与 `P08`/`P10`/`P12` 只读模板的保护契约。
+10. **第三批新增的语义边界（使用者须知）**：
+   - **受保护文件绕过 AST 裁决**：`protected_files` 命中的文件在 `policy/patch.py` 中直接返回，既不做写范围判定也不做内容裁决，拒绝码为 `PATCH_PROTECTED`。`P12`/`P13` 的 `bootstrap.min.css`、`bootstrap.bundle.min.js`、`jquery.slim.min.js` 之所以不再报出数千项 AST 违规，是因为它们被列为只读而非被修复；若将来需要让智能体改写这类文件，必须先把它们移出 `protected_files`，并单独处理其越章写法。
+   - **媒体素材的拒绝码变化**：原先 57 个媒体文件命中的是「不在写入范围」(`PATCH_SCOPE_DENIED`)，现在命中的是「受保护文件」(`PATCH_PROTECTED`)，两者语义不同——前者暗示需要放开范围，后者表示有意只读。
+   - **`ch01` 的 `*.html` 范围是路径模式而非目录白名单**：`policy/patch.py` 用 `fnmatch` 匹配规范化相对路径，因此 `*.html` 同时命中子目录（如 `docs/sub/x.html`）；但 `ch01` 的 `html_rules.tags` 仍然生效，`<style>`、`<iframe>` 等依旧被拒。
+   - **课程版本号是内容指纹，跨环境不一致**：`BUILTIN_COURSE_VERSION` 在模块导入时求值，任何策略、教材原稿、教学提要或起始素材改动都会产生新版本号，`courses` 表因而会随每次内容改动累积多条 `frontend.builtin` 安装记录（不会静默覆盖）；指纹还取决于是否携带教材原稿——开发仓为 `0.3.1-workbench.<12位内容指纹>`，离线打包环境为另一指纹，跨环境比对版本号时需注意。
+   - **离线打包（无教材原稿）的兜底包数据不同**：此时走 `_synthesize_fallback_package`，`60` 个单元全部为 `partial`（而非开发仓的 `available 26 / partial 34`），`allowed_units` 同为 `60`，教学提要覆盖 `ch03–ch10` 且无缺口；上文所有「`available 26 / partial 34`」的实测数字只对含教材原稿环境成立。
+   - **教学提要会改写单元摘要与章级状态**：`_write_teaching_sources()` 在把 `outline_only` 单元升级为 `partial` 的同时，会把该章的 `material_state` 也写为 `partial`，并用「内置 AI 辅助教学提要」摘要覆盖原摘要字段；该摘要进入 `unit_meta` 的 FTS 文本，因此检索命中片段的措辞已被改写（对已有教材正文的 ch01/ch02 单元，只追加提要来源，不改写其状态与摘要）。

@@ -32,6 +32,7 @@
 | [probe-provider.py](probe-provider.py) | 通过环境变量（`FLA_API_BASE`、`FLA_MODEL`、`FLA_API_KEY`、`FLA_NATIVE_SCHEMA`）运行可选的真实模型 API 探测 |
 | [smoke-desktop.py](smoke-desktop.py) | 通过 CDP（`127.0.0.1:19222`）对中文路径桌面样机执行文本输入、独立 Chromium 截图及工作线程检查 |
 | [verify-process-tree.py](verify-process-tree.py) | 记录并核验 Windows 进程树在应用退出后是否全部退出 |
+| [verify-starter-policies.py](verify-starter-policies.py) | 只读巡检 P01–P13 起始项目：在临时 Workspace 中装配内置课程，从 `course_assignments` 取章节与受保护文件声明，编译章节策略后逐文件 `judge_change_set`，并核对媒体素材 / `.min.` 压缩库 / P08、P10、P12 只读模板的保护契约；数据只落 `%TEMP%`，有问题时逐条打印并以退出码 1 结束 |
 
 ---
 

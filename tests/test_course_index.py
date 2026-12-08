@@ -88,6 +88,24 @@ def test_empty_and_unrelated_queries_never_fabricate(installed):
  assert query(work," ")["results"]==[]
  assert query(work,"量子纠缠")["results"]==[]
  assert query(work,"颜色",limit=1)["results"] and len(query(work,"颜色",limit=1)["results"])==1
+def test_two_course_versions_can_be_indexed_without_chunk_id_conflict(tmp_path):
+    package_v1=builder.build_fixture(tmp_path/"package-v1")
+    package_v2=builder.build_fixture(tmp_path/"package-v2")
+    manifest_file=package_v2/"manifest.json"
+    manifest=json.loads(manifest_file.read_text(encoding="utf-8"))
+    manifest["course_version"]="0.0.2-test"
+    manifest_file.write_text(json.dumps(manifest,ensure_ascii=False),encoding="utf-8")
+    work=Workspace(tmp_path/"data","course-host")
+    try:
+     for package,version in ((package_v1,"0.0.1-test"),(package_v2,"0.0.2-test")):
+      work.dispatch("course.import",{"_authorized_path":str(package),"_host_nonce":"course-host"})
+      work.dispatch("knowledge.extract",{**COURSE,"course_version":version,"source_id":"fixture.source"})
+      built=work.dispatch("knowledge.index",{**COURSE,"course_version":version})
+      assert built["indexed_units"]==10 and built["indexed_chunks"]>=1
+     chunk_ids=[row[0] for row in work.db.execute("SELECT chunk_id FROM index_chunks WHERE chunk_id LIKE 'unit_meta:%'").fetchall()]
+     assert len(chunk_ids)==20 and len(set(chunk_ids))==20, chunk_ids[:5]
+    finally:work.close()
+
 def test_query_event_records_length_not_text(installed):
  work,_=installed;build(work);events=[];work.on_event=events.append;query(work,"颜色")
  event=[item for item in events if item["kind"]=="knowledge.queried"][0]

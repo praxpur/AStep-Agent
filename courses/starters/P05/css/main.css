@@ -5,7 +5,7 @@ a{
 
 body{
     background-color: #F9F4F0;
-    overflow-x: hidden;
+
 }
 
 header{
@@ -13,7 +13,7 @@ header{
     border-bottom: 1px solid rgba(0, 0, 0, 0.3);
     font-size: 17px;
     line-height: 60px;
-    overflow: hidden;
+
 }
 
 header nav li{

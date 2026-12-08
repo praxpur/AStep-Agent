@@ -27,8 +27,8 @@ course-package/
 
 为了在不改写原始教材目录 `courses/frontend/package/`（保持 `ch03–ch10` 为 `outline_only`、策略 `needs_review` 原状）的前提下，让三栏 IDE 工作台开箱即用支持全十章 13 项目实践与 13 角色协作，`services/agent/app/curriculum.py` 提供了静默内置装配流程（`curriculum.bootstrap` → `ensure_builtin_curriculum`）：
 
-1. **独立课程实例（`frontend.builtin@0.3.0-workbench`）**：
-   - `BUILTIN_COURSE_ID = "frontend.builtin"`、`BUILTIN_COURSE_VERSION = "0.3.0-workbench"`、`BUILTIN_COURSE_TITLE = "Web前端智能体辅助知识库（第1–10章）"`。
+1. **独立课程实例（`frontend.builtin@0.3.1-workbench.<内容指纹>`）**：
+   - `BUILTIN_COURSE_ID = "frontend.builtin"`、`BUILTIN_COURSE_BASE_VERSION = "0.3.1-workbench"`、`BUILTIN_COURSE_TITLE = "Web前端智能体辅助知识库（第1–10章）"`；`BUILTIN_COURSE_VERSION` 为 `0.3.1-workbench.<内容指纹>`，指纹由 `curriculum.builtin_content_fingerprint()` 对 `ch01–ch10` 策略、教材原稿 `manifest.json` 与内置教学提要计算得出，内容变化即自动换版并重建索引（旧版本安装记录保留，不静默覆盖）。
    - `_build_builtin_package` 首先通过 `resolve_source_package()` 查找本地 `courses/frontend/package/` 并复制至临时工作目录；若处于未随附原始教材目录的独立环境，则由 `_synthesize_fallback_package` 自动合成符合 `schema_version = 1` 校验的 10 章 13 项目基础数据包。
 2. **全十章策略与受保护模板注入（不修改原稿）**：
    - 第 1–5 章策略调用 `app/p4_policies.py` 的 `p4_policy_for(ch, include_electives=False)`（其中 `ch03` 复用第 3 章语料候选并对齐 `id="ch03.policy"`）；

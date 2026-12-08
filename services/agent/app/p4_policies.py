@@ -473,7 +473,9 @@ def _ch01_policy() -> dict[str, Any]:
             "snapshot",
             "export_site",
         ],
-        "write_scopes": ["index.html", "docs/*.md", "*.md", "*.txt"],
+        # 项目一（P01）要求学生在第 1 章就创建并改写自己的 HTML 页面，
+        # 因此 ch01 必须开放 *.html；ch02 起的其余章节在继承该范围的基础上继续累加。
+        "write_scopes": ["index.html", "*.html", "docs/*.md", "*.md", "*.txt"],
         "html_rules": {
             "tags": [
                 "html",
