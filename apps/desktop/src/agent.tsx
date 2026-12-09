@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { AnswerBody, Inline } from './answer_body';
 import { formatRpcError } from './errors';
 import RecordsMemoryRelease, { type TaskRunSummary } from './memory';
 import { RoleAvatar, getRoleTheme } from './role_icons';
@@ -79,7 +80,10 @@ type TaskProposal = {
 
 type TaskRunDetail = {
   run_id: string;
-  state?: { decisions?: Record<string, unknown> };
+  state?: {
+    decisions?: Record<string, unknown>;
+    validated?: { summary?: string; changes?: { path: string; rationale?: string }[] } | null;
+  };
   events?: { node: string; kind: string; data: Record<string, unknown>; created_at: number }[];
 };
 
@@ -343,6 +347,7 @@ function extractDiagnosticItems(diagnostic: Record<string, unknown> | null): str
   }
   if (Array.isArray(diagnostic.findings)) {
     for (const f of diagnostic.findings as Record<string, unknown>[]) {
+      if (!f || typeof f !== 'object') continue;
       const loc = f.location_verified === true && f.path && f.line
         ? `${String(f.path)} 第 ${String(f.line)} 行：`
         : (f.path ? `${String(f.path)}（行号待核对）：` : '');
@@ -377,7 +382,7 @@ function buildTurnFromRun(
   const prompt = typeof req === 'string' && req.trim() ? req.trim() : promptFallback;
   let summary = diagnostic?.summary ? String(diagnostic.summary) : '';
   if (!summary && status.status === 'waiting_apply' && prop) {
-    summary = `已生成修改提案（${prop.changes.length} 个文件），等待确认应用。`;
+    summary = detail?.state?.validated?.summary || `已生成修改提案（${prop.changes.length} 个文件），等待确认应用。`;
   } else if (!summary && status.status === 'waiting_student' && status.waiting?.decision?.prompt) {
     summary = `等待选择：${status.waiting.decision.prompt}`;
   } else if (!summary && status.status === 'completed') {
@@ -456,6 +461,7 @@ export default function AgentPanel({
 
   const freshConversationRef = React.useRef(false);
   const responseScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const responseStartRef = React.useRef<HTMLDivElement | null>(null);
   const promptInputRef = React.useRef<HTMLTextAreaElement | null>(null);
   const followUpInputRef = React.useRef<HTMLTextAreaElement | null>(null);
 
@@ -617,7 +623,14 @@ export default function AgentPanel({
   useEffect(() => {
     if (agentTab !== 'collaborate') return;
     const el = responseScrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const start = responseStartRef.current;
+    if (start && ['completed', 'failed', 'waiting_apply', 'waiting_student'].includes(activeStatus?.status || '')) {
+      // Start at the current answer, not its last line. Don't scroll the outer workbench.
+      el.scrollTop += start.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [agentTab, turns.length, activeStatus?.run_id, activeStatus?.status, imageDraft?.id, imageBusy]);
 
   function syncTextareaHeight(
@@ -979,7 +992,6 @@ export default function AgentPanel({
   const diagnostic = (activeStatus?.result?.diagnostic as Record<string, unknown> | undefined) || null;
   const disabled = busy || taskBusy || !ready;
 
-  const diagnosticItems: string[] = useMemo(() => extractDiagnosticItems(diagnostic), [diagnostic]);
 
   const traceNodes = useMemo(() => {
     const events = runDetail?.events || [];
@@ -995,6 +1007,10 @@ export default function AgentPanel({
 
   const issuesList = verdict?.issues || [];
   const propChanges = proposal?.changes || [];
+  // Only decorate authoritative staged paths; explanations never drive diff or apply.
+  const validatedProposal = proposal && runDetail?.run_id === proposal.run_id
+    ? runDetail.state?.validated : null;
+  const rationales = new Map((validatedProposal?.changes || []).map(c => [c.path, c.rationale]));
   const activeTurn = turns.find((t) => t.run_id === activeStatus?.run_id) || null;
   const previousTurns = activeStatus ? turns.filter((t) => t.run_id !== activeStatus.run_id) : turns;
   const hasContextSource = turns.length > 0 || !!activeStatus;
@@ -1749,7 +1765,7 @@ export default function AgentPanel({
                             {intentLabelForRole(turn.role_id, turn.intent)} · {STATUS_LABEL[turn.status] || turn.status} · 点击查看
                           </span>
                         </div>
-                        {turn.summary && <p className="resp-summary">{turn.summary}</p>}
+                        {turn.summary && <p className="resp-summary"><Inline value={turn.summary} /></p>}
                       </button>
                     </div>
                   ))}
@@ -1761,6 +1777,7 @@ export default function AgentPanel({
                     </div>
                   )}
 
+                  <div className="answer-start" ref={responseStartRef} aria-hidden="true" />
                   {traceNodes.length > 0 && (
                     <div className="trace-bar" aria-label="节点执行轨迹">
                       {traceNodes.map((label, i) => (
@@ -1778,11 +1795,6 @@ export default function AgentPanel({
                     const repairsCount = activeStatus.repairs ?? 0;
                     const handoffsCount = activeStatus.handoffs ?? 0;
                     const streamChars = activeStatus.stream_progress?.chars ?? 0;
-                    const rawPreview = activeStatus.stream_progress?.preview;
-                    const previewSnippet =
-                      typeof rawPreview === 'string' && rawPreview.trim()
-                        ? rawPreview.trim().slice(-240)
-                        : '';
                     return (
                       <div className="agent-card compact-card" aria-live="polite">
                         <div className="sub-head">
@@ -1804,12 +1816,7 @@ export default function AgentPanel({
                           </div>
                         </div>
                         {streamChars > 0 ? (
-                          <>
-                            <p className="muted">已接收 {streamChars} 字符</p>
-                            {previewSnippet && (
-                              <pre className="code-preview explain-code-block">{previewSnippet}</pre>
-                            )}
-                          </>
+                          <p className="muted">已接收 {streamChars} 字符，正在整理回答…</p>
                         ) : (
                           <p className="muted">
                             {activeStatus.status === 'queued'
@@ -1866,7 +1873,8 @@ export default function AgentPanel({
                         <strong>待确认修改提案（{proposal.changes.length} 个文件）</strong>
                         <span className="badge ok">AST 裁决 {proposal.verdict.status}</span>
                       </div>
-                      <p className="muted">在写入项目前，请先对比文件差异并确认；应用时将自动保存安全快照。</p>
+                      {validatedProposal?.summary && <p className="answer-lead"><Inline value={validatedProposal.summary} /></p>}
+                      <p className="muted">尚未写入。先查看文件差异，再决定是否应用。</p>
                       <div className="scroll-list">
                         {propChanges.map((ch) => (
                           <button
@@ -1875,9 +1883,11 @@ export default function AgentPanel({
                             className="diff-file-row"
                             onClick={() => onViewProposalDiff(proposal.diff, ch.path)}
                           >
-                            <span className="badge">{ch.kind}</span>
-                            <span className="tree-name">{ch.path}</span>
-                            <small>{ch.bytes}B · 查看Diff</small>
+                            <span className="badge">{ch.kind === 'write' ? '写入' : ch.kind === 'delete' ? '删除' : ch.kind}</span>
+                            <span className="answer-file"><code>{ch.path}</code>
+                              {rationales.get(ch.path) && <small><Inline value={rationales.get(ch.path)!} /></small>}
+                            </span>
+                            <small>{ch.bytes} B · 查看差异</small>
                           </button>
                         ))}
                       </div>
@@ -1928,17 +1938,14 @@ export default function AgentPanel({
                       Array.isArray(diagnostic.visual_notes);
                     const exampleCode =
                       typeof diagnostic.example_code === 'string' ? diagnostic.example_code.trim() : '';
-                    const keyPoints = Array.isArray(diagnostic.key_points)
-                      ? (diagnostic.key_points as string[])
-                      : [];
-                    const nextSteps = Array.isArray(diagnostic.next_steps)
-                      ? (diagnostic.next_steps as string[])
-                      : [];
+                    const noChange = activeStatus.intent === 'generate' && !isExplain && !isDesign && !Array.isArray(diagnostic.findings);
                     return (
                       <div className={`agent-card compact-card${isExplain ? ' explain-card' : ''}`}>
                         <div className="sub-head">
                           <strong>
-                            {isExplain
+                            {noChange
+                              ? '未生成修改'
+                              : isExplain
                               ? activeStatus.role_id === 'asset'
                                 ? '项目素材查看与解读'
                                 : '全项目教学答疑'
@@ -1949,7 +1956,9 @@ export default function AgentPanel({
                               : '代码与环境诊断报告'}
                           </strong>
                           <span className={`badge${isExplain ? ' ok' : ''}`}>
-                            {isExplain
+                            {noChange
+                              ? '未写入'
+                              : isExplain
                               ? activeStatus.role_id === 'asset'
                                 ? '素材解读 · 不改文件'
                                 : INTENT_META.explain.badge
@@ -1960,31 +1969,18 @@ export default function AgentPanel({
                               : INTENT_META.diagnose.badge}
                           </span>
                         </div>
-                        <p className="resp-summary">{String(diagnostic.summary || '')}</p>
-                        {isExplain ? (
-                          <div className="explain-body">
-                            {typeof diagnostic.explanation === 'string' && diagnostic.explanation.trim() && (
-                              <p className="explain-text">{diagnostic.explanation.trim()}</p>
-                            )}
-                            {keyPoints.length > 0 && (
-                              <ul className="compact-issues">
-                                {keyPoints.map((kp, idx) => (
-                                  <li key={idx}>要点：{kp}</li>
-                                ))}
-                              </ul>
-                            )}
-                            {exampleCode && (
-                              <div className="explain-code-wrap">
-                                <pre className="explain-code-block">
-                                  <code>{exampleCode}</code>
-                                </pre>
+                        {noChange ? <p className="answer-lead"><Inline value={String(diagnostic.summary || '')} /></p> : (
+                          <AnswerBody data={diagnostic} kind={isExplain ? 'explain' : isDesign ? 'design' : 'diagnose'}
+                            exampleActions={exampleCode ? (
                                 <div className="mini-actions">
                                   <button
                                     type="button"
                                     className="mini-btn"
                                     onClick={() => {
-                                      void navigator.clipboard?.writeText(exampleCode);
-                                      onNotice('已复制示例代码/命令');
+                                      if (!navigator.clipboard) { onNotice('无法复制，请手动选中示例代码。'); return; }
+                                      void navigator.clipboard.writeText(exampleCode).then(
+                                        () => onNotice('已复制示例代码/命令'), () => onNotice('无法复制，请手动选中示例代码。')
+                                      );
                                     }}
                                   >
                                     复制示例
@@ -2005,25 +2001,10 @@ export default function AgentPanel({
                                     </button>
                                   )}
                                 </div>
-                              </div>
-                            )}
-                            {nextSteps.length > 0 && (
-                              <ul className="compact-issues">
-                                {nextSteps.map((ns, idx) => (
-                                  <li key={idx}>下一步：{ns}</li>
-                                ))}
-                              </ul>
-                            )}
-                          </div>
-                        ) : (
+                            ) : undefined} />
+                        )}
+                        {!isExplain && !noChange && (
                           <>
-                            {diagnosticItems.length > 0 && (
-                              <ul className="compact-issues">
-                                {diagnosticItems.map((line, idx) => (
-                                  <li key={idx}>{line}</li>
-                                ))}
-                              </ul>
-                            )}
                             <div className="mini-actions">
                               <button
                                 type="button"

@@ -2029,7 +2029,7 @@ class TaskService:
         if not rows:
             return ""
         lines: list[str] = []
-        for idx, row in enumerate(reversed(rows), start=1):
+        for row in reversed(rows):
             pub = self._row_public(row)
             try:
                 stored = json.loads(row["result"]) if row["result"] else {}
@@ -2037,6 +2037,10 @@ class TaskService:
                 stored = {}
             inner = stored.get("state") if isinstance(stored.get("state"), dict) else {}
             decs = inner.get("decisions") if isinstance(inner.get("decisions"), dict) else {}
+            # Start a new history window without dropping its opening turn.
+            if decs.get("fresh_conversation") == "1":
+                lines.clear()
+            idx = len(lines) + 1
             req = str(decs.get("student_request") or "").strip()
             output = stored.get("output") if isinstance(stored.get("output"), dict) else {}
             diag = output.get("diagnostic") if isinstance(output.get("diagnostic"), dict) else {}

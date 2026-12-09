@@ -160,6 +160,32 @@ def test_diagnose_completes_without_staging(desk):
     assert starts[-2:] == ["record_evidence", "finish"]
 
 
+def test_automatic_history_stops_at_latest_fresh_conversation(desk):
+    work, tmp_path = desk
+    project = create_project(work, tmp_path)
+    model = FakeModel([diagnostic_report() for _ in range(4)])
+    service = TaskService(work, model=model, policy=make_policy())
+    # No explicit conversation_context: exercise the backend's persisted history.
+    requests = [
+        {"student_request": "old-session-heading"},
+        {"student_request": "old-session-followup"},
+        {"student_request": "new-session-image", "fresh_conversation": "1"},
+        {"student_request": "new-session-followup"},
+    ]
+    for decisions in requests:
+        row = service.start(
+            project["project_id"], "", "P03", "collaborate", "diagnose", decisions
+        )
+        assert row["status"] == "completed"
+
+    assert "old-session-heading" in model.calls[1]["messages"][1]["content"]
+    assert "old-session-heading" not in model.calls[2]["messages"][1]["content"]
+    followup = model.calls[3]["messages"][1]["content"]
+    assert "new-session-image" in followup
+    assert "old-session-heading" not in followup
+    assert "old-session-followup" not in followup
+
+
 def test_stale_revision_blocks_apply_without_overwrite(desk):
     work, tmp_path = desk
     project = create_project(work, tmp_path)
