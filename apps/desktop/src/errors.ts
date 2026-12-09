@@ -6,6 +6,7 @@ const FRIENDLY_CODES: Record<string, string> = {
   BROWSER_UNAVAILABLE: '内置浏览器组件缺失或已损坏，预览/响应式/逻辑沙箱暂不可用；本地编辑、快照与导出不受影响。',
   TOOL_TIMEOUT: '独立浏览器运行超时，工作进程树已安全终止；请检查页面脚本是否存在死循环。',
   PROVIDER_NOT_CONFIGURED: '尚未保存模型 API 密钥；请先打开“模型与设置”填写 HTTPS 或本机回环（127.0.0.1/localhost）地址、模型 ID 与密钥。',
+  PROVIDER_KEY_REENTRY_REQUIRED: 'API 地址已更换。请重新输入新地址的密钥，或勾选删除已保存的密钥；旧密钥不会发送到新地址。',
   PROVIDER_CONFIG: '模型地址格式无效：远程接口必须使用无凭据 HTTPS，仅本机 127.0.0.1 / localhost / [::1] 允许使用 HTTP；同时请填写有效的模型 ID。',
   AUTH_FAILED: '模型 API 认证失败，请核对模型密钥与接口权限后重试。',
   RATE_LIMITED: '模型接口触发限流，请稍后再试。',

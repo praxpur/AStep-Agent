@@ -21,24 +21,35 @@ from .runtime.service import TaskService
 from .workspace import Workspace,only as workspace_only
 import secrets
 from .storage import SCHEMA_VERSION
-WORKSPACE_METHODS={"knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","project.create","project.open","project.close","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.config.save","provider.probe","preview.capture"}
+WORKSPACE_METHODS={"knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","project.create","project.open","project.close","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.list","provider.select","provider.config.save","provider.probe","preview.capture"}
 # P3–P6 任务编排与章节工具：模型密钥仍只由主进程临时注入，UI 不能自带凭据。
-TASK_PARAMS={"task.start":{"project_id","installation_id","assignment_id","mode","intent","decisions","_api_key","_host_nonce"},"task.status":{"run_id"},"task.cancel":{"run_id"},"task.decide":{"run_id","decision_id","value","_api_key","_host_nonce"},"task.proposal":{"run_id"},"task.apply":{"run_id","proposal_id","confirm_token"},"task.runs":{"project_id"},"task.run":{"run_id"}}
+TASK_PARAMS={"task.start":{"project_id","installation_id","assignment_id","mode","intent","decisions","_api_key","_host_nonce","_provider"},"task.status":{"run_id"},"task.cancel":{"run_id"},"task.decide":{"run_id","decision_id","value","_api_key","_host_nonce","_provider"},"task.proposal":{"run_id"},"task.apply":{"run_id","proposal_id","confirm_token"},"task.runs":{"project_id"},"task.run":{"run_id"}}
 P4_P5_METHODS={"git.detect","git.status","project.derive","preview.responsive","preview.storage_verify","logic.run_cases"}
 P6_METHODS={"memory.list","memory.toggle","memory.record","memory.confirm","memory.reject","memory.edit","memory.state.set","memory.delete","memory.reset","release.check","release.adapters","release.export"}
 WORKBENCH_METHODS={"curriculum.bootstrap","curriculum.init_starter","curriculum.open_sandbox","preview.live","workspace.tools.get","workspace.tools.save","workspace.open_external","git.setup","terminal.exec"}
 TASK_METHODS=set(TASK_PARAMS)
 IMAGE_METHODS={"image.generate","image.chunk","image.discard","image.import"}
 METHODS=IMAGE_METHODS|WORKSPACE_METHODS|TASK_METHODS|P4_P5_METHODS|P6_METHODS|WORKBENCH_METHODS|{"system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","system.shutdown"}
+def _request_provider(p,work):
+    # Bind the key to the host's snapshot, never a newly selected or edited endpoint.
+    binding=p.get("_provider")
+    if binding is None:return work.provider_get()  # direct sidecar tests / legacy host
+    if not isinstance(binding,dict) or not isinstance(binding.get("id"),str):raise Fault("INVALID_PARAMS","模型配置快照无效")
+    config=work.provider_get(binding["id"])
+    if binding!={field:config[field] for field in ("id","base_url","model","native_schema")}:
+        raise Fault("PROVIDER_CHANGED","配置已更改，请重试")
+    return config
 def _attach_task_model(p,work,service):
     key=p.get("_api_key","")
     if key or "_host_nonce" in p or "_api_key" in p:
         if not work.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")),work.host_nonce):
             raise Fault("AUTHORIZATION_REQUIRED","模型密钥仅由系统凭据临时注入")
+    if "_provider" in p and not key:
+        raise Fault("PROVIDER_NOT_CONFIGURED","当前模型没有保存密钥")
     if key:
         if not isinstance(key,str) or len(key)>8192:
             raise Fault("INVALID_PARAMS","模型密钥格式不合法")
-        config=work.provider_get()
+        config=_request_provider(p,work)
         if config.get("status")!="configured":
             raise Fault("PROVIDER_CONFIG","未配置模型地址与模型名")
         previous=getattr(service,"model",None)
@@ -238,13 +249,13 @@ async def dispatch(req,tasks,work):
         params_only(p,["target","project_id","path","entry"])
         return open_external_tool(work,p)
     if m=="image.generate":
-        params_only(p,["project_id","prompt","_api_key","_host_nonce"])
+        params_only(p,["project_id","prompt","_api_key","_host_nonce","_provider"])
         if not work.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")), work.host_nonce):
             raise Fault("AUTHORIZATION_REQUIRED","需要主进程注入凭据")
         project_id=text_param(p,"project_id",limit=128)
         prompt=text_param(p,"prompt",limit=2000)
         _,_,_,rev=work.current(project_id)
-        config=work.provider_get()
+        config=_request_provider(p,work)
         result=await generate_image(config.get("base_url",""),p.get("_api_key",""),prompt)
         return work.image_drafts.add(project_id,rev,prompt,result)
     if m in {"image.chunk","image.discard","image.import"}:
@@ -274,11 +285,13 @@ async def dispatch(req,tasks,work):
         result.update(path=name,source_review="unknown" if license_val=="unknown" else "recorded",model=item["result"]["model"])
         return result
     if m=="provider.probe":
-        workspace_only(p,{"_api_key","_host_nonce"})
+        workspace_only(p,{"_api_key","_host_nonce","_provider"})
         if not work.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")),work.host_nonce):raise Fault("AUTHORIZATION_REQUIRED","模型密钥仅由系统凭据临时注入")
-        config=work.provider_get()
+        config=_request_provider(p,work)
         result=await probe(config.get("base_url",""),config.get("model",""),p.get("_api_key",""),config.get("native_schema",True))
-        if result.get("status")=="ok":work.db.execute("UPDATE providers SET verified=? WHERE id='primary'",(json.dumps(result["capabilities"]),));work.db.commit()
+        if result.get("status")=="ok":
+            work.db.execute("UPDATE providers SET verified=? WHERE id=? AND base_url=? AND model=? AND native_schema=?",(json.dumps(result["capabilities"]),config["id"],config["base_url"],config["model"],int(config["native_schema"])))
+            work.db.commit()
         return result
     if m in TASK_METHODS:return task_dispatch(m,p,work,background=getattr(work,"background_task_dispatch",False))
     if m in WORKSPACE_METHODS:return work.dispatch(m,p)

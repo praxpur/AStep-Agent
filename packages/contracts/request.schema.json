@@ -45,6 +45,8 @@
         "workspace.get",
         "workspace.events",
         "provider.get",
+        "provider.list",
+        "provider.select",
         "provider.config.save",
         "provider.probe",
         "preview.capture",

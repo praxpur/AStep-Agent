@@ -272,20 +272,31 @@ class Workspace:
   (target/"SOURCE_MANIFEST.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
   if revision(self.scan(root))!=rev:raise Fault("REVISION_CONFLICT","导出期间项目发生变化，保留的独立副本未标记成功")
   self.emit(id,"project.exported",{"revision":rev,"file_count":len(files)});return {"status":"exported","destination":str(target),"revision":rev,"file_count":len(files),"deployment":"not_configured"}
- def provider_get(self):
-  row=self.db.execute("SELECT * FROM providers WHERE id='primary'").fetchone()
-  if not row:return {"status":"not_configured","id":"primary","base_url":"","model":"","native_schema":True,"secret_configured":False,"capabilities":{}}
-  return {"status":"configured","id":"primary","base_url":row["base_url"],"model":row["model"],"native_schema":bool(row["native_schema"]),"secret_reference":row["secret_reference"],"secret_configured":bool(row["secret_reference"] and row["secret_reference"]!="not_configured"),"capabilities":json.loads(row["verified"])}
+ def provider_get(self,profile_id=None):
+  id=profile_id if profile_id is not None else self.setting("active_provider") or "primary"
+  if not isinstance(id,str) or not re.fullmatch(r"primary|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",id):raise Fault("INVALID_PARAMS","模型配置编号无效")
+  row=self.db.execute("SELECT * FROM providers WHERE id=?",(id,)).fetchone()
+  if not row:return {"status":"not_configured","id":id,"base_url":"","model":"","native_schema":True,"secret_configured":False,"capabilities":{}}
+  return {"status":"configured","id":id,"base_url":row["base_url"],"model":row["model"],"native_schema":bool(row["native_schema"]),"secret_reference":row["secret_reference"],"secret_configured":row["secret_reference"]!="not_configured","capabilities":json.loads(row["verified"])}
+ def provider_list(self):
+  return {"active":self.provider_get(),"profiles":[dict(row) for row in self.db.execute("SELECT id,model,base_url FROM providers ORDER BY rowid")]}
+ def provider_select(self,p):
+  only(p,{"id"});id=string(p,"id",limit=36)
+  if self.provider_get(id)["status"]!="configured":raise Fault("PROVIDER_NOT_CONFIGURED","未找到此模型配置")
+  self.setting("active_provider",id);return self.provider_list()
  def provider_save(self,p):
-  only(p,{"base_url","model","native_schema","secret_reference","_host_nonce"})
+  only(p,{"id","base_url","model","native_schema","secret_reference","_host_nonce"})
   if not self.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")),self.host_nonce):raise Fault("AUTHORIZATION_REQUIRED","配置仅由主进程设置")
+  id=self.provider_get(p.get("id","primary"))["id"]
   base=string(p,"base_url",limit=2000);model=string(p,"model",limit=256)
   allowed,_=is_allowed_provider_url(base)
   if not allowed:raise Fault("PROVIDER_CONFIG","必须是无凭据HTTPS地址或本机回环HTTP地址")
   native=p.get("native_schema",True)
   if type(native) is not bool:raise Fault("INVALID_PARAMS","native_schema必须为布尔值")
-  ref=string(p,"secret_reference",default="windows-credential:primary",limit=200)
-  self.db.execute("INSERT INTO providers(id,base_url,model,native_schema,secret_reference) VALUES('primary',?,?,?,?) ON CONFLICT(id) DO UPDATE SET base_url=excluded.base_url,model=excluded.model,native_schema=excluded.native_schema,secret_reference=excluded.secret_reference,verified='{}'",(base.rstrip("/"),model,int(native),ref));self.db.commit();self.emit(None,"provider.configured",{"provider_id":"primary"});return self.provider_get()
+  ref=string(p,"secret_reference",default=f"windows-credential:{id}",limit=200)
+  if ref!="not_configured" and not re.fullmatch(r"windows-credential:"+re.escape(id)+r"(?:/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?",ref):raise Fault("INVALID_PARAMS","凭据不属于此模型配置")
+  self.db.execute("INSERT INTO providers(id,base_url,model,native_schema,secret_reference) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET base_url=excluded.base_url,model=excluded.model,native_schema=excluded.native_schema,secret_reference=excluded.secret_reference,verified='{}'",(id,base.rstrip("/"),model,int(native),ref))
+  self.setting("active_provider",id);self.emit(None,"provider.configured",{"provider_id":id});return self.provider_get(id)
  def dispatch(self,method,p):
   if method=="knowledge.extract":return self.courses.library.extract(p)
   if method=="knowledge.source":return self.courses.library.info(p)
@@ -313,7 +324,9 @@ class Workspace:
   if method=="snapshot.restore":return self.restore(p)
   if method=="asset.import":return self.import_asset(p)
   if method=="export.site":return self.export(p)
-  if method=="provider.get":only(p,[]);return self.provider_get()
+  if method=="provider.get":only(p,{"id"});return self.provider_get(p.get("id"))
+  if method=="provider.list":only(p,[]);return self.provider_list()
+  if method=="provider.select":return self.provider_select(p)
   if method=="provider.config.save":return self.provider_save(p)
   if method=="workspace.get":only(p,[]);return {"workspace":self.setting("workspace"),"schema_version":SCHEMA_VERSION,"database_id":self.database_id,"projects":self.list_projects()}
   if method=="workspace.events":
