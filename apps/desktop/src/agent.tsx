@@ -257,6 +257,15 @@ function defaultIntentForRole(role: RoleInfo | null): AgentIntent {
   return 'diagnose';
 }
 
+function intentsForRole(role: RoleInfo | null): AgentIntent[] {
+  if (!role) return CARD_INTENT_ORDER;
+  if (role.id === 'tutor') return ['explain'];
+  const allowed = CARD_INTENT_ORDER.filter((item) =>
+    role.outputs.includes(INTENT_META[item].outputType)
+  );
+  return allowed.length > 0 ? allowed : ['diagnose'];
+}
+
 function inferIntentFromPrompt(promptBody: string, fallback: AgentIntent): AgentIntent {
   if (!promptBody) return fallback;
   const hasCodeEditVerb = /(编写|生成|修改|改写|创建|搭建|添加|补全|实现|写一个|重构|加上|帮我写|帮我改|帮我做)/.test(
@@ -442,6 +451,8 @@ export default function AgentPanel({
     if (selectedRoleId && chapterRoleIds.includes(selectedRoleId)) return roleMap.get(selectedRoleId)!;
     return chapter && roleMap.has(chapter.lead_role) ? roleMap.get(chapter.lead_role)! : (curriculum?.roles[0] || null);
   }, [roleMap, selectedRoleId, chapterRoleIds, chapter, curriculum]);
+
+  const roleIntents = useMemo(() => intentsForRole(activeRole), [activeRole]);
 
   // 若当前章节已变化且选中角色不在本章允许名单中，自动回退到本章主责角色
   useEffect(() => {
@@ -710,17 +721,17 @@ export default function AgentPanel({
       chosenIntent = 'explain';
       if (intent !== 'explain') setIntent('explain');
     } else if (chosenRoleId === 'review' && !override?.intent) {
-      if (!manualIntent) {
-        chosenIntent = 'diagnose';
-        if (intent !== 'diagnose') setIntent('diagnose');
-      }
+      chosenIntent = 'diagnose';
+      if (intent !== 'diagnose') setIntent('diagnose');
     } else if (chosenRoleId === 'asset' && !override?.intent) {
+      let nextAssetIntent: AgentIntent =
+        chosenIntent === 'design' || chosenIntent === 'diagnose' ? chosenIntent : 'diagnose';
       if (!manualIntent && promptBody.length > 0) {
-        const inferred = inferIntentFromPrompt(promptBody, chosenIntent);
-        const nextAssetIntent: AgentIntent = inferred === 'design' ? 'design' : 'diagnose';
-        chosenIntent = nextAssetIntent;
-        if (intent !== nextAssetIntent) setIntent(nextAssetIntent);
+        const inferred = inferIntentFromPrompt(promptBody, nextAssetIntent);
+        nextAssetIntent = inferred === 'design' ? 'design' : 'diagnose';
       }
+      chosenIntent = nextAssetIntent;
+      if (intent !== nextAssetIntent) setIntent(nextAssetIntent);
     } else if (!override?.intent && promptBody.length > 0) {
       const inferred = inferIntentFromPrompt(promptBody, chosenIntent);
       if (inferred === 'explain' && (!manualIntent || chosenIntent === 'generate')) {
@@ -1113,10 +1124,14 @@ export default function AgentPanel({
                     <p className="intent-desc-line">
                       专职功能：全项目教学答疑 — {INTENT_META.explain.desc}
                     </p>
+                  ) : roleIntents.length <= 1 ? (
+                    <p className="intent-desc-line">
+                      专职功能：只读{INTENT_META[roleIntents[0]].label} — {INTENT_META[roleIntents[0]].desc}
+                    </p>
                   ) : (
                     <>
                       <div className="card-intent-bar" role="group" aria-label="选择卡片功能">
-                        {CARD_INTENT_ORDER.map((itemIntent) => {
+                        {roleIntents.map((itemIntent) => {
                           const active = intent === itemIntent;
                           return (
                             <button
@@ -1133,12 +1148,7 @@ export default function AgentPanel({
                           );
                         })}
                       </div>
-                      <p className="intent-desc-line">
-                        {activeIntentMeta.desc}
-                        {intent === 'generate' && !activeRole.outputs.includes('patch_proposal')
-                          ? '（将保留本卡片视角，由当前章节主责权限出 Diff）'
-                          : ''}
-                      </p>
+                      <p className="intent-desc-line">{activeIntentMeta.desc}</p>
                     </>
                   )}
                 </div>
@@ -1949,9 +1959,17 @@ export default function AgentPanel({
                                 className="mini-btn primary"
                                 disabled={disabled || !project}
                                 onClick={() => {
+                                  const targetRoleId =
+                                    activeRole && activeRole.outputs.includes('patch_proposal')
+                                      ? activeRole.id
+                                      : chapter?.lead_role || 'visual';
+                                  if (targetRoleId !== activeRole?.id) {
+                                    onSelectRole(targetRoleId);
+                                  }
                                   setIntent('generate');
                                   setManualIntent(true);
                                   void startTask({
+                                    roleId: targetRoleId,
                                     intent: 'generate',
                                     promptText: isDesign
                                       ? `请严格按照刚才的「${String(diagnostic.summary || '设计方案')}」生成可应用代码提案。`
@@ -2034,9 +2052,9 @@ export default function AgentPanel({
                     );
                   })}
                 </div>
-                {activeRole?.id !== 'tutor' && (
+                {roleIntents.length > 1 && (
                   <div className="followup-intent-bar" role="group" aria-label="切换后续功能">
-                    {CARD_INTENT_ORDER.map((itemIntent) => {
+                    {roleIntents.map((itemIntent) => {
                       const active = intent === itemIntent;
                       return (
                         <button
