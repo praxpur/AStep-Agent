@@ -3688,3 +3688,24 @@ button:disabled {
   flex: 1 1 180px;
   width: auto;
 }
+
+/* Output follows reading order; don't turn every field into a badge or a card. */
+.answer-reading, .answer-section, .answer-file { min-width: 0; }
+.answer-reading { display: grid; gap: 1rem; color: var(--text-primary); }
+.answer-reading p, .answer-lead, .answer-section li, .answer-file { overflow-wrap: anywhere; }
+.answer-lead, .answer-section p { margin: 0; line-height: 1.65; white-space: pre-line; }
+.answer-lead { font-weight: 600; }
+.answer-section { border-top: 1px solid var(--border-subtle); padding-top: .75rem; }
+.answer-section h4 { margin: 0 0 .45rem; font-size: .88rem; color: var(--text-secondary); }
+.answer-section p + p, .answer-section pre + p, .answer-section details { margin-top: .45rem; }
+.answer-reading ul, .answer-reading ol { margin: 0; padding-inline-start: 1.45em; line-height: 1.65; }
+.answer-reading li + li { margin-top: .3rem; }
+.answer-reading pre { min-width: 0; max-width: 100%; overflow-x: auto; margin: .4rem 0; padding: .65rem;
+  background: var(--bg-surface-alt); border: 1px solid var(--border-subtle); border-radius: 4px; white-space: pre; }
+.answer-reading code, .answer-file code { font-family: ui-monospace, Consolas, monospace; }
+.answer-reading :not(pre) > code, .answer-lead code { padding: 0 .2em; background: var(--bg-surface-soft); }
+.answer-reading summary { cursor: pointer; color: var(--accent-text); }
+.answer-reading details > ul { margin-top: .35rem; }
+.answer-findings small, .answer-label { color: var(--text-secondary); }
+.answer-file { flex: 1; text-align: start; }
+.answer-file small { display: block; white-space: normal; }
