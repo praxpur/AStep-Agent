@@ -362,3 +362,63 @@ def test_native_schema_false_injects_schema_without_mutating_messages():
     assert captured_bodies[1]["messages"][0]["role"] == "system"
     assert "输出 JSON Schema 约束" in captured_bodies[1]["messages"][0]["content"]
     assert captured_bodies[2]["messages"][0]["content"] == "已有 JSON Schema 说明"
+
+
+def test_multimodal_messages_and_auto_fallback_to_text_only():
+    captured_bodies: list[dict] = []
+
+    def vision_ok_handler(request: httpx.Request) -> httpx.Response:
+        captured_bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps({"summary": "图片清晰"})}}]},
+        )
+
+    multimodal_msgs = [
+        {"role": "system", "content": "你是全局素材助手。"},
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "看看目录内的素材如何"},
+                {"type": "text", "text": "【项目图片素材：images/logo.png (PNG 89x60, 31852 字节)】"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}},
+            ],
+        },
+    ]
+
+    client = _client(vision_ok_handler)
+    try:
+        res = client.complete(multimodal_msgs, {"type": "object"})
+    finally:
+        client.close()
+
+    assert res == {"summary": "图片清晰"}
+    assert isinstance(captured_bodies[0]["messages"][1]["content"], list)
+    assert captured_bodies[0]["messages"][1]["content"][2]["type"] == "image_url"
+
+    # 若上游模型不支持 image_url 并返回 422/400，应自动剥离 image_url 并降级为纯文本重试
+    fallback_bodies: list[dict] = []
+
+    def text_only_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        fallback_bodies.append(body)
+        if isinstance(body["messages"][1]["content"], list):
+            return httpx.Response(422, json={"error": {"message": "image_url is not supported by this model"}})
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps({"summary": "已按纯文本元数据作答"})}}]},
+        )
+
+    fallback_client = _client(text_only_handler)
+    try:
+        res2 = fallback_client.complete(multimodal_msgs, {"type": "object"})
+    finally:
+        fallback_client.close()
+
+    assert res2 == {"summary": "已按纯文本元数据作答"}
+    assert len(fallback_bodies) == 2
+    assert isinstance(fallback_bodies[0]["messages"][1]["content"], list)
+    assert isinstance(fallback_bodies[1]["messages"][1]["content"], str)
+    assert "看看目录内的素材如何" in fallback_bodies[1]["messages"][1]["content"]
+    assert "不支持多模态图片直读" in fallback_bodies[1]["messages"][1]["content"]
+    assert "data:image/png;base64" not in fallback_bodies[1]["messages"][1]["content"]

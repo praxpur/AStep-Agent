@@ -12,10 +12,12 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from contextlib import contextmanager
 import difflib
 import json
 import re
+import struct
 import threading
 import time
 import uuid
@@ -80,6 +82,90 @@ def _jsonable(value: Any) -> Any:
     if isinstance(value, (set, frozenset)):
         return sorted(_jsonable(item) for item in value)
     return str(value)
+
+
+_IMAGE_MAGIC_EXT_FORMAT = {
+    ".png": "PNG",
+    ".jpg": "JPEG",
+    ".jpeg": "JPEG",
+    ".gif": "GIF",
+    ".webp": "WEBP",
+    ".ico": "ICO",
+}
+
+
+def _inspect_image_header(data: bytes, ext: str = "") -> dict[str, Any]:
+    """根据魔数（而非扩展名）解析图片真实编码格式、MIME 与像素宽高。"""
+    fmt = ""
+    mime = ""
+    width: int | None = None
+    height: int | None = None
+
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        fmt, mime = "PNG", "image/png"
+        if len(data) >= 24 and data[12:16] == b"IHDR":
+            width, height = struct.unpack(">II", data[16:24])
+    elif data[:6] in (b"GIF87a", b"GIF89a"):
+        fmt, mime = "GIF", "image/gif"
+        if len(data) >= 10:
+            width, height = struct.unpack("<HH", data[6:10])
+    elif len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        fmt, mime = "WEBP", "image/webp"
+        chunk_id = data[12:16]
+        if chunk_id == b"VP8 " and len(data) >= 30 and data[23:26] == b"\x9d\x01\x2a":
+            raw_w, raw_h = struct.unpack("<HH", data[26:30])
+            width, height = raw_w & 0x3FFF, raw_h & 0x3FFF
+        elif chunk_id == b"VP8L" and len(data) >= 25 and data[20] == 0x2F:
+            b0, b1, b2, b3 = data[21:25]
+            width = 1 + (((b1 & 0x3F) << 8) | b0)
+            height = 1 + (((b3 & 0x0F) << 10) | (b2 << 2) | ((b1 & 0xC0) >> 6))
+        elif chunk_id == b"VP8X" and len(data) >= 30:
+            width = 1 + int.from_bytes(data[24:27], "little")
+            height = 1 + int.from_bytes(data[27:30], "little")
+    elif len(data) >= 6 and data[:4] == b"\x00\x00\x01\x00":
+        fmt, mime = "ICO", "image/x-icon"
+        if len(data) >= 22:
+            width = data[6] or 256
+            height = data[7] or 256
+    elif len(data) >= 4 and data[:2] == b"\xff\xd8":
+        fmt, mime = "JPEG", "image/jpeg"
+        pos = 2
+        n = len(data)
+        while pos + 3 < n:
+            if data[pos] != 0xFF:
+                pos += 1
+                continue
+            while pos < n and data[pos] == 0xFF:
+                pos += 1
+            if pos >= n:
+                break
+            marker = data[pos]
+            pos += 1
+            if marker in (0x00, 0x01) or 0xD0 <= marker <= 0xD8:
+                continue
+            if marker in (0xD9, 0xDA):
+                break
+            if pos + 2 > n:
+                break
+            seg_len = struct.unpack(">H", data[pos : pos + 2])[0]
+            if seg_len < 2 or pos + seg_len > n:
+                break
+            if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC) and seg_len >= 7:
+                height, width = struct.unpack(">HH", data[pos + 3 : pos + 7])
+                break
+            pos += seg_len
+
+    info: dict[str, Any] = {}
+    if fmt:
+        info["format"] = fmt
+        info["mime"] = mime
+    if width is not None and height is not None and 1 <= width <= 65535 and 1 <= height <= 65535:
+        info["width"] = width
+        info["height"] = height
+    expected = _IMAGE_MAGIC_EXT_FORMAT.get(ext.lower())
+    if expected and fmt and fmt != expected:
+        info["extension_mismatch"] = True
+    return info
 
 
 class PatchApplyError(Exception):
@@ -432,13 +518,16 @@ class TaskService:
         if not state.get("base_revision"):
             state["base_revision"] = revision
         context = dict(state.get("context") or {})
-        context["project_files"] = sorted(rel for rel in manifest if not is_reference_answer(rel))
-        context["project_assets"] = self._collect_project_assets(state["project_id"], root, manifest)
-        context["project_root"] = str(root)
-        context["current_revision"] = revision
-        context["assignment"] = self._assignment_context(
+        assignment_ctx = self._assignment_context(
             state.get("installation_id", ""), state.get("assignment_id", "")
         )
+        context["project_files"] = sorted(rel for rel in manifest if not is_reference_answer(rel))
+        context["project_assets"] = self._collect_project_assets(
+            state["project_id"], root, manifest, assignment=assignment_ctx
+        )
+        context["project_root"] = str(root)
+        context["current_revision"] = revision
+        context["assignment"] = assignment_ctx
         try:
             context["git_status"] = git_status_summary(root)
         except Exception:
@@ -450,13 +539,29 @@ class TaskService:
         tools = self._policy_tools(state)
         decisions = state.get("decisions") if isinstance(state.get("decisions"), dict) else {}
         student_req = str(decisions.get("student_request") or "").strip()
-        need_excerpts = state.get("intent") != "explain" or any(
-            kw in student_req.lower()
-            for kw in (".html", ".css", ".js", "index", "style", "app.js", "代码", "报错", "错误", "行")
+        role_is_asset = (
+            state.get("role_id") == "asset"
+            or decisions.get("preferred_role") == "asset"
+        )
+        need_excerpts = (
+            state.get("intent") != "explain"
+            or role_is_asset
+            or any(
+                kw in student_req.lower()
+                for kw in (
+                    ".html", ".htm", ".css", ".js", ".txt", ".md",
+                    "index", "style", "app.js", "代码", "报错", "错误", "行",
+                    "素材", "图片", "配图", "图像", "目录", "问卷",
+                )
+            )
         )
         if (tools is None or "read_project" in tools) and need_excerpts:
             excerpts = self._read_excerpts(
-                root, manifest, student_req, prefer_page=state.get("intent") == "generate"
+                root,
+                manifest,
+                student_req,
+                prefer_page=state.get("intent") == "generate",
+                prefer_materials=role_is_asset,
             )
             context["file_excerpts"] = excerpts
             context["truncated_files"] = self._collect_truncated_files(root, manifest, excerpts)
@@ -751,6 +856,7 @@ class TaskService:
         for _ in range(4):
             self._guard(state["run_id"])
             budget.spend_model()
+            vision_attachments = self._collect_vision_attachments(state, role_id)
             messages = build_messages(
                 role_id,
                 intent=state["intent"],
@@ -758,6 +864,7 @@ class TaskService:
                 context=state.get("context") or {},
                 feedback=state.get("feedback") or [],
                 api_key=getattr(self.model, "api_key", ""),
+                image_attachments=vision_attachments,
             )
             raw = yield self.model, messages, json_schema(output)
             self._guard(state["run_id"])
@@ -1966,12 +2073,29 @@ class TaskService:
             data = json.loads(row["data"])
         except (TypeError, ValueError):
             return {}
+        raw_starter = data.get("starter_files")
+        if isinstance(raw_starter, dict):
+            starter_files = set(str(k) for k in raw_starter.keys() if k)
+        elif isinstance(raw_starter, list):
+            starter_files = set(str(k) for k in raw_starter if k)
+        else:
+            starter_files = set()
+        if assignment_id:
+            try:
+                from ..curriculum import _scan_starter_dir, resolve_starters_root
+
+                live_starter = _scan_starter_dir(resolve_starters_root(), assignment_id)
+                if live_starter:
+                    starter_files.update(live_starter.keys())
+            except Exception:
+                pass
         return {
             "id": data.get("id", ""),
             "title": data.get("title", ""),
             "required_decisions": list(data.get("required_decisions") or []),
             "allowed_outputs": list(data.get("allowed_outputs") or []),
             "protected_files": list(data.get("protected_files") or []),
+            "starter_files": sorted(starter_files),
             "prerequisites": list(data.get("prerequisites") or []),
             "policy_ids": list(data.get("policy_ids") or []),
         }
@@ -2057,9 +2181,14 @@ class TaskService:
 
     @staticmethod
     def _read_excerpts(
-        root, manifest: dict[str, str], student_request: str = "", *, prefer_page: bool = False
+        root,
+        manifest: dict[str, str],
+        student_request: str = "",
+        *,
+        prefer_page: bool = False,
+        prefer_materials: bool = False,
     ) -> dict[str, str]:
-        """读取项目内有限量的 HTML/CSS/JS 文本内容供生成与诊断引用，不含二进制与敏感文件。"""
+        """读取项目内有限量的 HTML/CSS/JS 与 .txt/.md 文本素材内容，不含二进制与敏感文件。"""
         excerpts: dict[str, str] = {}
         total = 0
         request = student_request.casefold()
@@ -2071,12 +2200,18 @@ class TaskService:
             )
             entry_page = min(pages, key=lambda rel: (rel.casefold() != "index.html", rel.count("/"), rel), default=None)
 
-        def priority(rel: str) -> tuple[int, int, int, str]:
+        wants_materials = prefer_materials or ("素材" in request) or (".txt" in request) or (".md" in request)
+
+        def priority(rel: str) -> tuple[int, int, int, int, str]:
             name = rel.rsplit("/", 1)[-1].casefold()
-            return (0 if name in request else 1,
-                    0 if ("问卷" in request or "表单" in request) and ("questionnaire" in name or "register" in name) else 1,
-                    0 if rel == entry_page else 1,
-                    rel)
+            is_material = name.endswith((".txt", ".md")) or ("素材" in rel)
+            return (
+                0 if name in request else 1,
+                0 if wants_materials and is_material else 1,
+                0 if ("问卷" in request or "表单" in request) and ("questionnaire" in name or "register" in name or is_material) else 1,
+                0 if rel == entry_page else 1,
+                rel,
+            )
 
         for rel in sorted(manifest, key=priority):
             if is_reference_answer(rel):
@@ -2084,7 +2219,7 @@ class TaskService:
             if len(excerpts) >= 8 or total >= 28000:
                 break
             lower = rel.lower()
-            if not lower.endswith((".html", ".htm", ".css", ".js")):
+            if not lower.endswith((".html", ".htm", ".css", ".js", ".txt", ".md")):
                 continue
             try:
                 target = inside(root, rel)
@@ -2112,7 +2247,7 @@ class TaskService:
         for rel in sorted(manifest):
             if is_reference_answer(rel):
                 continue
-            if not rel.lower().endswith((".html", ".htm", ".css", ".js")):
+            if not rel.lower().endswith((".html", ".htm", ".css", ".js", ".txt", ".md")):
                 continue
             if rel in excerpts:
                 if excerpts[rel].endswith("\n…（已截断）"):
@@ -2131,7 +2266,12 @@ class TaskService:
         return truncated
 
     def _collect_project_assets(
-        self, project_id: str, root: Path, manifest: dict[str, str]
+        self,
+        project_id: str,
+        root: Path,
+        manifest: dict[str, str],
+        *,
+        assignment: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """汇总项目内媒体资源与素材元数据，供全局素材助手与独立审查使用。"""
         recorded: dict[str, dict[str, Any]] = {}
@@ -2142,6 +2282,8 @@ class TaskService:
                     recorded[item["path"]] = item
             except Exception:
                 recorded = {}
+        starter_set = set((assignment or {}).get("starter_files") or ())
+        protected_set = set((assignment or {}).get("protected_files") or ())
         items: list[dict[str, Any]] = []
         for rel in sorted(manifest):
             if is_reference_answer(rel):
@@ -2152,24 +2294,125 @@ class TaskService:
             if not is_media and not is_text_material and rel not in recorded:
                 continue
             meta = recorded.get(rel)
+            if meta:
+                source = "imported"
+                author = meta.get("author", "unknown")
+                lic = meta.get("license", "unknown")
+            elif rel in starter_set:
+                source = "course_starter"
+                author = "course_starter"
+                lic = "course_starter"
+            else:
+                source = "local_file"
+                author = "starter_or_local"
+                lic = "unknown"
             entry: dict[str, Any] = {
                 "path": rel,
                 "kind": "media" if is_media else "text_material",
-                "author": meta.get("author", "unknown") if meta else "starter_or_local",
-                "license": meta.get("license", "unknown") if meta else "unknown",
+                "source": source,
+                "author": author,
+                "license": lic,
+                "protected": rel in protected_set,
             }
             if meta and meta.get("origin_name"):
                 entry["origin_name"] = meta["origin_name"]
             if meta and meta.get("generated"):
                 entry["generated"] = meta["generated"]
             try:
-                entry["size"] = inside(root, rel).stat().st_size
+                target = inside(root, rel)
+                size = target.stat().st_size
+                entry["size"] = size
+                if ext in _IMAGE_MAGIC_EXT_FORMAT:
+                    if size <= 5 * 1024 * 1024:
+                        head = target.read_bytes()
+                    else:
+                        with target.open("rb") as fh:
+                            head = fh.read(65536)
+                    entry.update(_inspect_image_header(head, ext))
             except (Fault, OSError):
                 pass
             items.append(entry)
             if len(items) >= 60:
                 break
         return items
+
+    def _collect_vision_attachments(
+        self, state: RunState, role_id: str
+    ) -> list[dict[str, str]]:
+        """在调用模型前临时装载项目图片的 Data URI（绝不落库 state/SQLite）。"""
+        tools = self._policy_tools(state)
+        if tools is not None and "read_project" not in tools:
+            return []
+        decisions = state.get("decisions") if isinstance(state.get("decisions"), dict) else {}
+        preferred_role = str(decisions.get("preferred_role") or "")
+        student_req = str(decisions.get("student_request") or "").strip()
+        req_lower = student_req.casefold()
+        wants_images = (
+            role_id == "asset"
+            or preferred_role == "asset"
+            or any(
+                kw in req_lower
+                for kw in (
+                    "图片", "图像", "配图", "素材", "画面", "看图",
+                    "logo", "bg", "背景图", "插图", "插画",
+                    ".png", ".jpg", ".jpeg", ".gif", ".webp",
+                )
+            )
+        )
+        if not wants_images:
+            return []
+        try:
+            _, root, manifest, _ = self.work.current(state["project_id"])
+        except Fault:
+            return []
+
+        image_exts = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+        supported_mimes = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+        max_images = 6
+        max_single_bytes = 3 * 1024 * 1024
+        max_total_bytes = 6 * 1024 * 1024
+
+        def sort_key(rel: str) -> tuple[int, str]:
+            name = rel.rsplit("/", 1)[-1].casefold()
+            hit = rel.casefold() in req_lower or name in req_lower
+            return (0 if hit else 1, rel)
+
+        attachments: list[dict[str, str]] = []
+        total_bytes = 0
+        for rel in sorted(manifest, key=sort_key):
+            if len(attachments) >= max_images:
+                break
+            if is_reference_answer(rel):
+                continue
+            ext = Path(rel).suffix.lower()
+            if ext not in image_exts:
+                continue
+            try:
+                target = inside(root, rel)
+                size = target.stat().st_size
+                if size <= 0 or size > max_single_bytes:
+                    continue
+                if total_bytes + size > max_total_bytes:
+                    continue
+                raw = target.read_bytes()
+            except (Fault, OSError):
+                continue
+            meta = _inspect_image_header(raw, ext)
+            mime = meta.get("mime", "")
+            width = meta.get("width", 0)
+            height = meta.get("height", 0)
+            if mime not in supported_mimes or not (width > 0 and height > 0):
+                continue
+            total_bytes += len(raw)
+            b64 = base64.b64encode(raw).decode("ascii")
+            attachments.append(
+                {
+                    "path": rel,
+                    "label": f"{rel} ({meta.get('format', '')} {width}x{height}, {len(raw)} 字节)",
+                    "data_url": f"data:{mime};base64,{b64}",
+                }
+            )
+        return attachments
 
     def _policy_problem(
         self, key: tuple[str, str], code: str, message: str, details: dict[str, Any] | None = None

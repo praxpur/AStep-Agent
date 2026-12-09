@@ -49,11 +49,15 @@ class _RetryNonStream(Exception):
     """内部控制异常：网关不支持 stream=true 时触发一次性非流式回退。"""
 
 
+class _RetryTextOnly(Exception):
+    """内部控制异常：模型不支持多模态 image_url 时自动剥离图片并降级为纯文本重试。"""
+
+
 @runtime_checkable
 class ModelClient(Protocol):
     def complete(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         schema: dict[str, Any] | None = None,
         cancel_event: Any = None,
         on_progress: Callable[[int, str], None] | None = None,
@@ -89,7 +93,7 @@ class FakeModel:
 
     def complete(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         schema: dict[str, Any] | None = None,
         cancel_event: Any = None,
         on_progress: Callable[[int, str], None] | None = None,
@@ -174,9 +178,52 @@ class CompatibleChatClient:
         self.close()
 
     # ------------------------------------------------------------------ 内部
+    @staticmethod
+    def _has_multimodal_images(messages: list[dict[str, Any]]) -> bool:
+        for msg in messages:
+            content = msg.get("content") if isinstance(msg, dict) else None
+            if isinstance(content, list) and any(
+                isinstance(part, dict) and part.get("type") == "image_url"
+                for part in content
+            ):
+                return True
+        return False
+
+    @staticmethod
+    def _strip_multimodal_images(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        stripped_msgs: list[dict[str, Any]] = []
+        note = (
+            "\n\n[系统补充说明：当前配置的模型接口不支持多模态图片直读，已自动降级为纯文本上下文；"
+            "请仅依据 project_assets 中的像素尺寸、编码格式、字节体积及文本素材摘录如实回答，切勿臆测未看见的画面细节。]"
+        )
+        for msg in messages:
+            if not isinstance(msg, dict):
+                continue
+            content = msg.get("content")
+            if isinstance(content, list):
+                has_img = any(
+                    isinstance(part, dict) and part.get("type") == "image_url"
+                    for part in content
+                )
+                text_parts = []
+                for part in content:
+                    if isinstance(part, dict) and part.get("type") == "text":
+                        txt = str(part.get("text") or "")
+                        if txt.startswith("【项目图片素材：") and txt.endswith("】"):
+                            continue
+                        if txt:
+                            text_parts.append(txt)
+                joined = "\n\n".join(text_parts)
+                if has_img:
+                    joined = (joined + note) if joined else note.lstrip()
+                stripped_msgs.append({**msg, "content": joined})
+            else:
+                stripped_msgs.append(dict(msg))
+        return stripped_msgs
+
     def _payload(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         schema: dict[str, Any] | None,
         *,
         stream: bool = True,
@@ -195,9 +242,22 @@ class CompatibleChatClient:
                     (idx for idx, item in enumerate(copied) if item.get("role") == "system"),
                     0,
                 )
-                existing = str(copied[target_idx].get("content") or "")
-                if "JSON Schema" not in existing and "json_schema" not in existing:
-                    copied[target_idx]["content"] = existing + schema_hint
+                existing = copied[target_idx].get("content")
+                if isinstance(existing, list):
+                    existing_str = "".join(
+                        str(p.get("text") or "")
+                        for p in existing
+                        if isinstance(p, dict) and p.get("type") == "text"
+                    )
+                    if "JSON Schema" not in existing_str and "json_schema" not in existing_str:
+                        copied[target_idx]["content"] = [
+                            *existing,
+                            {"type": "text", "text": schema_hint},
+                        ]
+                else:
+                    existing_str = str(existing or "")
+                    if "JSON Schema" not in existing_str and "json_schema" not in existing_str:
+                        copied[target_idx]["content"] = existing_str + schema_hint
             payload_messages = copied
         payload: dict[str, Any] = {
             "model": self.model,
@@ -297,6 +357,7 @@ class CompatibleChatClient:
         cancel_event: Any = None,
         on_progress: Callable[[int, str], None] | None = None,
         allow_non_stream_retry: bool = False,
+        allow_text_only_retry: bool = False,
     ) -> str:
         if cancel_event is not None and cancel_event.is_set():
             raise ModelCancelledError("模型请求已取消")
@@ -322,6 +383,12 @@ class CompatibleChatClient:
                         and "stream" in detail.lower()
                     ):
                         raise _RetryNonStream()
+                    if (
+                        allow_text_only_retry
+                        and status in (400, 415, 422)
+                        and self._has_multimodal_images(payload.get("messages") or [])
+                    ):
+                        raise _RetryTextOnly()
                     self._raise_http_error(status, response.headers, detail)
 
                 content_type = (response.headers.get("content-type") or "").lower()
@@ -464,7 +531,7 @@ class CompatibleChatClient:
                 if on_progress is not None:
                     on_progress(len(content), content[-240:])
                 return content
-        except (ProviderError, ModelOutputError, ModelCancelledError, _RetryNonStream):
+        except (ProviderError, ModelOutputError, ModelCancelledError, _RetryNonStream, _RetryTextOnly):
             raise
         except httpx.TimeoutException as exc:
             if cancel_event is not None and cancel_event.is_set():
@@ -504,28 +571,32 @@ class CompatibleChatClient:
     # ------------------------------------------------------------------ 协议
     def complete(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         schema: dict[str, Any] | None = None,
         cancel_event: Any = None,
         on_progress: Callable[[int, str], None] | None = None,
     ) -> dict[str, Any]:
         url = self.base_url + "/chat/completions"
-        try:
-            raw_content = self._post(
-                url,
-                self._payload(messages, schema, stream=True),
-                cancel_event=cancel_event,
-                on_progress=on_progress,
-                allow_non_stream_retry=True,
-            )
-        except _RetryNonStream:
-            raw_content = self._post(
-                url,
-                self._payload(messages, schema, stream=False),
-                cancel_event=cancel_event,
-                on_progress=on_progress,
-                allow_non_stream_retry=False,
-            )
+        current_messages = messages
+        use_stream = True
+        can_drop_images = self._has_multimodal_images(current_messages)
+        raw_content = ""
+        for _ in range(4):
+            try:
+                raw_content = self._post(
+                    url,
+                    self._payload(current_messages, schema, stream=use_stream),
+                    cancel_event=cancel_event,
+                    on_progress=on_progress,
+                    allow_non_stream_retry=use_stream,
+                    allow_text_only_retry=can_drop_images,
+                )
+                break
+            except _RetryNonStream:
+                use_stream = False
+            except _RetryTextOnly:
+                current_messages = self._strip_multimodal_images(current_messages)
+                can_drop_images = False
         content = self._strip_json_fence(raw_content)
         try:
             parsed = json.loads(content)

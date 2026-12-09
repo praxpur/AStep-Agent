@@ -250,3 +250,95 @@ def test_image_url_fallback_origin_and_security():
         )
     assert redir_err.value.code == "IMAGE_PROVIDER_ERROR"
 
+
+def test_ranks_prefixed_models_and_falls_back_on_404():
+    tried_models: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/models":
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"id": "models/gemini-2.5-flash-image"},
+                        {"id": "models/gemini-3.1-flash-image"},
+                        {"id": "models/imagen-4.0-generate-001"},
+                    ]
+                },
+            )
+        body = json.loads(request.content)
+        tried_models.append(body["model"])
+        if body["model"] != "models/imagen-4.0-generate-001":
+            return httpx.Response(404, json={"error": {"message": "not supported for predict"}})
+        return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(PNG).decode()}]})
+
+    result = asyncio.run(
+        generate_image(
+            "https://example.test/v1",
+            "secret-img-key",
+            "水墨山水",
+            transport=httpx.MockTransport(handler),
+        )
+    )
+    assert tried_models == [
+        "models/gemini-3.1-flash-image",
+        "models/gemini-2.5-flash-image",
+        "models/imagen-4.0-generate-001",
+    ]
+    assert result["model"] == "models/imagen-4.0-generate-001"
+    assert result["mime"] == "image/png"
+
+
+def test_google_openai_compat_falls_back_to_native_generate_content():
+    calls: list[tuple[str, str, str | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path, request.headers.get("x-goog-api-key")))
+        if request.url.path == "/v1beta/openai/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "models/gemini-2.5-flash-image"}]})
+        if request.url.path == "/v1beta/openai/v1/images/generations":
+            return httpx.Response(
+                404,
+                json={
+                    "error": {
+                        "message": "models/gemini-2.5-flash-image is not found for API version v1main, or is not supported for predict."
+                    }
+                },
+            )
+        if request.url.path == "/v1beta/models/gemini-2.5-flash-image:generateContent":
+            payload = json.loads(request.content)
+            assert payload["generationConfig"]["responseModalities"] == ["IMAGE"]
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [
+                                    {"text": "已生成图片"},
+                                    {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(PNG).decode()}},
+                                ]
+                            }
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(404)
+
+    result = asyncio.run(
+        generate_image(
+            "https://generativelanguage.googleapis.com/v1beta/openai/v1",
+            "secret-google-key",
+            "古诗词水墨封面",
+            transport=httpx.MockTransport(handler),
+        )
+    )
+    assert result["model"] == "models/gemini-2.5-flash-image"
+    assert result["mime"] == "image/png"
+    assert base64.b64decode(result["base64"]) == PNG
+    assert calls == [
+        ("GET", "/v1beta/openai/v1/models", None),
+        ("POST", "/v1beta/openai/v1/images/generations", None),
+        ("POST", "/v1beta/models/gemini-2.5-flash-image:generateContent", "secret-google-key"),
+    ]
+

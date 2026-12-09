@@ -1120,5 +1120,101 @@ def test_custom_sandbox_root_setting_and_overlap_guard(desk, tmp_path):
         assert (custom_sb / "P01" / rel).is_file(), rel
 
 
+def test_asset_assistant_reads_images_and_text_materials_without_code_nitpicking(desk):
+    from app.runtime.service import _inspect_image_header
+
+    work, _, _ = desk
+    curr = _call(work, "curriculum.bootstrap")
+    inst_id = curr["installation_id"]
+
+    # 1. 打开 P03 沙盒：包含 images/logo.png、images/tableBg.jpg、调查问卷素材.txt、index.html
+    opened = _call(work, "curriculum.open_sandbox", {"assignment_id": "P03"})
+    p03_pid = opened["project"]["project_id"]
+
+    explain_payload = {
+        "summary": "P03 目录包含古诗词网站 Logo、表格背景图与调查问卷文本素材。",
+        "explanation": "images/logo.png 为站点标识，images/tableBg.jpg 为表格背景纹理，调查问卷素材.txt 包含栏目与问卷题目。",
+        "key_points": ["logo.png 尺寸为 89×60", "tableBg.jpg 为背景图", "调查问卷素材.txt 提供表单文案"],
+        "example_code": '<img src="images/logo.png" alt="唐代诗人网站标志">',
+        "next_steps": ["结合调查问卷素材.txt 编写 form/fieldset/legend 结构"],
+    }
+    model = FakeModel([explain_payload])
+    service = TaskService(work, model=model, policy=None)
+    work.task_service = service
+
+    res = service.start(
+        p03_pid,
+        inst_id,
+        "P03",
+        "collaborate",
+        "explain",
+        decisions={
+            "preferred_role": "asset",
+            "scene": "project",
+            "chapter_id": "ch02",
+            "student_request": "看看我目录内的素材如何",
+        },
+    )
+    assert res["status"] == "completed"
+    assert res["role_id"] == "asset"
+    assert res["role_title"] == "全局素材助手"
+
+    detail = service.run(res["run_id"])
+    ctx = detail["state"]["context"]
+    assert detail["state"]["output"]["output_type"] == "explain_answer"
+
+    # 验证 project_assets 解析了真实图片宽高、格式与 course_starter 归属
+    assets_by_path = {item["path"]: item for item in ctx["project_assets"]}
+    assert set(assets_by_path) >= {"images/logo.png", "images/tableBg.jpg", "调查问卷素材.txt"}
+    logo = assets_by_path["images/logo.png"]
+    assert logo["format"] == "PNG"
+    assert logo["width"] == 89 and logo["height"] == 60
+    assert logo["source"] == "course_starter"
+    assert logo["license"] == "course_starter"
+    assert logo["protected"] is True
+
+    bg = assets_by_path["images/tableBg.jpg"]
+    assert bg["format"] == "JPEG"
+    assert bg["width"] > 0 and bg["height"] > 0
+    assert bg["source"] == "course_starter"
+
+    # 验证 .txt 文本素材进入 file_excerpts
+    assert "调查问卷素材.txt" in ctx["file_excerpts"]
+    assert "古诗词调查问卷" in ctx["file_excerpts"]["调查问卷素材.txt"]
+
+    # 验证发送给模型的消息携带多模态图片块（且不落入 SQLite state["context"]）
+    sent_user_content = model.calls[0]["messages"][1]["content"]
+    assert isinstance(sent_user_content, list)
+    image_urls = [
+        part["image_url"]["url"]
+        for part in sent_user_content
+        if isinstance(part, dict) and part.get("type") == "image_url"
+    ]
+    assert len(image_urls) == 2
+    assert any(url.startswith("data:image/png;base64,") for url in image_urls)
+    assert any(url.startswith("data:image/jpeg;base64,") for url in image_urls)
+    assert "data:image/" not in json.dumps(ctx, ensure_ascii=False)
+
+    # 2. 验证真实扩展名与魔数不一致的图片可被准确检测（如 P06/images/libai1.jpg 实为 WEBP、P08/images/bjy.png 实为 JPEG）
+    p06_webp = (ROOT / "courses" / "starters" / "P06" / "images" / "libai1.jpg").read_bytes()
+    p06_info = _inspect_image_header(p06_webp, ".jpg")
+    assert p06_info["format"] == "WEBP"
+    assert p06_info["mime"] == "image/webp"
+    assert p06_info["width"] > 0 and p06_info["height"] > 0
+    assert p06_info.get("extension_mismatch") is True
+
+    p08_jpeg = (ROOT / "courses" / "starters" / "P08" / "images" / "bjy.png").read_bytes()
+    p08_info = _inspect_image_header(p08_jpeg, ".png")
+    assert p08_info["format"] == "JPEG"
+    assert p08_info["mime"] == "image/jpeg"
+    assert p08_info["width"] > 0 and p08_info["height"] > 0
+    assert p08_info.get("extension_mismatch") is True
+
+    # 3. 确认全局素材助手已登记 explain_answer 输出能力且前端仍保留 CARD_INTENT_ORDER
+    assert "explain_answer" in curr_mod.ROLE_MAP["asset"]["outputs"]
+    agent_tsx = (ROOT / "apps/desktop/src/agent.tsx").read_text(encoding="utf-8")
+    assert "CARD_INTENT_ORDER: AgentIntent[] = ['diagnose', 'generate', 'design']" in agent_tsx
+
+
 
 

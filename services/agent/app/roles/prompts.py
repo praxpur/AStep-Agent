@@ -73,6 +73,27 @@ INTENT_TASKS = {
     ),
 }
 
+ASSET_INTENT_TASKS = {
+    "explain": (
+        "任务：产出项目素材查看与解读（explain_answer）。必须围绕目录内的图片、音视频、字体及 .txt/.md 文本素材直接回答学生请求："
+        "在 summary 给出目录素材总览；在 explanation 结合多模态图片预览（如有）、project_assets 中的真实编码格式（format）、像素宽高（width×height）、"
+        "字节大小与来源（source），以及 file_excerpts 中的 .txt/.md 文本素材正文，逐项解读每张图片的画面主题、构图/色调/风格、尺寸规格与适用位置，并概括文本素材结构；"
+        "在 key_points 列出 3–5 条素材规格要点与精准的 alt 替代文本建议；在 example_code 给出符合当前章节策略白名单的 HTML 引用示例；在 next_steps 给出后续使用建议。"
+        "若上下文中没有附带多模态图片（或网关降级为纯文本），仅根据已提供的像素尺寸、格式和文本摘录如实作答，绝不编造画面细节。"
+        "严禁把查看素材的请求歪曲成挑刺 HTML 占位标签错误或 Git 仓库未初始化问题，也不要修改项目文件。"
+    ),
+    "diagnose": (
+        "任务：产出项目素材专项体检报告（diagnostic_report）。必须严格围绕项目素材与媒体引用排查问题："
+        "重点核查 HTML/CSS 中的 img/audio/video 相对路径有效性、大小写匹配、扩展名与真实编码格式是否一致（如 project_assets 中 extension_mismatch=true）、"
+        "img 的 alt 替代文本及音视频 controls 属性，以及外部导入素材的来源许可状态（注意：source 为 course_starter 代表课程自带受保护起始素材，不应作为许可违规报警）。"
+        "每条指出源码问题时用 evidence 逐字引用同一行可辨识片段；不要越界挑刺与媒体素材无关的 Git 仓库状态或普通起始模板占位段落。不要修改文件。"
+    ),
+    "design": (
+        "任务：产出项目素材目录与媒体引用规划方案（design_spec）。不要编写代码补丁，也不要做逐行报错检查，"
+        "而是在 layout_notes、visual_notes、constraints 与 knowledge_ids 中给出素材目录规范、媒体元素（img/audio/video）选型、alt 编写原则与章节约束。不要修改文件。"
+    ),
+}
+
 
 def _clip(value: Any, limit: int = 4000) -> str:
     text = json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2)
@@ -105,12 +126,16 @@ def build_messages(
     context: dict[str, Any],
     feedback: list[dict[str, Any]] | None = None,
     api_key: str = "",
-) -> list[dict[str, str]]:
+    image_attachments: list[dict[str, str]] | None = None,
+) -> list[dict[str, Any]]:
     policy_snapshot = _filter_sensitive(policy_snapshot, api_key)
     context = _filter_sensitive(context, api_key)
     feedback = _filter_sensitive(feedback, api_key)
     role_prompt = ROLE_PROMPTS.get(role_id, ROLE_PROMPTS["visual"])
-    task = INTENT_TASKS.get(intent, INTENT_TASKS["generate"])
+    if role_id == "asset" and intent in ASSET_INTENT_TASKS:
+        task = ASSET_INTENT_TASKS[intent]
+    else:
+        task = INTENT_TASKS.get(intent, INTENT_TASKS["generate"])
     system = f"{role_prompt}\n\n{COMMON_RULES}\n{task}"
     decisions = context.get("decisions") if isinstance(context, dict) else None
     student_req = decisions.get("student_request") if isinstance(decisions, dict) else None
@@ -175,7 +200,25 @@ def build_messages(
     if feedback:
         user_parts.append("上一轮产物被系统拒绝的原因（请修正，不要重复同一错误）：")
         user_parts.append(_clip(feedback, 3000))
+    text_body = "\n\n".join(user_parts)
+    if image_attachments:
+        content_blocks: list[dict[str, Any]] = [{"type": "text", "text": text_body}]
+        for item in image_attachments:
+            if not isinstance(item, dict):
+                continue
+            label = str(item.get("label") or item.get("path") or "").strip()
+            data_url = str(item.get("data_url") or "").strip()
+            if not data_url:
+                continue
+            if label:
+                content_blocks.append({"type": "text", "text": f"【项目图片素材：{label}】"})
+            content_blocks.append({"type": "image_url", "image_url": {"url": data_url}})
+        if len(content_blocks) > 1:
+            return [
+                {"role": "system", "content": system},
+                {"role": "user", "content": content_blocks},
+            ]
     return [
         {"role": "system", "content": system},
-        {"role": "user", "content": "\n\n".join(user_parts)},
+        {"role": "user", "content": text_body},
     ]

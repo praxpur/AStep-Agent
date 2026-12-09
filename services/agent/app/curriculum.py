@@ -234,9 +234,13 @@ ROLE_CATALOG: list[dict[str, Any]] = [
         "chapter_id": "all",
         "icon": "asset-frame",
         "accent": "#047857",
-        "outputs": ["diagnostic_report", "design_spec"],
-        "description": "跨第 1–10 章全部项目提供本地素材导入、AI 配图生成预览、相对路径与 alt 体检及来源许可清单管理。",
-        "focus": ["一站导入本地图片/音视频/字体或调用网关 AI 生成配图并预览入库", "检查相对路径大小写、目录组织、img/audio/video 引用匹配度与 alt 无障碍描述", "诚实标注素材来源作者与 unknown 许可风险，生成规范 HTML 引用代码"],
+        "outputs": ["diagnostic_report", "design_spec", "explain_answer"],
+        "description": "跨第 1–10 章全部项目提供目录内图片与文本素材查看解读、本地素材导入、AI 配图生成预览、路径与格式/alt 体检及来源许可清单管理。",
+        "focus": [
+            "结合多模态视觉识别与像素尺寸元数据，查看并解读目录内图片画面、文本素材内容与适用场景",
+            "一站导入本地图片/音视频/字体或调用网关 AI 生成配图并预览入库，核查相对路径与扩展名编码一致性",
+            "区分课程自带起始素材与外部导入素材许可状态，给出精准 alt 描述与规范 HTML 引用代码",
+        ],
         "forbidden": "不直接改写 HTML/CSS/JS 业务代码；AI 生图需经预览确认后入库，未配置网关时不虚构生成结果。",
     },
 ]

@@ -229,10 +229,16 @@ function fallbackPromptsForRole(roleId: string, chapterTitle: string, assignment
   if (roleId === 'asset') {
     return [
       {
+        label: '查看解读目录内素材',
+        role_id: 'asset',
+        intent: 'explain',
+        prompt: `请查看并解读「${assignmentTitle}」目录内的图片与文本素材，说明每张图片的画面内容、像素尺寸与适用场景，并给出规范的 HTML 引用建议。`,
+      },
+      {
         label: '全局素材路径与许可体检',
         role_id: 'asset',
         intent: 'diagnose',
-        prompt: `结合「${assignmentTitle}」项目文件与素材清单，逐项检查图片/音视频相对路径、大小写匹配、alt 替代文本及 unknown 来源许可项。`,
+        prompt: `结合「${assignmentTitle}」项目文件与素材清单，逐项检查图片/音视频相对路径、大小写匹配、alt 替代文本及外部导入许可项。`,
       },
       {
         label: '规划项目素材目录与引用标签',
@@ -245,9 +251,15 @@ function fallbackPromptsForRole(roleId: string, chapterTitle: string, assignment
   return [];
 }
 
+function intentLabelForRole(roleId: string | undefined, itemIntent: AgentIntent): string {
+  if (roleId === 'asset' && itemIntent === 'explain') return '查看解读';
+  return INTENT_META[itemIntent].label;
+}
+
 function defaultIntentForRole(role: RoleInfo | null): AgentIntent {
   if (!role) return 'generate';
   if (role.id === 'tutor') return 'explain';
+  if (role.id === 'asset' && role.outputs.includes('explain_answer')) return 'explain';
   const first = role.outputs[0];
   if (first === 'diagnostic_report') return 'diagnose';
   if (first === 'design_spec') return 'design';
@@ -260,10 +272,37 @@ function defaultIntentForRole(role: RoleInfo | null): AgentIntent {
 function intentsForRole(role: RoleInfo | null): AgentIntent[] {
   if (!role) return CARD_INTENT_ORDER;
   if (role.id === 'tutor') return ['explain'];
+  if (role.id === 'asset') {
+    const order: AgentIntent[] = ['explain', ...CARD_INTENT_ORDER];
+    const allowedAsset = order.filter((item) =>
+      role.outputs.includes(INTENT_META[item].outputType)
+    );
+    return allowedAsset.length > 0 ? allowedAsset : ['diagnose'];
+  }
   const allowed = CARD_INTENT_ORDER.filter((item) =>
     role.outputs.includes(INTENT_META[item].outputType)
   );
   return allowed.length > 0 ? allowed : ['diagnose'];
+}
+
+function inferAssetIntentFromPrompt(promptBody: string, fallback: AgentIntent): AgentIntent {
+  if (!promptBody) return fallback;
+  if (/(规划|目录结构|组织规范|设计方案|命名规范|如何组织)/.test(promptBody)) {
+    return 'design';
+  }
+  const hasExplicitCheck = /(检查|诊断|排查|体检|报错|出错|断链|缺失|遗漏|大小写|合规|审查|unknown|alt.*核查|核查.*alt)/i.test(
+    promptBody
+  );
+  const isLookAtAssets = /(看看|查看|看下|瞧瞧).*(素材|图片|图像|配图).*(如何|怎么样|内容|是什么|有哪些)?/.test(
+    promptBody
+  );
+  if (hasExplicitCheck && !isLookAtAssets) {
+    return 'diagnose';
+  }
+  if (/(看看|查看|看下|瞧瞧|解读|介绍|说说|讲讲|描述|识别|分析|是什么|有哪些|有什么|如何|怎么样|画面|尺寸|内容)/.test(promptBody)) {
+    return 'explain';
+  }
+  return fallback;
 }
 
 function inferIntentFromPrompt(promptBody: string, fallback: AgentIntent): AgentIntent {
@@ -275,6 +314,7 @@ function inferIntentFromPrompt(promptBody: string, fallback: AgentIntent): Agent
     /(是啥|是什么|啥意思|什么意思|为啥|为什么|怎么理解|如何理解|有啥区别|有什么区别|区别|原理|没听|不懂|概念|怎么用|啥叫|有啥问题|什么问题|哪里有问题|哪有问题|有问题吗|对吗|合理吗|合适吗|行吗|可以吗|对不对|合不合理|行不行|可不可以|怎么看|怎么样|能不能解释|讲讲|说说)/.test(
       promptBody
     ) ||
+    /(?:看看|查看|看下).*(?:素材|图片|图像|配图)|(?:素材|图片|图像|配图).*(?:如何|怎么样)/.test(promptBody) ||
     (/git/i.test(promptBody) && !/(检查|状态|配置好了吗|初始化|查看|看看|诊断|部署)/.test(promptBody));
   const hasDiagnoseCue = /(检查|诊断|排查|报错|出错|状态|好了吗|哪里错|有问题|溢出|核查|审查)/.test(promptBody);
   const hasDesignCue = /(规划|设计方案|设计一下|布局方案|配色方案|方案对比|对比.*方案|梳理结构)/.test(promptBody);
@@ -725,16 +765,31 @@ export default function AgentPanel({
       if (intent !== 'diagnose') setIntent('diagnose');
     } else if (chosenRoleId === 'asset' && !override?.intent) {
       let nextAssetIntent: AgentIntent =
-        chosenIntent === 'design' || chosenIntent === 'diagnose' ? chosenIntent : 'diagnose';
+        chosenIntent === 'explain' || chosenIntent === 'design' || chosenIntent === 'diagnose'
+          ? chosenIntent
+          : 'explain';
       if (!manualIntent && promptBody.length > 0) {
-        const inferred = inferIntentFromPrompt(promptBody, nextAssetIntent);
-        nextAssetIntent = inferred === 'design' ? 'design' : 'diagnose';
+        nextAssetIntent = inferAssetIntentFromPrompt(promptBody, nextAssetIntent);
       }
       chosenIntent = nextAssetIntent;
       if (intent !== nextAssetIntent) setIntent(nextAssetIntent);
     } else if (!override?.intent && promptBody.length > 0) {
       const inferred = inferIntentFromPrompt(promptBody, chosenIntent);
-      if (inferred === 'explain' && (!manualIntent || chosenIntent === 'generate')) {
+      const asksAssetOverview =
+        /(素材|配图|images\/|assets\/|\.png|\.jpe?g|\.webp|\.gif)/i.test(promptBody) ||
+        /(?:看看|查看|看下).*(?:图片|图像)/.test(promptBody);
+      if (
+        inferred === 'explain' &&
+        asksAssetOverview &&
+        chapterRoleIds.includes('asset') &&
+        (!manualIntent || chosenIntent === 'generate')
+      ) {
+        chosenRoleId = 'asset';
+        chosenIntent = 'explain';
+        onSelectRole('asset');
+        setIntent('explain');
+        setManualIntent(false);
+      } else if (inferred === 'explain' && (!manualIntent || chosenIntent === 'generate')) {
         chosenRoleId = 'tutor';
         chosenIntent = 'explain';
         onSelectRole('tutor');
@@ -794,7 +849,11 @@ export default function AgentPanel({
         onNotice(`${current.role_title || '智能体'} 已生成代码提案，请对比 Diff 后确认应用。`);
       } else if (current.status === 'completed') {
         if (chosenIntent === 'explain') {
-          onNotice(`${current.role_title || '全项目答疑'} 已完成教学答疑，未修改项目文件。`);
+          if (current.role_id === 'asset') {
+            onNotice('全局素材助手已完成目录素材查看与解读，未修改项目文件。');
+          } else {
+            onNotice(`${current.role_title || '全项目答疑'} 已完成教学答疑，未修改项目文件。`);
+          }
         } else {
           onNotice(`${current.role_title || '智能体'} 已完成只读${INTENT_META[chosenIntent].label}，未修改项目文件。`);
         }
@@ -1115,7 +1174,7 @@ export default function AgentPanel({
                     </div>
                   </div>
                   <div className="output-pills">
-                    <span className="badge ok">{activeIntentMeta.label}</span>
+                    <span className="badge ok">{intentLabelForRole(activeRole.id, intent)}</span>
                   </div>
                 </div>
                 <p className="role-desc">{activeRole.description}</p>
@@ -1143,12 +1202,16 @@ export default function AgentPanel({
                               onClick={() => handleSelectIntent(itemIntent)}
                               title={INTENT_META[itemIntent].desc}
                             >
-                              {INTENT_META[itemIntent].label}
+                              {intentLabelForRole(activeRole.id, itemIntent)}
                             </button>
                           );
                         })}
                       </div>
-                      <p className="intent-desc-line">{activeIntentMeta.desc}</p>
+                      <p className="intent-desc-line">
+                        {activeRole.id === 'asset' && intent === 'explain'
+                          ? '查看并解读目录内图片画面、像素尺寸与文本素材内容，不修改项目文件'
+                          : activeIntentMeta.desc}
+                      </p>
                     </>
                   )}
                 </div>
@@ -1294,12 +1357,12 @@ export default function AgentPanel({
                         className="role-cap-pill asset-pill"
                         disabled={disabled}
                         onClick={() => {
-                          setIntent('diagnose');
+                          setIntent('explain');
                           setManualIntent(true);
-                          setNote('请结合当前项目 project_assets 与 HTML/CSS 代码，逐项检查图片/音视频相对路径、大小写与文件引用是否全部匹配。');
+                          setNote('请查看并解读当前项目目录内的所有图片与文本素材，说明每张图片的画面内容、像素尺寸与适用用途，并给出规范引用写法。');
                         }}
                       >
-                        素材路径体检
+                        查看解读素材
                       </button>
                       <button
                         type="button"
@@ -1308,10 +1371,10 @@ export default function AgentPanel({
                         onClick={() => {
                           setIntent('diagnose');
                           setManualIntent(true);
-                          setNote('核查当前项目所有 img 标签的 alt 替代文本、音视频 controls 属性及 unknown 许可素材，给出整改建议。');
+                          setNote('请结合当前项目 project_assets 与 HTML/CSS 代码，检查图片/音视频相对路径、扩展名与真实格式一致性、alt 替代文本及外部导入许可。');
                         }}
                       >
-                        alt 与许可核查
+                        路径与alt体检
                       </button>
                       <button
                         type="button"
@@ -1456,7 +1519,7 @@ export default function AgentPanel({
                 <div className="prompt-chips">
                   {quickPrompts.slice(0, 4).map((qp, idx) => {
                     const roleTheme = activeRole ? getRoleTheme(activeRole.id) : getRoleTheme(qp.role_id);
-                    const intentLabel = INTENT_META[qp.intent]?.label || qp.intent;
+                    const intentLabel = intentLabelForRole(activeRole?.id || qp.role_id, qp.intent);
                     return (
                       <button
                         key={`${qp.role_id}-${qp.label}-${idx}`}
@@ -1542,7 +1605,7 @@ export default function AgentPanel({
                       ? '请先载入项目沙盒或打开本地项目'
                       : activeRole?.id === 'tutor'
                       ? '发起全项目答疑'
-                      : `由「${activeRole?.short_title || '智能体'}」执行${INTENT_META[intent].label}`}
+                      : `由「${activeRole?.short_title || '智能体'}」执行${intentLabelForRole(activeRole?.id, intent)}`}
                   </span>
                 </button>
                 {activeRole?.id === 'asset' && (
@@ -1683,7 +1746,7 @@ export default function AgentPanel({
                             <span>{turn.role_title}</span>
                           </span>
                           <span className="muted">
-                            {INTENT_META[turn.intent].label} · {STATUS_LABEL[turn.status] || turn.status} · 点击查看
+                            {intentLabelForRole(turn.role_id, turn.intent)} · {STATUS_LABEL[turn.status] || turn.status} · 点击查看
                           </span>
                         </div>
                         {turn.summary && <p className="resp-summary">{turn.summary}</p>}
@@ -1876,16 +1939,24 @@ export default function AgentPanel({
                         <div className="sub-head">
                           <strong>
                             {isExplain
-                              ? '全项目教学答疑'
+                              ? activeStatus.role_id === 'asset'
+                                ? '项目素材查看与解读'
+                                : '全项目教学答疑'
                               : isDesign
                               ? '架构与设计方案'
+                              : activeStatus.role_id === 'asset'
+                              ? '项目素材专项体检报告'
                               : '代码与环境诊断报告'}
                           </strong>
                           <span className={`badge${isExplain ? ' ok' : ''}`}>
                             {isExplain
-                              ? INTENT_META.explain.badge
+                              ? activeStatus.role_id === 'asset'
+                                ? '素材解读 · 不改文件'
+                                : INTENT_META.explain.badge
                               : isDesign
                               ? INTENT_META.design.badge
+                              : activeStatus.role_id === 'asset'
+                              ? '素材体检 · 路径与许可'
                               : INTENT_META.diagnose.badge}
                           </span>
                         </div>
@@ -2066,7 +2137,7 @@ export default function AgentPanel({
                           onClick={() => handleSelectIntent(itemIntent)}
                           title={INTENT_META[itemIntent].desc}
                         >
-                          {INTENT_META[itemIntent].label}
+                          {intentLabelForRole(activeRole?.id, itemIntent)}
                         </button>
                       );
                     })}
@@ -2104,7 +2175,7 @@ export default function AgentPanel({
                         ? '执行中…'
                         : activeRole?.id === 'tutor'
                         ? '继续答疑'
-                        : `继续由「${activeRole?.short_title || '智能体'}」${INTENT_META[intent].label}`}
+                        : `继续由「${activeRole?.short_title || '智能体'}」${intentLabelForRole(activeRole?.id, intent)}`}
                     </span>
                   </button>
                   {activeRole?.id === 'asset' && (
