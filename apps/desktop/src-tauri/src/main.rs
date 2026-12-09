@@ -7,14 +7,29 @@ use std::{collections::HashMap,io::{BufRead,BufReader,Read,Write},path::PathBuf,
 use tauri::{Emitter,Manager,State};
 use tokio::sync::oneshot;
 const MAX_LINE:usize=2*1024*1024;
-fn credential_target() -> &'static str {
- if tauri::is_dev() {
-  "dev.frontend-learning-agent.desktop.dev/provider/primary"
- } else {
-  "dev.frontend-learning-agent.desktop/provider/primary"
- }
+fn credential_target(id:&str)->Result<String,String>{
+ if id!="primary" && !matches!(uuid::Uuid::parse_str(id),Ok(u) if u.to_string()==id){return Err("INVALID_PARAMS".into())}
+ let app=if tauri::is_dev(){"dev.frontend-learning-agent.desktop.dev"}else{"dev.frontend-learning-agent.desktop"};
+ Ok(format!("{app}/provider/{id}"))
 }
-const METHODS:&[&str]=&["image.chunk","image.discard","image.import","curriculum.bootstrap","curriculum.init_starter","curriculum.open_sandbox","preview.live","workspace.tools.get","workspace.tools.save","workspace.open_external","task.start","task.status","task.cancel","task.decide","task.proposal","task.apply","task.runs","task.run","git.detect","git.status","git.setup","terminal.exec","project.derive","preview.responsive","preview.storage_verify","logic.run_cases","memory.list","memory.toggle","memory.record","memory.confirm","memory.reject","memory.edit","memory.state.set","memory.delete","memory.reset","release.check","release.adapters","release.export","knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","project.create","project.open","project.close","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.probe","preview.capture"];
+// Old rows keep their unversioned target (including primary). New secrets are
+// staged in a unique slot before the SQLite pointer changes, so a crash cannot
+// pair a newly written key with the previous endpoint.
+fn credential_slot(profile:&Value)->Result<Option<String>,String>{
+ let id=profile["id"].as_str().ok_or("PROVIDER_CONFIG")?;
+ let base=credential_target(id)?;
+ let reference=profile["secret_reference"].as_str().unwrap_or("not_configured");
+ if reference=="not_configured"{return Ok(None)}
+ let prefix=format!("windows-credential:{id}");
+ if reference==prefix{return Ok(Some(base))}
+ let revision=reference.strip_prefix(&prefix).and_then(|s|s.strip_prefix('/')).ok_or("PROVIDER_CONFIG")?;
+ if !matches!(uuid::Uuid::parse_str(revision),Ok(u) if u.to_string()==revision){return Err("PROVIDER_CONFIG".into())}
+ Ok(Some(format!("{base}/{revision}")))
+}
+fn profile_secret(profile:&Value)->Result<Option<String>,String>{
+ match credential_slot(profile)?{Some(slot)=>credentials::read(&slot),None=>Ok(None)}
+}
+const METHODS:&[&str]=&["image.chunk","image.discard","image.import","curriculum.bootstrap","curriculum.init_starter","curriculum.open_sandbox","preview.live","workspace.tools.get","workspace.tools.save","workspace.open_external","task.start","task.status","task.cancel","task.decide","task.proposal","task.apply","task.runs","task.run","git.detect","git.status","git.setup","terminal.exec","project.derive","preview.responsive","preview.storage_verify","logic.run_cases","memory.list","memory.toggle","memory.record","memory.confirm","memory.reject","memory.edit","memory.state.set","memory.delete","memory.reset","release.check","release.adapters","release.export","knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","system.health","probe.echo","probe.delay","probe.cancel","probe.preview","probe.validate","probe.search","probe.provider","project.create","project.open","project.close","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.list","provider.select","provider.probe","preview.capture"];
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request{v:u8,id:String,method:String,params:Value}
@@ -83,7 +98,7 @@ impl Agent {
 }
 impl Drop for Agent{fn drop(&mut self){self.stop();}}
 struct Grant{path:PathBuf,method:&'static str,created:Instant}
-struct Host{agent:Mutex<Option<Arc<Agent>>>,startup_error:Mutex<Option<String>>,grants:Mutex<HashMap<String,Grant>>,sidecar:Sidecar,data_dir:PathBuf}
+struct Host{provider_lock:tokio::sync::Mutex<()>,agent:Mutex<Option<Arc<Agent>>>,startup_error:Mutex<Option<String>>,grants:Mutex<HashMap<String,Grant>>,sidecar:Sidecar,data_dir:PathBuf}
 impl Host{
  fn get(&self)->Result<Arc<Agent>,String>{
   if let Some(agent)=self.agent.lock().map_err(|_|"Host unavailable")?.clone(){return Ok(agent)}
@@ -107,10 +122,20 @@ async fn select_path(kind:String,host:State<'_,Host>)->Result<Option<Value>,Stri
  let file=if kind=="asset"{rfd::AsyncFileDialog::new().set_title("选择导入素材").pick_file().await}else{rfd::AsyncFileDialog::new().set_title("选择本机目录").pick_folder().await};
  if let Some(file)=file{let path=file.path().to_path_buf();let token=uuid::Uuid::new_v4().to_string();let display=path.to_string_lossy().to_string();let mut grants=host.grants.lock().map_err(|_|"Grant unavailable")?;grants.retain(|_,g|g.created.elapsed()<Duration::from_secs(300));if grants.len()>=32{return Err("GRANT_LIMIT".into())}grants.insert(token.clone(),Grant{path,method,created:Instant::now()});Ok(Some(json!({"token":token,"display_path":display})))}else{Ok(None)}
 }
-fn inject_provider_credentials(fields:&mut serde_json::Map<String,Value>,agent:&Agent)->Result<(),String>{
+async fn inject_provider_credentials(fields:&mut serde_json::Map<String,Value>,agent:&Agent,host:&Host,require_key:bool)->Result<(),String>{
+ let _guard=host.provider_lock.lock().await;
+ let profile=agent.call("provider.get",json!({}),uuid::Uuid::new_v4().to_string()).await?;
+ let id=profile["id"].as_str().ok_or("PROVIDER_CONFIG")?;
+ let key=profile_secret(&profile)?.unwrap_or_default();
+ if require_key && key.is_empty(){return Err("PROVIDER_NOT_CONFIGURED".into())}
  fields.insert("_host_nonce".into(),json!(&agent.nonce));
- fields.insert("_api_key".into(),json!(credentials::read(credential_target())?.unwrap_or_default()));
+ fields.insert("_provider".into(),json!({"id":id,"base_url":profile["base_url"],"model":profile["model"],"native_schema":profile["native_schema"]}));
+ fields.insert("_api_key".into(),json!(key));
  Ok(())
+}
+fn credential_status(profile:&mut Value)->Result<(),String>{
+ let present=profile_secret(profile)?.is_some();
+ profile["secret_configured"]=json!(present);Ok(())
 }
 #[tauri::command]
 async fn agent_request(request:Request,host:State<'_,Host>)->Result<Value,String>{
@@ -120,23 +145,59 @@ async fn agent_request(request:Request,host:State<'_,Host>)->Result<Value,String
   let token=fields.remove("location_token").and_then(|v|v.as_str().map(str::to_string)).ok_or("PATH_AUTHORIZATION_REQUIRED")?;let grant=host.grants.lock().map_err(|_|"Grant unavailable")?.remove(&token).ok_or("PATH_AUTHORIZATION_EXPIRED")?;
   if grant.method!=request.method||grant.created.elapsed()>Duration::from_secs(300){return Err("PATH_AUTHORIZATION_EXPIRED".into())}fields.insert("_authorized_path".into(),json!(grant.path.to_str().ok_or("PATH_ENCODING")?));fields.insert("_host_nonce".into(),json!(&agent.nonce));
  }
- if request.method=="provider.probe"{if !fields.is_empty(){return Err("INVALID_PARAMS".into())}inject_provider_credentials(fields,&agent)?;}
- if request.method=="task.decide"{inject_provider_credentials(fields,&agent)?;}
- let mut result=agent.call(&request.method,params,request.id).await?;if request.method=="provider.get"{result["secret_configured"]=json!(credentials::read(credential_target())?.is_some());}Ok(result)
+ if request.method=="provider.probe"{
+  let expected=fields.remove("id");
+  if !fields.is_empty(){return Err("INVALID_PARAMS".into())}
+  inject_provider_credentials(fields,&agent,&host,false).await?;
+  if let Some(id)=expected{if fields.get("_provider").and_then(|p|p.get("id"))!=Some(&id){return Err("PROVIDER_CHANGED".into())}}
+ }
+ if request.method=="task.decide"{inject_provider_credentials(fields,&agent,&host,true).await?;}
+ let mut result=agent.call(&request.method,params,request.id).await?;match request.method.as_str(){"provider.get"=>credential_status(&mut result)?,"provider.list"|"provider.select"=>credential_status(&mut result["active"])?,_=>{}}Ok(result)
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ProviderConfig{base_url:String,model:String,native_schema:bool}
+struct ProviderConfig{id:Option<String>,base_url:String,model:String,native_schema:bool}
 #[tauri::command]
 async fn provider_save_config(config:ProviderConfig,secret:Option<String>,clear_secret:bool,host:State<'_,Host>)->Result<Value,String>{
  let url=url::Url::parse(&config.base_url).map_err(|_|"PROVIDER_CONFIG")?;
  let is_loopback=matches!(url.host_str(),Some("127.0.0.1"|"localhost"|"[::1]"|"::1"));
  let scheme_ok=url.scheme()=="https"||(url.scheme()=="http"&&is_loopback);
  if !scheme_ok||url.host_str().is_none()||!url.username().is_empty()||url.password().is_some()||url.query().is_some()||url.fragment().is_some()||config.base_url.len()>2000||config.model.is_empty()||config.model.len()>256{return Err("PROVIDER_CONFIG".into())}
- let agent=host.get()?;if !agent.ready.load(Ordering::Acquire){return Err("HANDSHAKE_REQUIRED".into())}let target=credential_target();let before=credentials::read(target)?;let new_secret=secret.filter(|value|!value.is_empty());
- if clear_secret{credentials::delete(target)?;}else if let Some(value)=new_secret.as_ref(){credentials::write(target,value)?;}
- let present=credentials::read(target)?.is_some();let params=json!({"base_url":config.base_url,"model":config.model,"native_schema":config.native_schema,"secret_reference":if present{"windows-credential:primary"}else{"not_configured"},"_host_nonce":&agent.nonce});
- match agent.call("provider.config.save",params,uuid::Uuid::new_v4().to_string()).await{Ok(mut result)=>{result["secret_configured"]=json!(present);Ok(result)},Err(error)=>{if let Some(value)=before{let _=credentials::write(target,&value);}else{let _=credentials::delete(target);}Err(error)}}
+ let agent=host.get()?;if !agent.ready.load(Ordering::Acquire){return Err("HANDSHAKE_REQUIRED".into())}let _guard=host.provider_lock.lock().await;
+ let id=config.id.as_deref().unwrap_or("primary");let target=credential_target(id)?;
+ let previous=agent.call("provider.get",json!({"id":id}),uuid::Uuid::new_v4().to_string()).await?;
+ let previous_slot=credential_slot(&previous)?;
+ let keep=!clear_secret && secret.as_deref().unwrap_or("").is_empty();
+ if keep && profile_secret(&previous)?.is_some() && previous["base_url"].as_str()!=Some(config.base_url.trim_end_matches('/')){
+  return Err("PROVIDER_KEY_REENTRY_REQUIRED".into())
+ }
+ let (reference,staged)=if clear_secret{
+  ("not_configured".to_string(),None)
+ }else if let Some(value)=secret.filter(|v|!v.is_empty()){
+  let revision=uuid::Uuid::new_v4();
+  let slot=format!("{target}/{revision}");
+  credentials::write(&slot,&value)?;
+  (format!("windows-credential:{id}/{revision}"),Some(slot))
+ }else{
+  (previous["secret_reference"].as_str().unwrap_or("not_configured").to_owned(),None)
+ };
+ let params=json!({"id":id,"base_url":config.base_url,"model":config.model,"native_schema":config.native_schema,"secret_reference":reference,"_host_nonce":&agent.nonce});
+ match agent.call("provider.config.save",params,uuid::Uuid::new_v4().to_string()).await{
+  Ok(mut result)=>{
+   if !keep{if let Some(slot)=previous_slot{credentials::delete(&slot)?;}}
+   credential_status(&mut result)?;Ok(result)
+  }
+  Err(error)=>{
+   // On timeout the sidecar might already have committed: never delete a slot
+   // that may now be active. A confirmed rejected write leaves no staged key.
+   if let Some(slot)=staged{
+    if let Ok(current)=agent.call("provider.get",json!({"id":id}),uuid::Uuid::new_v4().to_string()).await{
+     if credential_slot(&current)?.as_deref()!=Some(slot.as_str()){credentials::delete(&slot)?;}
+    }
+   }
+   Err(error)
+  }
+ }
 }
 #[tauri::command]
 async fn agent_restart(app:tauri::AppHandle,host:State<'_,Host>)->Result<Value,String>{
@@ -165,18 +226,16 @@ struct TaskStart{project_id:String,installation_id:String,assignment_id:String,m
 async fn task_start(config:TaskStart,host:State<'_,Host>)->Result<Value,String>{
  if config.project_id.is_empty()||config.project_id.len()>128||config.mode.is_empty()||config.intent.is_empty(){return Err("INVALID_PARAMS".into())}
  let agent=host.get()?;
- let secret=credentials::read(credential_target())?.unwrap_or_default();
- if secret.is_empty(){return Err("PROVIDER_NOT_CONFIGURED".into())}
- let params=json!({"project_id":config.project_id,"installation_id":config.installation_id,"assignment_id":config.assignment_id,"mode":config.mode,"intent":config.intent,"decisions":config.decisions.unwrap_or_else(||json!({})),"_host_nonce":&agent.nonce,"_api_key":secret});
+ let mut params=json!({"project_id":config.project_id,"installation_id":config.installation_id,"assignment_id":config.assignment_id,"mode":config.mode,"intent":config.intent,"decisions":config.decisions.unwrap_or_else(||json!({}))});
+ inject_provider_credentials(params.as_object_mut().unwrap(),&agent,&host,true).await?;
  agent.call("task.start",params,uuid::Uuid::new_v4().to_string()).await
 }
 #[tauri::command]
 async fn image_generate(project_id:String,prompt:String,host:State<'_,Host>)->Result<Value,String>{
  if project_id.is_empty()||project_id.len()>128||prompt.trim().is_empty()||prompt.len()>8000{return Err("INVALID_PARAMS".into())}
  let agent=host.get()?;
- let secret=credentials::read(credential_target())?.unwrap_or_default();
- if secret.is_empty(){return Err("PROVIDER_NOT_CONFIGURED".into())}
- let params=json!({"project_id":project_id,"prompt":prompt,"_host_nonce":&agent.nonce,"_api_key":secret});
+ let mut params=json!({"project_id":project_id,"prompt":prompt});
+ inject_provider_credentials(params.as_object_mut().unwrap(),&agent,&host,true).await?;
  agent.call("image.generate",params,uuid::Uuid::new_v4().to_string()).await
 }
 #[tauri::command]
@@ -238,11 +297,26 @@ fn main(){tauri::Builder::default().setup(|app|{
     app.path().app_data_dir()?.join("agent"))
  };
  let (agent,startup_error)=match Agent::start(&sidecar,&data_dir,app.handle().clone()){Ok(a)=>(Some(Arc::new(a)),None),Err(e)=>(None,Some(e))};
- app.manage(Host{agent:Mutex::new(agent),startup_error:Mutex::new(startup_error),grants:Mutex::new(HashMap::new()),sidecar,data_dir});app.manage(terminal::TerminalManager::default());fit_main_window(app);Ok(())
+ app.manage(Host{provider_lock:tokio::sync::Mutex::new(()),agent:Mutex::new(agent),startup_error:Mutex::new(startup_error),grants:Mutex::new(HashMap::new()),sidecar,data_dir});app.manage(terminal::TerminalManager::default());fit_main_window(app);Ok(())
 }).invoke_handler(tauri::generate_handler![agent_request,select_path,provider_save_config,agent_restart,task_start,image_generate,window_control,terminal::terminal_create,terminal::terminal_write,terminal::terminal_resize,terminal::terminal_close]).build(tauri::generate_context!()).expect("Desktop startup failed").run(|app,event|{if matches!(event,tauri::RunEvent::Exit){if let Some(host)=app.try_state::<Host>(){host.stop();}}});}
 #[cfg(test)]
 mod tests{
  use super::compute_work_area_bounds;
+ #[test]
+ fn credential_targets_are_isolated_and_primary_is_compatible(){
+  let first=super::credential_target("primary").unwrap();
+  let expected=if tauri::is_dev(){"dev.frontend-learning-agent.desktop.dev/provider/primary"}else{"dev.frontend-learning-agent.desktop/provider/primary"};
+  assert_eq!(first,expected);
+  assert_ne!(first,super::credential_target("12345678-1234-1234-1234-123456789012").unwrap());
+  assert!(super::credential_target("../primary").is_err());
+  let profile=|r:&str|serde_json::json!({"id":"primary","secret_reference":r});
+  assert_eq!(super::credential_slot(&profile("windows-credential:primary")).unwrap().as_deref(),Some(expected));
+  let rev="12345678-1234-1234-1234-123456789012";
+  assert_eq!(super::credential_slot(&profile(&format!("windows-credential:primary/{rev}"))).unwrap(),Some(format!("{expected}/{rev}")));
+  assert!(super::credential_slot(&profile("windows-credential:another")).is_err());
+  assert!(super::credential_slot(&profile("windows-credential:primary/../other")).is_err());
+  assert!(super::credential_slot(&profile("not_configured")).unwrap().is_none());
+ }
  #[test]
  fn work_area_centers_and_fits_above_taskbar_on_1280x800_hidpi(){
   let (w,h,x,y)=compute_work_area_bounds(0,0,2560,1504,2.0,2400,1400);

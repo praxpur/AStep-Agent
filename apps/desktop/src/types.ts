@@ -55,7 +55,13 @@ export type HistoryEvent = {
   created_at: number;
 };
 
+export type ProviderCollection = {
+  active: Provider;
+  profiles: Pick<Provider, 'id' | 'model' | 'base_url'>[];
+};
+
 export type Provider = {
+  id: string;
   base_url: string;
   model: string;
   native_schema: boolean;

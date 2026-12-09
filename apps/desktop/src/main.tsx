@@ -10,6 +10,7 @@ import tsWorker from 'monaco-editor/language/typescript/ts.worker.js?worker';
 import './style.css';
 import AgentPanel, { type ProposalDiffItem } from './agent';
 import ProjectExplorer from './explorer';
+import ModelSettings from './model_settings';
 import TerminalDrawer from './terminal';
 import { formatRpcError } from './errors';
 import { RoleAvatar, getRoleTheme } from './role_icons';
@@ -25,7 +26,7 @@ import {
   type HistoryEvent,
   type LivePreviewInfo,
   type Project,
-  type Provider,
+  type ProviderCollection,
   type RestoreDiff,
   type Snapshot,
 } from './types';
@@ -638,16 +639,7 @@ export default function Workbench() {
   const [projectName, setProjectName] = useState('我的前端项目');
   const [parent, setParent] = useState<{ token: string; display_path: string } | null>(null);
   const [newPath, setNewPath] = useState('new-page.html');
-  const [provider, setProvider] = useState<Provider>({
-    base_url: '',
-    model: '',
-    native_schema: true,
-    secret_configured: false,
-    capabilities: {},
-  });
-  const [secret, setSecret] = useState('');
-  const [clearSecret, setClearSecret] = useState(false);
-  const [providerResult, setProviderResult] = useState('');
+  const [providerCollection, setProviderCollection] = useState<ProviderCollection | null>(null);
   const [cancelable, setCancelable] = useState(false);
   const [gitInfo, setGitInfo] = useState<GitInfo | null>(null);
   const [deriveTarget, setDeriveTarget] = useState('P11');
@@ -732,7 +724,6 @@ export default function Workbench() {
   function closeModal() {
     if (busyRef.current) return;
     if (dialog) {
-      setSecret('');
       setDialog(null);
     } else if (externalDiff) {
       setExternalDiff(null);
@@ -907,14 +898,14 @@ export default function Workbench() {
       rpc<{ workspace: { project_id: string; path: string } | null; projects: Project[]; database_id: string }>(
         'workspace.get'
       ),
-      rpc<Provider>('provider.get'),
+      rpc<ProviderCollection>('provider.list'),
       rpc<CurriculumInfo>('curriculum.bootstrap'),
       rpc<ExternalToolsConfig>('workspace.tools.get'),
     ]);
     databaseId.current = initial.database_id;
     cursor.current = Number(localStorage.getItem(`event_cursor:${initial.database_id}`) || 0);
     setProjects(initial.projects);
-    setProvider(prov);
+    setProviderCollection(prov);
     setCurriculum(curr);
     setToolsCfg(tCfg);
     if (tCfg.preview_mode === 'browser_tab') setViewMode('preview');
@@ -1891,15 +1882,6 @@ export default function Workbench() {
               </button>
               <button
                 type="button"
-                className={`mini-btn${terminalOpen ? ' active' : ''}`}
-                disabled={!ready}
-                title="显示或隐藏内置项目终端"
-                onClick={() => setTerminalOpen((open) => !open)}
-              >
-                终端
-              </button>
-              <button
-                type="button"
                 id="save-file"
                 className="primary mini-save"
                 disabled={busy || !file || !dirty || project?.blocked}
@@ -2331,8 +2313,14 @@ export default function Workbench() {
                   ? '13 位专业智能体角色图谱'
                   : '模型、工具与外观设置'}
               </h2>
-              <button type="button" disabled={busy} onClick={closeModal}>
-                关闭
+              <button
+                type="button"
+                disabled={busy}
+                onClick={closeModal}
+                aria-label={dialog === 'settings' ? '关闭设置' : undefined}
+                title={dialog === 'settings' ? '关闭设置' : undefined}
+              >
+                {dialog === 'settings' ? <span aria-hidden="true">×</span> : '关闭'}
               </button>
             </div>
 
@@ -2489,131 +2477,10 @@ export default function Workbench() {
                 </div>
 
                 {settingsTab === 'model' ? (
-                  <div className="settings-stack">
-                    <p className="muted">
-                      支持标准 HTTPS Chat Completions 接口及本机回环地址（如 127.0.0.1 / localhost）。密钥保存于 Windows 系统凭据。
-                    </p>
-                    <label>
-                      API 地址
-                      <input
-                        aria-label="API地址"
-                        placeholder="https://example.com/v1 或 http://127.0.0.1:8045/v1"
-                        value={provider.base_url}
-                        onChange={(e) => setProvider({ ...provider, base_url: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      模型 ID
-                      <input
-                        aria-label="模型ID"
-                        value={provider.model}
-                        onChange={(e) => setProvider({ ...provider, model: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      API 密钥
-                      <input
-                        aria-label="API密钥"
-                        type="password"
-                        autoComplete="new-password"
-                        placeholder={provider.secret_configured ? '已保存系统凭据；留空保留' : '尚未配置'}
-                        value={secret}
-                        onChange={(e) => setSecret(e.target.value)}
-                      />
-                    </label>
-                    <label className="check">
-                      <input
-                        type="checkbox"
-                        checked={clearSecret}
-                        onChange={(e) => setClearSecret(e.target.checked)}
-                      />
-                      删除已保存的密钥
-                    </label>
-                    <label className="check">
-                      <input
-                        type="checkbox"
-                        checked={provider.native_schema}
-                        onChange={(e) => setProvider({ ...provider, native_schema: e.target.checked })}
-                      />
-                      请求原生 JSON Schema
-                    </label>
-                    <div className="actions">
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={busy}
-                        onClick={() =>
-                          void operation(async () => {
-                            try {
-                              const saved = await invoke<Provider>('provider_save_config', {
-                                config: {
-                                  base_url: provider.base_url.trim(),
-                                  model: provider.model.trim(),
-                                  native_schema: provider.native_schema,
-                                },
-                                secret: secret || null,
-                                clearSecret,
-                              });
-                              setProvider(saved);
-                              setClearSecret(false);
-                              report(
-                                saved.secret_configured
-                                  ? '模型设置已保存，密钥位于 Windows 凭据中。'
-                                  : '模型设置已保存，密钥尚未配置。'
-                              );
-                            } finally {
-                              setSecret('');
-                            }
-                          })
-                        }
-                      >
-                        保存模型设置
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy || !provider.base_url.trim() || !provider.model.trim()}
-                        onClick={() =>
-                          void operation(async () => {
-                            if (provider.base_url.trim() && provider.model.trim()) {
-                              try {
-                                const saved = await invoke<Provider>('provider_save_config', {
-                                  config: {
-                                    base_url: provider.base_url.trim(),
-                                    model: provider.model.trim(),
-                                    native_schema: provider.native_schema,
-                                  },
-                                  secret: secret || null,
-                                  clearSecret,
-                                });
-                                setProvider(saved);
-                                setClearSecret(false);
-                              } finally {
-                                setSecret('');
-                              }
-                            }
-                            const id = crypto.randomUUID();
-                            pending.current = id;
-                            const result = await rpc<{
-                              status?: string;
-                              latency_ms?: number;
-                              result?: { message?: string };
-                            }>('provider.probe', {}, id);
-                            const msgPart = result.result?.message ? ` · 响应: ${result.result.message}` : '';
-                            setProviderResult(
-                              `状态: ${String(result.status || '')} · 延迟: ${String(result.latency_ms ?? '-')}ms${msgPart}`
-                            );
-                            report(
-                              result.status === 'ok' ? '模型连接与结构化输出探测通过。' : '模型尚未配置完整。',
-                              result.status !== 'ok'
-                            );
-                          }, true)
-                        }
-                      >
-                        测试连接
-                      </button>
-                    </div>
-                    {providerResult && <div className="banner ok">{providerResult}</div>}
-                  </div>
+                  providerCollection ? (
+                    <ModelSettings collection={providerCollection} onCollection={setProviderCollection}
+                      busy={busy} operation={operation} report={report} setPendingId={(id) => { pending.current = id; }} />
+                  ) : <p className="muted">等待后台加载模型配置…</p>
                 ) : settingsTab === 'tools' ? (
                   <div className="settings-stack">
                     <label>

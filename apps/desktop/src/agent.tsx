@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { AnswerBody, Inline } from './answer_body';
+import { promptsForIntent } from './quick_prompts';
 import { formatRpcError } from './errors';
 import RecordsMemoryRelease, { type TaskRunSummary } from './memory';
 import { RoleAvatar, getRoleTheme } from './role_icons';
@@ -213,42 +214,6 @@ function buildAssetHtmlSnippet(path: string): string {
   return path;
 }
 
-function fallbackPromptsForRole(roleId: string, chapterTitle: string, assignmentTitle: string): QuickPrompt[] {
-  if (roleId === 'review') {
-    return [
-      {
-        label: '独立审查当前章节合规性',
-        role_id: 'review',
-        intent: 'diagnose',
-        prompt: `请按${chapterTitle}的语法与工程边界，对「${assignmentTitle}」现有代码做一次只读独立审查，指出越界语法、结构隐患与行号。`,
-      },
-      {
-        label: '审查链接与可访问性',
-        role_id: 'review',
-        intent: 'diagnose',
-        prompt: `逐行检查「${assignmentTitle}」中的相对路径链接、图片 alt、表单 label 关联及语义层级是否存在缺陷。`,
-      },
-    ];
-  }
-  if (roleId === 'asset') {
-    return [
-      {
-        label: '全局素材路径与许可体检',
-        role_id: 'asset',
-        intent: 'diagnose',
-        prompt: `结合「${assignmentTitle}」项目文件与素材清单，逐项检查图片/音视频相对路径、大小写匹配、alt 替代文本及 unknown 来源许可项。`,
-      },
-      {
-        label: '规划项目素材目录与引用标签',
-        role_id: 'asset',
-        intent: 'design',
-        prompt: `为「${assignmentTitle}」梳理图片、音视频与字体素材的目录组织规范，并给出符合当前章节要求的 HTML 媒体引用示例（暂不改写业务代码）。`,
-      },
-    ];
-  }
-  return [];
-}
-
 function defaultIntentForRole(role: RoleInfo | null): AgentIntent {
   if (!role) return 'generate';
   if (role.id === 'tutor') return 'explain';
@@ -419,6 +384,7 @@ export default function AgentPanel({
   const [runDetail, setRunDetail] = useState<TaskRunDetail | null>(null);
   const [decisionValue, setDecisionValue] = useState('');
 
+  const selectedPromptRef = React.useRef<{ item: QuickPrompt; assignmentId?: string } | null>(null);
   const freshConversationRef = React.useRef(false);
   const responseScrollRef = React.useRef<HTMLDivElement | null>(null);
   const responseStartRef = React.useRef<HTMLDivElement | null>(null);
@@ -459,6 +425,15 @@ export default function AgentPanel({
   }, [roleMap, selectedRoleId, chapterRoleIds, chapter, curriculum]);
 
   const roleIntents = useMemo(() => intentsForRole(activeRole), [activeRole]);
+
+  // Drop only an untouched preset when the user leaves its role or intent; keep typed drafts.
+  useEffect(() => {
+    const preset = selectedPromptRef.current;
+    if (preset && (preset.item.role_id !== activeRole?.id || preset.item.intent !== intent || preset.assignmentId !== activeAssignment?.id)) {
+      selectedPromptRef.current = null;
+      setNote((draft) => draft === preset.item.prompt ? '' : draft);
+    }
+  }, [activeRole?.id, activeAssignment?.id, intent]);
 
   // 若当前章节已变化且选中角色不在本章允许名单中，自动回退到本章主责角色
   useEffect(() => {
@@ -722,7 +697,11 @@ export default function AgentPanel({
   }) {
     if (!project || !curriculum || !activeAssignment) return;
     const requestedText = (override?.promptText ?? (override?.fromFollowUp ? followUpNote : note)).trim();
-    if ((!override || override.fromFollowUp) && activeRole?.id === 'asset' && /(?:生成|制作|绘制|画|设计).{0,24}(?:图片|插图|封面|图像|素材|背景|水墨画|海报|壁纸|配图)/.test(requestedText)) {
+    const preset = selectedPromptRef.current;
+    const submittingPreset = !override && preset !== null &&
+      preset.item.role_id === activeRole?.id && preset.item.intent === intent &&
+      preset.assignmentId === activeAssignment?.id && preset.item.prompt === requestedText;
+    if (!submittingPreset && (!override || override.fromFollowUp) && activeRole?.id === 'asset' && /(?:生成|制作|绘制|画|设计).{0,24}(?:图片|插图|封面|图像|素材|背景|水墨画|海报|壁纸|配图)/.test(requestedText)) {
       await generateAsset(requestedText, { stayInCard: !override?.fromFollowUp && collabView === 'card' });
       return;
     }
@@ -745,7 +724,7 @@ export default function AgentPanel({
       }
       chosenIntent = nextAssetIntent;
       if (intent !== nextAssetIntent) setIntent(nextAssetIntent);
-    } else if (!override?.intent && promptBody.length > 0) {
+    } else if (!submittingPreset && !override?.intent && promptBody.length > 0) {
       const inferred = inferIntentFromPrompt(promptBody, chosenIntent);
       if (inferred === 'explain' && (!manualIntent || chosenIntent === 'generate')) {
         chosenRoleId = 'tutor';
@@ -891,28 +870,17 @@ export default function AgentPanel({
   }
 
   function applyQuickPrompt(qp: QuickPrompt) {
-    setIntent(qp.intent);
+    selectedPromptRef.current = { item: qp, assignmentId: activeAssignment?.id };
     setManualIntent(true);
     setNote(qp.prompt);
     promptInputRef.current?.focus();
   }
 
   const quickPrompts: QuickPrompt[] = useMemo(() => {
-    if (!chapter || !activeAssignment || !activeRole) return [];
-    const projectItems = chapter.project_prompts[activeAssignment.id] || [];
-    const sectionItems = chapter.ai_section?.prompts || [];
-    const seen = new Set<string>();
-    const matched: QuickPrompt[] = [];
-    for (const qp of [...projectItems, ...sectionItems]) {
-      if (qp.role_id !== activeRole.id) continue;
-      const key = `${qp.label}::${qp.prompt}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      matched.push(qp);
-    }
-    if (matched.length > 0) return matched;
-    return fallbackPromptsForRole(activeRole.id, chapter.title, activeAssignment.title);
-  }, [chapter, activeAssignment, activeRole]);
+    if (!chapter || !activeAssignment || !activeRole || !roleIntents.includes(intent)) return [];
+    return promptsForIntent(activeRole, intent, chapter.title, activeAssignment.title,
+      chapter.project_prompts[activeAssignment.id] || [], chapter.ai_section?.prompts || []);
+  }, [chapter, activeAssignment, activeRole, roleIntents, intent]);
 
   const projectAssetItems = useMemo(() => {
     if (!project) return [];
@@ -1304,44 +1272,6 @@ export default function AgentPanel({
                       </div>
                     )}
 
-                    <div className="role-cap-pills" role="group" aria-label="全局素材助手专项能力">
-                      <button
-                        type="button"
-                        className="role-cap-pill asset-pill"
-                        disabled={disabled}
-                        onClick={() => {
-                          setIntent('diagnose');
-                          setManualIntent(true);
-                          setNote('请结合当前项目 project_assets 与 HTML/CSS 代码，逐项检查图片/音视频相对路径、大小写与文件引用是否全部匹配。');
-                        }}
-                      >
-                        素材路径体检
-                      </button>
-                      <button
-                        type="button"
-                        className="role-cap-pill asset-pill"
-                        disabled={disabled}
-                        onClick={() => {
-                          setIntent('diagnose');
-                          setManualIntent(true);
-                          setNote('核查当前项目所有 img 标签的 alt 替代文本、音视频 controls 属性及 unknown 许可素材，给出整改建议。');
-                        }}
-                      >
-                        alt 与许可核查
-                      </button>
-                      <button
-                        type="button"
-                        className="role-cap-pill asset-pill"
-                        disabled={disabled}
-                        onClick={() => {
-                          setIntent('design');
-                          setManualIntent(true);
-                          setNote('请为当前项目规划合理的 images/assets 素材目录结构，并给出规范的 img/audio/video HTML 引用写法（暂不改写业务文件）。');
-                        }}
-                      >
-                        目录与引用规划
-                      </button>
-                    </div>
                   </div>
                 )}
                 {activeRole.id === 'environment' && (
@@ -1420,44 +1350,6 @@ export default function AgentPanel({
                         </div>
                       </div>
                     )}
-                    <div className="role-cap-pills" role="group" aria-label="环境助手 Git 专项能力">
-                      <button
-                        type="button"
-                        className="role-cap-pill"
-                        disabled={disabled}
-                        onClick={() => {
-                          setIntent('design');
-                          setManualIntent(true);
-                          setNote('请结合当前项目 git_status 检测结果，指导我配置 Git 环境（user.name / user.email）、验证 Git 是否可用以及配置 .gitignore 保密规则。');
-                        }}
-                      >
-                        Git环境配置
-                      </button>
-                      <button
-                        type="button"
-                        className="role-cap-pill"
-                        disabled={disabled}
-                        onClick={() => {
-                          setIntent('design');
-                          setManualIntent(true);
-                          setNote('请指导我在当前项目目录初始化 web-course 仓库（git init），规划 docs 学习档案目录，并说明工作区/暂存区/提交历史与编辑器普通保存的区别。');
-                        }}
-                      >
-                        仓库配置与档案
-                      </button>
-                      <button
-                        type="button"
-                        className="role-cap-pill"
-                        disabled={disabled}
-                        onClick={() => {
-                          setIntent('diagnose');
-                          setManualIntent(true);
-                          setNote('帮我查询并检查当前项目第1章必学 Git 操作命令（init/status/add/diff/commit/log/restore/revert/switch/push/tag）的状态与安全回退方法。');
-                        }}
-                      >
-                        Git命令查询
-                      </button>
-                    </div>
                   </div>
                 )}
                 <p className="role-forbidden">边界红线：{activeRole.forbidden}</p>
@@ -1466,36 +1358,26 @@ export default function AgentPanel({
 
             <div className="quick-prompts">
               <span className="section-label">
-                {activeRole ? `「${activeRole.short_title}」推荐指令（点击填入输入框）` : '推荐指令'}
+                {activeRole ? `${activeRole.short_title} · ${activeIntentMeta.label}推荐指令（点击填入）` : '推荐指令'}
               </span>
               {quickPrompts.length > 0 ? (
                 <div className="prompt-chips">
-                  {quickPrompts.slice(0, 4).map((qp, idx) => {
-                    const roleTheme = activeRole ? getRoleTheme(activeRole.id) : getRoleTheme(qp.role_id);
-                    const intentLabel = INTENT_META[qp.intent]?.label || qp.intent;
-                    return (
-                      <button
-                        key={`${qp.role_id}-${qp.label}-${idx}`}
-                        type="button"
-                        className="prompt-chip"
-                        disabled={disabled}
-                        onClick={() => applyQuickPrompt(qp)}
-                        title={qp.prompt}
-                      >
-                        <span className="prompt-chip-label">{qp.label}</span>
-                        <span
-                          className="chip-role"
-                          style={{ background: roleTheme.bg, color: roleTheme.color }}
-                        >
-                          {intentLabel}
-                        </span>
-                      </button>
-                    );
-                  })}
+                  {quickPrompts.map((qp) => (
+                    <button
+                      key={qp.prompt}
+                      type="button"
+                      className="prompt-chip"
+                      disabled={disabled}
+                      onClick={() => applyQuickPrompt(qp)}
+                      title={qp.prompt}
+                    >
+                      <span className="prompt-chip-label">{qp.label}</span>
+                    </button>
+                  ))}
                 </div>
               ) : (
                 <small className="muted">
-                  当前角色暂无预设指令，可在下方直接向「{activeRole?.short_title || '当前角色'}」提问。
+                  当前功能暂无推荐指令，可在下方直接输入。
                 </small>
               )}
             </div>
@@ -1533,7 +1415,10 @@ export default function AgentPanel({
                     : `以「背景 / 任务 / 约束」向 ${activeRole?.title || '智能体'} 下达请求…`
                 }
                 value={note}
-                onChange={(e) => setNote(e.target.value)}
+                onChange={(e) => {
+                  selectedPromptRef.current = null;
+                  setNote(e.target.value);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
