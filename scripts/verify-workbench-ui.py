@@ -564,7 +564,7 @@ def main() -> None:
                         heading = page.get_by_role("heading", name=re.compile("需要你的决定"))
                         previous_prompt = heading.inner_text()
                         decide.click()
-                        expect(heading).not_to_have_text(previous_prompt, timeout=20000)
+                        expect(page.get_by_role("heading", name=previous_prompt, exact=True)).to_be_hidden(timeout=20000)
                     expect(next_step).to_be_visible()
 
                 for reject_all in (True, False):
