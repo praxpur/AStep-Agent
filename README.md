@@ -4,7 +4,7 @@
 
 版本：`v0.3.0` · 目标平台：Windows 10 / 11（x64）
 
-astep-agent 是面向《Web 前端开发》十章十三项目教学与自学的离线优先桌面工作台。学生先提问，助教按需给出修改方案，学生选择后才生成代码提案。学生在 Diff 中逐项接受或拒绝，所选改动通过章节 AST 规则复核后才写入。工作台由 Tauri、React、Monaco Editor、Python、LangGraph、SQLite FTS5 与隔离 Chromium 构建，项目文件保存在本机，学生页面在独立预览环境中运行。
+**astep-agent** 是面向《Web 前端开发》十章十三项目教学与自学的离线优先桌面工作台。学生围绕任务提问后，助教默认先给出只读答疑、诊断或设计建议，仅在确需改动时附带具体修改方案，由学生自主决定是否生成代码提案；提案需在红蓝双栏 Diff 视图中逐项接受或拒绝，经后端重组并通过当前章节 AST 规则二次复核后才安全写入。软件基于 **Tauri 2 + React 19 + Monaco Editor** 与 **Python 3.13 + LangGraph + SQLite FTS5 + 隔离 Playwright Chromium** 构建，所有项目文件均保存在本机目录，学生页面代码在独立预览环境中运行。
 
 > **离线与无外部条件可用性**：即使未配置大模型 API、未安装 Git、或处于完全断网环境，本机项目管理、Monaco 代码编辑、实时回环预览、项目内置终端、内容地址快照对比恢复、多媒体导入、第 10 章全站检查与静态站点导出均可完整使用。
 
@@ -16,10 +16,10 @@ astep-agent 是面向《Web 前端开发》十章十三项目教学与自学的�
 |---|---|
 | **三栏可调 IDE 工作台** | 无边框自定义标题栏（`系统` / `亮色` / `暗色` 三态主题、窗口控制、高分屏工作区防遮挡自适应，默认 `1200×700`、最小 `900×600`），左中右三栏及中央代码/预览分栏均支持拖拽调节、双击复位与键盘 `←`/`→` 微调。 |
 | **静默内置十章十三项目知识库** | 启动时由 `curriculum.bootstrap` 自动装配并索引第 1–10 章教材知识库与 `P01–P13` 独立作业沙盒（支持一键载入/重置与 `P11`/`P12` 项目派生，互不覆盖）；只读教材模板（如 `P08` `reduced-motion.css`、`P10` `bridge.js`、`P12` 本地 `bootstrap.min.css`）自动加锁保护。 |
-| **13 位专业 AI 角色与多轮协同** | 内置 10 位章节主责角色（`环境助手`/`语义结构`/`视觉设计`/`布局专家`/`动效特效`/`程序逻辑`/`DOM 操控`/`交互开发`/`响应式`/`整合发布`）与 3 位跨章协同角色（`诊断导师`/`独立审查`/`素材管家`），提供每页 9 卡的 **13角色图谱**、推荐协同指令、自动携带多轮上下文（`新对话` 可重置）、`waiting_student` 关键决策断点与 17 节点 LangGraph 受控编排。 |
+| **13 位专业 AI 角色与多轮协同** | 内置 10 位章节主责角色（`环境助手`/`语义结构`/`视觉设计`/`布局专家`/`动效特效`/`程序逻辑`/`DOM 操控`/`交互开发`/`响应式`/`整合发布`）与 3 位跨章协同角色（`答疑导师`/`独立审查`/`素材助手`），提供每页 9 卡的 **13角色图谱**、推荐协同指令、自动携带多轮上下文（`新对话` 可重置）、`waiting_student` 关键决策断点与 17 节点 LangGraph 受控编排。 |
 | **实时回环预览与外部工具联动** | 按项目分配独立 `127.0.0.1:<port>` 本地预览服务，实现 `localStorage` 同源隔离与保存后自动热刷新（`自适应` / `1280` / `768` / `375` 视口切换）；同时支持联动外置编辑器（`VS Code` / `Cursor` / `Notepad` / 自定义程序）与外置浏览器，并在后台自动检测外部修改冲突。 |
 | **第 1 章一键 Git 部署与项目终端** | 内置项目根路径沙盒化 **项目终端**（`PS>` 输入、历史上下键、内置 `cd`/`pwd`/`cls` 与 Git 快捷指令）与第 1 章 **一键部署 Git 环境**（`git init`、`user.name`/`email`、`.gitignore`、`docs/learning-log.md` 与首次提交）；本机无 Git 时自动降级为内容地址本地安全快照（`blobs/`）。 |
-| **AST 策略裁决与红蓝双栏 Diff** | `html5lib` / `tinycss2` / `esprima` 执行章节 AST 白名单校验。AI 提案在双栏 Diff 中逐项审阅，独立改动逐行确认，相互依赖的行按最小代码块确认。后端重建被接受的改动并重新校验，通过后才保存安全快照并原子写入。外部冲突与快照恢复也支持双栏对比。 |
+| **AST 策略裁决与红蓝双栏 Diff** | 结合 `html5lib` / `tinycss2` / `esprima` 执行章节 AST 白名单校验（fail-closed 阻断未知语法、越界特性与绕过写法）。AI 提案在红蓝双栏 Diff 视图中支持逐项审阅：独立改动可逐行接受或拒绝，存在依赖的片段按最小关联块统一确认；后端依据勾选结果重组代码并再次通过 AST 校验后，才保存写前安全快照并原子落盘（全部拒绝则保留原代码）。外部冲突与快照恢复同样支持双栏对比。 |
 | **公平归因学习画像与第 10 章发布** | 严格落实 `MEM-01..03`（AI/环境故障不记为学生薄弱点、AI 完整生成最高记 `with_hint`、清空记忆同步抹除运行提示缓存防复活）；提供第 10 章全站断链/外链/敏感凭据/素材许可检查与纯净静态站点导出（导出包绝不含 API 密钥、SQLite 与个人画像）。 |
 | **凭据与运行进程隔离** | 支持标准 `HTTPS` Chat Completions 接口与本机回环 `http://127.0.0.1` / `localhost` 网关；API 密钥仅由 Rust 主进程存入 **Windows 凭据管理器**，运行时经内存临时注入；Python sidecar 与 Playwright Chromium 均由 `WindowsJob` 托管进程树清理。 |
 
@@ -33,7 +33,7 @@ astep-agent 是面向《Web 前端开发》十章十三项目教学与自学的�
 | [docs/README.md](docs/README.md) | 文档总索引（活跃文档、架构设计基线、第三方许可与阶段归档说明） |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | 终端用户手册：安装、三栏工作台、实时预览、终端与 Git、13 角色协作、红蓝 Diff、学习画像与发布 |
 | [docs/BUILD_AND_DEV.md](docs/BUILD_AND_DEV.md) | 开发环境、目录结构、分层测试命令（Rust / pytest / 无窗口 UI）、Windows 打包与安全红线 |
-| [docs/ARCHITECTURE_AND_CONTRACTS.md](docs/ARCHITECTURE_AND_CONTRACTS.md) | 权威系统架构、进程信任边界、6 项 Tauri 命令、73 项 JSONL v1 方法、SQLite v7 与 17 节点状态机 |
+| [docs/ARCHITECTURE_AND_CONTRACTS.md](docs/ARCHITECTURE_AND_CONTRACTS.md) | 权威系统架构、进程信任边界、11 项 Tauri IPC 命令、79 项 JSONL v1 方法、SQLite v8 与 17 节点状态机 |
 | [docs/COURSE_MAINTENANCE.md](docs/COURSE_MAINTENANCE.md) | 教材课程包格式（`courses/frontend/package`）、内置课程装配及策略校验维护说明 |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | 架构决策记录（ADR-001 至 ADR-004） |
 | [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) | 各阶段实施状态、工作台重构交付进展与实测证据汇总 |

@@ -266,12 +266,12 @@ def test_multi_role_preferred_role_and_ai_section_scene(desk):
     )
     assert res["status"] == "completed"
     assert res["role_id"] == "tutor"
-    assert res["role_title"] == "诊断导师"
-    assert "诊断导师" in model.calls[0]["messages"][0]["content"]
+    assert res["role_title"] == "答疑导师"
+    assert "答疑导师" in model.calls[0]["messages"][0]["content"]
 
     status = service.status(res["run_id"])
     assert status["role_id"] == "tutor"
-    assert status["role_title"] == "诊断导师"
+    assert status["role_title"] == "答疑导师"
 
     # 2) 在章末项目模式下不传 ai_section，依然触发项目决策点
     proj_run = service.start(
@@ -834,8 +834,8 @@ def test_chapter_role_gating_and_ch01_includes_global_tutor(desk):
     )
     assert asset_res["status"] == "completed"
     assert asset_res["role_id"] == "asset"
-    assert asset_res["role_title"] == "全局素材助手"
-    assert "全局素材助手" in review_model.calls[1]["messages"][0]["content"]
+    assert asset_res["role_title"] == "素材助手"
+    assert "素材助手" in review_model.calls[1]["messages"][0]["content"]
     asset_detail = review_service.run(asset_res["run_id"])
     asset_paths = {a["path"] for a in asset_detail["state"]["context"]["project_assets"]}
     assert "images/poem.png" in asset_paths
@@ -910,7 +910,7 @@ def test_explain_diagnose_design_generate_have_real_differences_and_no_mode_ui(d
     service = TaskService(work, model=model, policy=None)
     work.task_service = service
 
-    # 1. 全项目答疑（tutor + explain）在 P01 可直接运行：优先检索用户问题，不注入 starter file_excerpts，且使用 ExplainAnswer schema
+    # 1. 答疑导师（tutor + explain）在 P01 可直接运行：优先检索用户问题，不注入 starter file_excerpts，且使用 ExplainAnswer schema
     r_explain = service.start(
         pid,
         curr["installation_id"],
@@ -996,7 +996,7 @@ def test_explain_diagnose_design_generate_have_real_differences_and_no_mode_ui(d
     assert "MODE_LABEL" not in agent_tsx
     assert 'aria-label="学习模式"' not in agent_tsx
     assert "card-intent-bar" in agent_tsx
-    assert "CARD_INTENT_ORDER: AgentIntent[] = ['diagnose', 'generate', 'design']" in agent_tsx
+    assert "CARD_INTENT_ORDER: AgentIntent[] = ['diagnose', 'design']" in agent_tsx
 
 
 def test_live_starters_directory_auto_discovery_and_hot_reload(desk, monkeypatch, tmp_path):
@@ -1157,7 +1157,7 @@ def test_asset_assistant_reads_images_and_text_materials_without_code_nitpicking
     )
     assert res["status"] == "completed"
     assert res["role_id"] == "asset"
-    assert res["role_title"] == "全局素材助手"
+    assert res["role_title"] == "素材助手"
 
     detail = service.run(res["run_id"])
     ctx = detail["state"]["context"]
@@ -1210,10 +1210,10 @@ def test_asset_assistant_reads_images_and_text_materials_without_code_nitpicking
     assert p08_info["width"] > 0 and p08_info["height"] > 0
     assert p08_info.get("extension_mismatch") is True
 
-    # 3. 确认全局素材助手已登记 explain_answer 输出能力且前端仍保留 CARD_INTENT_ORDER
+    # 3. 确认素材助手已登记 explain_answer 输出能力且前端仍保留 CARD_INTENT_ORDER
     assert "explain_answer" in curr_mod.ROLE_MAP["asset"]["outputs"]
     agent_tsx = (ROOT / "apps/desktop/src/agent.tsx").read_text(encoding="utf-8")
-    assert "CARD_INTENT_ORDER: AgentIntent[] = ['diagnose', 'generate', 'design']" in agent_tsx
+    assert "CARD_INTENT_ORDER: AgentIntent[] = ['diagnose', 'design']" in agent_tsx
 
 
 

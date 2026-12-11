@@ -195,8 +195,8 @@ ROLE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "tutor",
-        "title": "诊断导师",
-        "short_title": "全项目答疑",
+        "title": "答疑导师",
+        "short_title": "答疑导师",
         "badge": "全项目可用",
         "category": "collaborator",
         "chapter_id": "all",
@@ -207,9 +207,9 @@ ROLE_CATALOG: list[dict[str, Any]] = [
         "focus": [
             "用通俗语言讲清 Git、HTML/CSS/JS 核心概念与常见易错点",
             "结合当前项目快速解释报错原因与章节边界限制",
-            "不代写项目文件，需要诊断/生成/设计时请切换业务卡片",
+            "不代写项目文件，需要代码诊断或方案设计时请切换对应业务角色",
         ],
-        "forbidden": "专职全项目教学答疑（第 1–10 章可用），只读解答概念、Git 工作流、语法与报错疑问，不直接修改文件。",
+        "forbidden": "专职全项目教学答疑，只读解答概念、Git 工作流、语法与报错疑问，不直接修改文件。",
     },
     {
         "id": "review",
@@ -227,7 +227,7 @@ ROLE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "asset",
-        "title": "全局素材助手",
+        "title": "素材助手",
         "short_title": "素材助手",
         "badge": "全项目可用",
         "category": "collaborator",

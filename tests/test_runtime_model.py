@@ -375,7 +375,7 @@ def test_multimodal_messages_and_auto_fallback_to_text_only():
         )
 
     multimodal_msgs = [
-        {"role": "system", "content": "你是全局素材助手。"},
+        {"role": "system", "content": "你是素材助手。"},
         {
             "role": "user",
             "content": [

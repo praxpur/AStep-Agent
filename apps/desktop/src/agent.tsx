@@ -841,9 +841,9 @@ export default function AgentPanel({
       } else if (current.status === 'completed') {
         if (chosenIntent === 'explain') {
           if (current.role_id === 'asset') {
-            onNotice('全局素材助手已完成目录素材查看与解读，未修改项目文件。');
+            onNotice('素材助手已完成目录素材查看与解读，未修改项目文件。');
           } else {
-            onNotice(`${current.role_title || '全项目答疑'} 已完成教学答疑，未修改项目文件。`);
+            onNotice(`${current.role_title || '答疑导师'} 已完成教学答疑，未修改项目文件。`);
           }
         } else {
           onNotice(`${current.role_title || '智能体'} 已完成只读${INTENT_META[chosenIntent].label}，未修改项目文件。`);
@@ -1111,7 +1111,7 @@ export default function AgentPanel({
               {chapterRoleIds.map((rid) => {
                 const r = roleMap.get(rid)!;
                 const isLead = chapter?.lead_role === rid;
-                const globalTag = rid === 'tutor' ? '全项目' : rid === 'asset' ? '全局' : rid === 'review' ? '跨章' : '';
+                const globalTag = rid === 'tutor' || rid === 'asset' || rid === 'review' ? '跨章' : '';
                 const selected = activeRole?.id === rid;
                 const theme = getRoleTheme(rid);
                 return (
@@ -1146,13 +1146,7 @@ export default function AgentPanel({
                   <div>
                     <RoleAvatar roleId={activeRole.id} size="md" />
                     <div className="role-title-col">
-                      <strong>
-                        {activeRole.id === 'tutor'
-                          ? '全项目答疑（诊断导师）'
-                          : activeRole.id === 'asset'
-                          ? '全局素材助手（素材管家）'
-                          : activeRole.title}
-                      </strong>
+                      <strong>{activeRole.title}</strong>
                       <span
                         className="badge kind"
                         style={{
@@ -1208,7 +1202,7 @@ export default function AgentPanel({
                   )}
                 </div>
                 {activeRole.id === 'asset' && (
-                  <div className="asset-assistant-panel" aria-label="全局素材助手工作区">
+                  <div className="asset-assistant-panel" aria-label="素材助手工作区">
                     <div className="asset-assistant-head">
                       <span className="asset-assistant-title">
                         {project ? `项目素材清单（${projectAssetItems.length} 项）` : '未打开项目'}
@@ -1486,7 +1480,7 @@ export default function AgentPanel({
                       : !project
                       ? '请先载入项目沙盒或打开本地项目'
                       : activeRole?.id === 'tutor'
-                      ? '发起全项目答疑'
+                      ? '向答疑导师提问'
                       : `由「${activeRole?.short_title || '智能体'}」执行${intentLabelForRole(activeRole?.id, intent)}`}
                   </span>
                 </button>

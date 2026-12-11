@@ -35,7 +35,7 @@
    - 教学设计中的渐进反馈思想（**概念/总体原因点拨 → 精确代码位置定位 → 修复方向与思路建议**）在本系统中映射为三层受控辅助闭环，而非强制点三下才解锁的折叠弹窗：
      - **只读诊断层（`diagnose` / `review`）**：产出结构化《代码与环境诊断报告》（`DiagnosticReport`），先给出 `summary`（总体结论与概念提示），再逐条列出经源码回锚核验的 `findings`（精确文件/行号 + 原因 + 单条修复提示 `hint`）及 `suggestions`（总体改进建议）。报告卡片在界面中一次性分层呈现，**不改动学生任何一行源码**；
      - **答疑与设计层（`explain` / `design`）**：由 `tutor` 针对概念、命令与报错原因做纯教学讲解（带示例与 `next_steps`），或由主责角色先输出只读《架构与设计方案》（`DesignSpec`），避免未经思考直接要答案；
-     - **受控提案层（`generate` + 红蓝 Diff）**：学生先提问。助教仅在确有需要时返回修改方案，学生选择后才生成代码。审阅时，独立行分别接受或拒绝，依赖片段成组确认。系统重建选中的代码组合并重新校验，再创建安全快照和原子写入。
+     - **受控提案层（`generate` + 红蓝逐项 Diff）**：学生先向角色提问；仅当只读答复返回可执行修改方案（`change_plan`）且学生主动点击「按此方案生成代码」时，才触发受控代码生成。审阅阶段支持对独立改动逐行接受或拒绝、对存在语义依赖的片段按最小关联块统一确认；后端据此重组代码并再次通过本章 AST 策略复核后，自动创建写前安全快照并原子落盘（全部拒绝则原样保留源码）。
 4. **本地优先与模型解耦**：
    - 项目源码、SQLite 检索与状态库、实时预览与 API 密钥均留在本地桌面环境中；模型网关统一采用标准 OpenAI Chat Completions 兼容协议，不绑定特定云厂商，可随时在云端大模型与本机回环模型之间切换。
 
@@ -48,7 +48,7 @@
 ```mermaid
 flowchart TB
     UI["桌面前端层 React 19 + Monaco Editor — 三栏工作台 explorer / main / agent / terminal / memory"]
-    RUST["Rust 桌面宿主层 Tauri v2 — 11 个 IPC 命令 · 74 项方法白名单 · ConPTY · Credential Manager"]
+    RUST["Rust 桌面宿主层 Tauri v2 — 11 个 IPC 命令 · 76 项转发白名单 · ConPTY · Credential Manager"]
     PY["Python 智能体 Sidecar 层 — JSONL v1 协议 77 项方法 · Stdio 单行帧 2 MiB 上限"]
     GRAPH["LangGraph 17 节点状态机 — TaskService · Budget · Staging · 事务应用"]
     POLICY["不可变策略编译器 & AST 引擎 — CompiledPolicy · html5lib / tinycss2 / esprima"]
@@ -69,10 +69,10 @@ flowchart TB
    - `explorer.tsx`：项目树、分页浏览、外部工具（VS Code / Cursor / 资源管理器）联动、P01–P13 独立沙盒入口；
    - `main.tsx`：Monaco 代码编辑器、本地实时预览分栏/视口切换、文件差异入口与对话框管理；
    - `terminal.tsx`：交互式多标签终端前端（支持 `terminal.create/write/resize/close`）及受控 `terminal.exec`（用于第 1 章 Git 一键部署等）；
-   - `agent.tsx`、`proposal_review.tsx` 与 `memory.tsx` 提供角色提问、按方案生成、流式预览、逐项 Diff 审阅与学习画像。生成入口依赖已完成的修改方案，写入需要确认票据和完整的审阅决定。
+   - `agent.tsx`、`proposal_review.tsx` 与 `memory.tsx`：提供 13 位角色提问、按方案受控生成、`stream_progress` 流式字符预览、红蓝双栏逐项 Diff 审阅、`confirm_token` 落盘触发与学习记忆画像面板；生成入口严格依赖已完成的修改方案，写入需同时校验确认票据与完整的逐项审阅决定。
    - **安全约束**：前端绝不读取真实 API Key 明文（配置页不回显密钥），也不直接执行文件写入。
 2. **Rust 宿主层（`apps/desktop/src-tauri/src/`）**：
-   - `main.rs` 暴露 `11` 个 Tauri IPC 命令（`agent_request`、`select_path`、`provider_save_config`、`agent_restart`、`task_start`、`image_generate`、`window_control` 及 `terminal_create/write/resize/close`），并将外部请求严格限制在 `74` 项转发方法白名单内；
+   - `main.rs` 与 `terminal.rs` 共暴露 `11` 个 Tauri IPC 命令（`agent_request`、`select_path`、`provider_save_config`、`agent_restart`、`task_start`、`image_generate`、`window_control` 及 `terminal_create/write/resize/close`），并将通用 `agent_request` 严格限制在 `76` 项转发方法白名单内；
    - `credentials.rs` 通过 Windows Credential Manager（`CredReadW`/`CredWriteW`/`CredDeleteW`）保管模型网关 API Key，仅在受控请求时由宿主注入；
    - `terminal.rs` 负责 Windows ConPTY 多标签真实终端；`main.rs` 负责 Python Sidecar（开发态 `.venv` / 打包态 `fla-agent.exe`）生命周期与退出清理。
 3. **Python 智能体 Sidecar 层（`services/agent/app/`）**：
@@ -99,9 +99,9 @@ flowchart TB
 | | `interaction` | 事件与交互 | `ch08` | 事件监听与委托、数据驱动状态模型、`localStorage` 本地持久化与动态无障碍；禁用 `fetch`/XHR 与外部框架 |
 | | `responsive` | 响应式适配 | `ch09` | 多视口断点分析、`@media` 媒体查询、流式媒体与固定本地 Bootstrap 对照（继承前置 HTML/CSS/JS）；保持 `vendor/bootstrap/bootstrap.min.css` 只读 |
 | | `release` | 整合发布 | `ch10` | 多页站点整合、站内相对链接与素材许可审查、静态导出检查与手工发布指引；未接通远程发布前绝不宣称公网部署 |
-| **跨章协作（3 位）** | `tutor` | 诊断导师 | `all` | 全项目只读教学答疑（`explain_answer` / `diagnostic_report`）：讲清概念、Git 工作流、报错原因与章节边界，不修改文件 |
+| **跨章协作（3 位）** | `tutor` | 答疑导师 | `all` | 全项目只读教学答疑（`explain_answer` / `diagnostic_report`）：讲清概念、Git 工作流、报错原因与章节边界，不修改文件 |
 | | `review` | 独立审查 | `all` | 全项目独立只读体检（`diagnostic_report`）：定位超纲写法、语义缺陷、溢出与无障碍隐患，不替代确定性 AST 检查器 |
-| | `asset` | 全局素材助手 | `all` | 全项目素材导入、AI 配图生成预览入库、路径/大小写与 `<img>` `alt` 无障碍规范体检、素材来源与 `unknown` 许可清单管理，不改写业务代码 |
+| | `asset` | 素材助手 | `all` | 全项目素材导入、按方案生成 AI 配图预览入库、路径/大小写与 `<img>` `alt` 无障碍规范体检、素材来源与 `unknown` 许可清单管理，不改写业务代码 |
 
 > **角色与项目的映射**：课程共包含 `P01–P13` 13 个贯穿式“唐代诗人群像 / 问卷”实战项目，分别绑定 `ch01–ch10` 章节策略（例如 `P01→ch01`、`P02/P03→ch02`、`P04/P05→ch03`、`P06/P07→ch04`、`P08→ch05`、`P09→ch06`、`P10→ch07`、`P11→ch08`、`P12→ch09`、`P13→ch10`）。协作者卡片可在各章按权限辅助，不会越权放宽本章策略。
 
@@ -143,9 +143,9 @@ flowchart TD
     N9["9. validate_policy — PatchApply + judge_change_set 或诊断回锚"]
     N10["10. stage — 校验 base_revision 并写入 Staging 暂存区"]
     N11["11. preview_test — 写入前二次策略复核 policy.rechecked"]
-    N12["12. present_proposal — 计算红蓝 Diff 与 confirm_token"]
-    N13["13. await_apply — 挂起 waiting_apply 等待人类确认"]
-    N14["14. transactional_apply — 核验 token/revision/policy_hash + 写前快照 + 原子落盘"]
+    N12["12. present_proposal — 生成红蓝 Diff、逐项审阅单元与 confirm_token"]
+    N13["13. await_apply — 挂起 waiting_apply 等待逐项审阅确认"]
+    N14["14. transactional_apply — 核验 token/revision/policy_hash + 重组所选改动二次复核 + 写前快照原子落盘"]
     N15["15. verify — 逐文件 SHA-256 校验落盘一致性"]
     N16["16. record_evidence — 记录学习行为证据与事件"]
     N17["17. finish"]
@@ -170,8 +170,8 @@ flowchart TD
 - **并发与立即取消**：`TaskService` 对全局背景模型槽位实行单活动任务互斥（`BUSY`）；触发 `task.cancel` 时立即置位取消事件、主动关闭/中止在途 HTTP 客户端流并抛出 `ModelCancelledError`、取消异步任务，立刻释放后台槽位。
 - **事务化落盘（`staging.py` + `apply.py`）**：
   - `stage` 阶段检查当前工作区修订号 `revision == base_revision`；
-  - `present_proposal` 生成红蓝逐行 Diff 与 `confirm_token`；
-  - `transactional_apply` 再次复核 `confirm_token`、`base_revision` 与 `policy_hash`，先在 `Workspace` 自动创建**写前安全快照**，再原子替换目标文件，最后由 `verify` 逐文件比对字节 SHA-256 哈希。
+  - `present_proposal` 生成红蓝双栏 Diff 与 `confirm_token`（`task.proposal` 同步派生逐项/成组审阅单元 `review`）；
+  - `transactional_apply` 再次复核 `confirm_token`、`base_revision` 与 `policy_hash`，按学生提交的 `review_decisions` 重组所选改动并二次执行章节 AST 校验，通过后自动在 `Workspace` 创建**写前安全快照**并原子替换目标文件，最后由 `verify` 逐文件核对落盘字节 SHA-256 哈希（全部拒绝则不写入且保留原版本）。
 
 ---
 
@@ -250,7 +250,7 @@ flowchart TD
    - 系统侧的确定性判错来源包括：三语言 AST 策略裁决器（返回精确 `code`/`path`/`line`/`column`）、基础语法校验器 `validators.py`、第 6/8/9 章无头 Chromium 行为与溢出检验（`p5_browser_tools.py`），以及第 10 章静态发布预检 `release_preflight_check`；
    - 在只读诊断场景，模型输出 `DiagnosticReport` 后，后端不直接信任模型填写的行号，而是调用 `_anchor_findings()`（`runtime/service.py`）校验每条 `Finding` 的 `evidence`：仅当 `len(evidence.strip()) >= 5` 且在对应文件真实源码中**唯一命中某一行**时，才标记 `location_verified = True` 并回填真实行号 `line`；若匹配不到或多行歧义，则移除不可靠行号（前端显示 `行号待核对`），防止大模型“编造行号”。
 3. **前端分层呈现与修复衔接（`apps/desktop/src/agent.tsx`）**：
-   - `extractDiagnosticItems()` 按 `summary`、`findings` 和 `suggestions` 分层呈现建议。诊断或设计输出包含 `change_plan` 时才显示「按此方案生成」。后端按原作业、策略与项目基线验证方案来源。整个提案的初次 AST 校验仍保留最多两轮自修复。学生选择后的再次校验失败时，回到审阅决定，由学生调整选择。
+   - `extractDiagnosticItems()` 按 `summary`、`findings` 与 `suggestions` 分层呈现引导结果；仅当诊断或设计输出包含可执行 `change_plan` 时，才展示「按此方案生成代码」入口，后端同步校验该方案来源是否匹配当前项目、作业、章节策略与文件基线。整份提案的初次 AST 校验仍支持最多 2 轮模型自修复；若学生逐项勾选后的代码组合未能通过写入前二次复核，系统会停留在审阅界面并提示调整勾选决定。
 
 ### 7.2 局部增量补丁（`edits`）与截断文件保护
 
@@ -283,8 +283,8 @@ flowchart TD
    - `present_proposal` 调用 `confirm_token_for()`，基于当前库实例密钥 `work.database_id` 对 `run_id:proposal_id:base_revision` 计算 HMAC-SHA256 票据；`transactional_apply` 入口通过 `verify_token()`（`hmac.compare_digest`）校验票据合法性，防止前端未展示确认即直接落盘；
    - `operation_id_for(run_id, proposal_id)` 生成确定性幂等键，配合 `existing_result()` 保证同一提案即使遭遇重试也不会重复写入。
 3. **逐项审阅、写前复核与字节核验**：
-   - `review.py` 对基线和暂存内容生成有序审阅项。可独立选择的行单列，相关标签、代码绑定和新文件引用归入同一项。对无法独立通过章节解析的连续片段，扩展到可校验的范围。新文件按整体审阅。
-   - `task.apply` 接收全部审阅项的决定。`perform_apply()` 复核策略哈希和基线，重建被接受的改动，再调用 `policy.judge_change_set()`。校验通过后由 `Workspace.mutate()` 创建写前安全快照并原子写入。`verify` 核对实际写入文件的 SHA-256。全部拒绝时保留项目文件与版本。
+   - `review.py` 基于项目基线与暂存内容生成有序审阅单元：可独立生效的改动逐行单列，配对标签、声明与引用以及关联新文件则归入同一审阅项；若连续片段无法单独通过当前章节解析，则自动扩展至最小可校验范围，新建/删除文件按整体审阅；
+   - `task.apply` 强制要求提交覆盖全部审阅项的 `review_decisions`；`perform_apply()` 依次复核确认票据、策略哈希与项目基线，依据勾选结果重组拟落盘代码并再次调用 `policy.judge_change_set()`；全部通过后由 `Workspace.mutate()` 创建写前安全快照并原子写入，再由 `verify` 核对实际写入文件的 SHA-256 哈希；若学生全部拒绝，则直接结束审阅并原样保留文件与版本。
 
 ### 7.5 模型传输层、流式预览与立即取消（`runtime/model.py`、`providers.py`、`service.py`）
 

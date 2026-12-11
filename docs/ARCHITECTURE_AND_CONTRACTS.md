@@ -2,7 +2,7 @@
 
 版本：`0.3.0` · 状态：现行权威基线（整合并取代 [archive/P1_CONTRACTS.md](archive/P1_CONTRACTS.md) 与 [archive/P3_CONTRACTS.md](archive/P3_CONTRACTS.md)） · 更新：2026-11-18
 
-本文件汇总 astep-agent（分阶约束·渐进引导：多智能体协同的前端开发智能助学环境）`v0.3.0` 的进程与信任边界、Tauri 主进程 IPC、73 项 JSONL v1 后端受控方法、SQLite v1–v7 存储契约、17 节点 LangGraph 编排内核、13 角色目录、AST 分章策略裁决与公平归因记忆系统。
+本文件汇总 astep-agent（分阶约束·渐进引导：多智能体协同的前端开发智能助学环境）`v0.3.0` 的进程与信任边界、11 项 Tauri 主进程 IPC、79 项 JSONL v1 后端受控方法（Rust `agent_request` 转发白名单 76 项）、SQLite v1–v8 存储契约、17 节点 LangGraph 编排内核、13 角色目录、AST 分章策略裁决与公平归因记忆系统。
 
 ---
 
@@ -168,17 +168,17 @@ specialist ◀──────────────────────
 - **四种真实分流意图（`INTENTS` & `INTENT_OUTPUT`）**：
   - `explain` → `ExplainAnswer`（`explain_answer`）：全项目教学答疑（由 `tutor` 专职承担），优先结合 `student_request` 检索全教材，非代码提问不强行注入 `file_excerpts`、跳过 `optional_student_choice` 与 `stage/apply`，前端渲染答疑卡片与示例命令；
   - `diagnose` → `DiagnosticReport`（`diagnostic_report`）：只读代码与环境体检，注入 `file_excerpts` 与 `git_status`，强制 `findings` 引用真实相对路径与行号；
-  - `design` → `DesignSpec`（`design_spec`）：只读架构与方案规划，输出 `layout_notes` / `visual_notes` / `constraints` / `knowledge_ids`。和 `diagnose` 一样，可在确有改动需要时返回可选的 `change_plan`。
-  - `generate` → `PatchProposal`（`patch_proposal`）：学生在方案卡片上明确选择生成后触发。`task.start` 要求 `source_run_id` 指向同一项目、课程、作业、策略和文件基线下已完成的只读修改方案，后端从该运行提取方案而不是信任客户端传来的生成指令。原角色没有提案能力时，由本章主责角色按原章节策略执行。
+  - `design` → `DesignSpec`（`design_spec`）：只读架构与方案规划，输出 `layout_notes` / `visual_notes` / `constraints` / `knowledge_ids`；与 `diagnose` 一致，仅在确有改动必要时附带可选的 `change_plan`。
+  - `generate` → `PatchProposal`（`patch_proposal`）：仅在学生于方案卡片中主动选择生成后触发；`task.start` 要求传入 `source_run_id`，指向同一项目、课程、作业、策略指纹与文件基线下已完成的只读修改方案，由后端直接提取方案而非信任客户端指令；若原角色为只读角色，则由当前章节主责角色沿用原策略执行生成。
 - **去除 UI 模式选择**：前端工作台移除冗余的 `模式（协作/演示/审阅）` 选择器（底层 `task.start` 仍兼容接收 `mode` 字段并默认传入 `"collaborate"`）。
-- **条件入口点（`_entry`）**：`load_context`（新任务）、`optional_student_choice`（`task.decide` 提交学生决定后逐题续流）、`specialist`（恢复进入专家节点）、`transactional_apply`（`task.apply` 校验逐项决定、确认票据和最终改动后写入）。
-- **Diff 审阅契约**：`task.proposal` 从基线与暂存内容派生 `review`。独立行单独审阅，配对标签、声明和引用、关联新文件等需要一起改的内容共用审阅项。`task.apply` 要求 `review_decisions` 为覆盖全部审阅项的 `accept` / `reject` 映射。后端重建接受的组合并重新执行章节 AST 校验。组合不合规时可调整选择，全部拒绝时不创建写入操作。
+- **条件入口点（`_entry`）**：`load_context`（新任务）、`optional_student_choice`（`task.decide` 提交学生决定后逐题续流）、`specialist`（恢复进入专家节点）、`transactional_apply`（`task.apply` 校验逐项审阅决定、确认票据及重组后的最终改动后写入）。
+- **Diff 审阅契约**：`task.proposal` 从基线与暂存内容派生有序 `review` 审阅单元，独立改动单行审阅，配对标签、声明与引用及关联新文件归入同一审阅项；`task.apply` 要求 `review_decisions` 完整覆盖全部审阅项（`accept` / `reject`），后端据此重组拟写入内容并重新执行章节 AST 校验，不合规则退回调整勾选，全部拒绝则不产生写入操作与快照。
 - **状态集合与迁移（`STATES` / `TRANSITIONS`）**：`queued`、`running`、`waiting_student`、`waiting_apply`、`validating`、`applying`、`completed`、`failed`、`cancelled`、`interrupted`。非法迁移直接抛出 `IllegalTransition`。
 - **可机读原因码（`REASONS`）**：契约核心 7 码为 `policy_denied`、`provider_unavailable`、`revision_conflict`、`budget_exceeded`、`schema_invalid`、`scope_denied`、`unknown_syntax`；运行控制补充 `cancelled_by_user`、`interrupted`、`internal_error`、`verify_failed`。
 - **硬预算上限（`Budget`）**：单次 run 默认且不可上调的硬上限为 `model_calls = 12`、`tool_calls = 30`、`repairs = 2`、`steps = 64`、`timeout_seconds = 900.0`；进入 `waiting_student` / `waiting_apply` 时调用 `budget.pause()` 冻结计时。
 - **节点级工具准入（`_policy_tools`）**：`load_context` 检查 `read_project` 后决定是否提供 `file_excerpts`（纯概念 `explain` 可按需省去模板摘录避免误批）；`enforce_scope` 在 `generate` 意图下强检 `write_scopes` 与 `propose_patch` + `validate_patch`；`retrieve` 检查 `retrieve_course` 并优先结合 `student_request` 与章节知识库检索；`preview_test` 复检 `validate_patch`。
 - **幂等应用与重启收敛（`apply.py` / `checkpoint.py`）**：
-  - `perform_apply` 使用派生幂等键 `ai-{sha256(run_id:proposal_id)[:40]}`。通过确认票据、策略哈希、项目基线和所选内容的 `policy.judge_change_set` 后，才调用 `Workspace.mutate`。记录和核验的文件哈希对应实际写入的内容。
+  - `perform_apply` 使用派生幂等键 `ai-{sha256(run_id:proposal_id)[:40]}`，依次通过确认票据、策略哈希、项目基线以及所选改动组合的二次 `policy.judge_change_set` 校验后，方调用 `Workspace.mutate`，并按实际落盘文件集合核对字节 SHA-256 哈希；
   - `TaskService.__init__` 调用 `checkpoint.recover()`：未到 `applying` 的残留运行收敛为 `interrupted`；`applying` 状态仅当 `operations.state == 'committed'` 且磁盘 `after_manifest` 完全一致时收敛为 `completed`，绝不重放模型或写入副作用。
 - **多轮对话自动上下文（`load_context` + `roles/prompts.py`）**：
   - `build_messages` 将 `decisions.student_request` 置顶展示，再附带策略快照与项目上下文；
@@ -199,11 +199,11 @@ specialist ◀──────────────────────
 | `interaction` | 事件与交互 | 第 8 章：事件委托、状态模型、`localStorage` 与动态可访问性 | `patch_proposal`, `diagnostic_report`, `design_spec` |
 | `responsive` | 响应式适配 | 第 9 章：多视口断点、`@media` 与本地 Bootstrap 对照 | `patch_proposal`, `design_spec`, `diagnostic_report` |
 | `release` | 整合发布 | 第 10 章：多页整合、全站检查与手工上线指引 | `diagnostic_report`, `design_spec`, `patch_proposal` |
-| `tutor` | 诊断导师（全项目答疑） | 第 1–10 章全项目专职答疑：概念问答、原理拆解与报错解答 | `explain_answer`, `diagnostic_report` |
-| `review` | 独立审查 | 第 2–10 章跨章：只读质量、语义与越界体检 | `diagnostic_report` |
-| `asset` | 素材管家 | 第 2/10 章跨章：媒体路径、`alt` 与许可清单核查 | `diagnostic_report`, `design_spec` |
+| `tutor` | 答疑导师 | 第 1–10 章全项目专职答疑：概念问答、原理拆解与报错解答 | `explain_answer`, `diagnostic_report` |
+| `review` | 独立审查 | 第 1–10 章跨章：只读质量、语义与越界体检 | `diagnostic_report` |
+| `asset` | 素材助手 | 第 1–10 章跨章：图文解读、媒体路径/`alt`/许可体检与按方案配图导入 | `explain_answer`, `diagnostic_report`, `design_spec` |
 
-所有角色产物通过 Pydantic 严格模型校验。角色卡片提供答疑、诊断或设计的提问入口。只读结果带有可用的 `change_plan` 时，才显示相应的生成动作。素材助手的配图也由已完成的素材方案触发，生成草稿经预览并由学生选择导入。角色转交（`Handoff`，单 run 最多 2 次）继续沿用当前运行的 `CompiledPolicy`。
+所有角色产物均经 Pydantic 严格模型校验。各角色卡片仅开放答疑、诊断或设计提问入口，待只读答复返回可用的 `change_plan` 后，才按需展示对应的生成动作；素材助手的 AI 配图同样须先由素材方案触发，生成草稿经学生预览确认后方可导入项目。角色转交（`Handoff`，单 run 最多 2 次）仅切换视角，始终沿用当前运行锁定的 `CompiledPolicy`。
 
 ---
 

@@ -44,7 +44,7 @@ ROLES: dict[str, RoleDefinition] = {
     ),
     "tutor": RoleDefinition(
         id="tutor",
-        title="诊断导师",
+        title="答疑导师",
         description="全项目专职教学答疑角色：只读解答第 1–10 章概念、Git 工作流、语法与报错疑问，不直接修改文件。",
         outputs=("explain_answer", "diagnostic_report"),
         default_output="explain_answer",

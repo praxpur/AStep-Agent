@@ -46,7 +46,7 @@ export const roles = [
   { id: 'interaction', name: '交互开发', chapter: '第 8 章', task: '实现筛选、收藏等交互', description: '梳理事件、界面状态和本地存储之间的关系，检查刷新后的状态是否符合预期。' },
   { id: 'responsive', name: '响应式', chapter: '第 9 章', task: '适配桌面与移动端', description: '从断点和弹性布局入手，定位在不同视口下出现的换行、溢出与可读性问题。' },
   { id: 'release', name: '整合发布', chapter: '第 10 章', task: '准备可交付的静态站点', description: '协助整理页面、导航和素材，检查发布前的链接与依赖，并指导静态导出。' },
-  { id: 'tutor', name: '诊断导师', chapter: '跨章协同', task: '先定位卡点，再决定怎么改', description: '根据你描述的现象提出检查顺序，用分步提示引导你找到问题所在。' },
+  { id: 'tutor', name: '答疑导师', chapter: '跨章协同', task: '讲清概念、报错与思路', description: '用通俗语言拆解核心概念、命令与报错原因，用分步提示引导你自己找到答案。' },
   { id: 'review', name: '独立审查', chapter: '跨章协同', task: '审查修改是否符合任务要求', description: '从另一视角核对修改范围、课程规则和可能的副作用，再由学生决定是否应用。' },
-  { id: 'asset', name: '素材管家', chapter: '跨章协同', task: '整理图片、媒体与来源', description: '帮助检查素材路径、格式与来源记录，让项目可预览，也便于发布前核对。' },
+  { id: 'asset', name: '素材助手', chapter: '跨章协同', task: '整理图片、媒体与来源', description: '帮助解读目录素材、检查路径与无障碍属性，并按方案生成预览配图与登记来源。' },
 ] as const;

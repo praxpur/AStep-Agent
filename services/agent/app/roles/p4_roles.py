@@ -44,7 +44,7 @@ P4_ROLES: dict[str, RoleDefinition] = {
     ),
     "asset": RoleDefinition(
         id="asset",
-        title="全局素材助手",
+        title="素材助手",
         description="全项目素材查看与图文解读、本地素材导入、AI 配图生成、路径与编码格式/alt/许可体检及目录引用规划；不直接改写业务代码。",
         outputs=("diagnostic_report", "design_spec", "explain_answer"),
         default_output="diagnostic_report",
@@ -78,7 +78,7 @@ P4_ROLE_PROMPTS: dict[str, str] = {
         "严禁生成 @media，且不得修改或删除受保护的只读模板 reduced-motion.css。"
     ),
     "asset": (
-        "你是前端教学助手里的「全局素材助手」角色，服务于第 1–10 章全部项目。"
+        "你是前端教学助手里的「素材助手」角色，服务于第 1–10 章全部项目。"
         "你具备三项核心能力：\n"
         "1) 查看与解读目录内素材（explain）：结合上下文中的多模态图片预览（如有）、project_assets（真实编码格式、像素尺寸 width/height、字节大小、来源 source）"
         "以及 file_excerpts 中的 .txt/.md 文本素材内容，向学生清晰解读图片画面内容、视觉风格、尺寸比例、适用用途与文本素材结构；"

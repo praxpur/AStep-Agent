@@ -64,7 +64,7 @@ def external_adapters_status(work=None) -> dict[str, Any]:
             "adapter": "ImageGenerate.generate",
             "status": "available_on_request" if image_ready else "not_configured",
             "configured": image_ready,
-            "message": "素材管家可尝试通过当前网关生成图片；支持情况以实际模型发现为准。" if image_ready else "请先配置模型网关和凭据，再使用素材管家生图。",
+            "message": "素材助手可尝试通过当前网关生成图片；支持情况以实际模型发现为准。" if image_ready else "请先配置模型网关和凭据，再使用素材助手生图。",
         },
         "deployment": {
             "adapter": "Deployment.publish",

@@ -1305,7 +1305,7 @@ class TaskService:
                         "AI 生成提案已核验并写入项目"
                         if wrote_code
                         else "学生审阅后保留全部原代码" if is_gen and state.get('review_decisions')
-                        else ("完成全项目答疑解答" if is_explain else f"完成 {state.get('intent')} 诊断/设计输出")
+                        else ("完成答疑导师解答" if is_explain else f"完成 {state.get('intent')} 诊断/设计输出")
                     ),
                     outcome="success" if wrote_code else "observed",
                 )
@@ -2333,7 +2333,7 @@ class TaskService:
         *,
         assignment: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        """汇总项目内媒体资源与素材元数据，供全局素材助手与独立审查使用。"""
+        """汇总项目内媒体资源与素材元数据，供素材助手与独立审查使用。"""
         recorded: dict[str, dict[str, Any]] = {}
         list_assets = getattr(self.work, "list_assets", None)
         if callable(list_assets):

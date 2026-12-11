@@ -2859,7 +2859,10 @@ export default function Workbench() {
                                   {r.badge}
                                 </span>
                                 {r.id === 'tutor' ? (
-                                  <span className="badge ok">全项目答疑</span>
+                                  <>
+                                    <span className="badge ok">专职答疑</span>
+                                    <span className="badge">只读不改码</span>
+                                  </>
                                 ) : r.id === 'review' ? (
                                   <>
                                     <span className="badge ok">全项目审查</span>
@@ -2867,8 +2870,8 @@ export default function Workbench() {
                                   </>
                                 ) : r.id === 'asset' ? (
                                   <>
-                                    <span className="badge ok">全局素材助手</span>
-                                    <span className="badge">导入/生图/体检</span>
+                                    <span className="badge ok">图文解读/体检</span>
+                                    <span className="badge">导入/配图</span>
                                   </>
                                 ) : (
                                   <>

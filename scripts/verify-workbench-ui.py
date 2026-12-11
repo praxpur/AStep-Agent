@@ -493,7 +493,7 @@ def main() -> None:
                 agent_tabs.get_by_role("tab", name="角色协同").click()
                 assert page.locator('select[aria-label="学习模式"]').count() == 0
                 role_strip = page.locator(".role-strip").first
-                expect(role_strip.get_by_role("button", name="全项目答疑")).to_be_visible()
+                expect(role_strip.get_by_role("button", name="答疑导师")).to_be_visible()
                 intent_bar = page.locator(".card-intent-bar")
                 assert intent_bar.get_by_role("button", name="生成", exact=True).count() == 0
                 for fn_name in ("诊断", "设计"):
@@ -503,7 +503,7 @@ def main() -> None:
                 assert intent_bar.get_by_role("button", name="答疑", exact=True).count() == 0
                 intent_bar.get_by_role("button", name="诊断", exact=True).click()
                 expect(intent_bar.get_by_role("button", name="诊断", exact=True)).to_have_attribute("aria-pressed", "true")
-                role_strip.get_by_role("button", name="全项目答疑").click()
+                role_strip.get_by_role("button", name="答疑导师").click()
                 expect(page.locator(".role-card")).to_contain_text("专职功能：全项目教学答疑")
                 assert page.locator(".card-intent-bar").count() == 0
                 role_strip.get_by_role("button", name="环境助手").click()
