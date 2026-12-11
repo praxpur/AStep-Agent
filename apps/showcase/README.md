@@ -1,0 +1,33 @@
+# astep-agent 官网
+
+项目全称为「分阶约束·渐进引导：多智能体协同的前端开发智能助学环境」。
+
+这是项目的独立官网，包含产品介绍、课程体系、助教角色图谱和工作台交互演示。首屏使用 P08 工作台截图的项目文件、代码和预览区域，并展示当前的助教协作流程。交互演示使用固定样例，包含提问、查看方案、按需生成、逐项审阅和应用。演示中的庐山瀑布是随页面打包的原创插画。
+
+## 本地开发
+
+在仓库根目录运行（Windows PowerShell 可用 `npm.cmd`）。
+
+```bash
+npm ci --ignore-scripts
+npm run dev:showcase
+```
+
+浏览器打开 [本地官网](http://127.0.0.1:4174/)。
+
+## 构建并部署
+
+```bash
+npm run build:showcase
+npm run preview:showcase
+```
+
+将 `apps/showcase/dist/` 中的全部文件上传到服务器的站点目录，保留 `index.html` 与 `assets/` 的相对位置。让 Nginx、Caddy 或其他静态文件服务器提供 `index.html` 即可。官网支持部署在域名根目录或 `/showcase/` 这样的子目录，访问子目录时应保留结尾的 `/`。官网页面使用锚点导航，无需 SPA 路由回退。
+
+官网默认跟随系统浅色或深色外观，页眉可手动选择浅色或深色；选择仅保存在当前浏览器。服务器只需要提供静态文件。页面中的 AI 助教与 Diff 使用预设案例，交互状态在刷新后重置。
+
+## 演示插画来源
+
+[`lushan.webp`](src/assets/lushan.webp) 使用内置 ImageGen 生成，转为 WebP 随页面发布。
+
+> Use case: illustration-story. Asset type: hero artwork inside a miniature example website about Tang poetry, for an educational web development workbench showcase. Create an original Chinese ink-and-color landscape illustration in wide landscape 3:2, a lone slender waterfall down pale rocky Lushan cliffs into a misty lake, layered mountains and a small pine branch. Modern editorial take on shanshui, tactile paper grain with sophisticated brush definition. Lavender blue, smoky indigo, pale amber and peach dawn, soft off-white mist. Keep main waterfall and richer cliffs in the right half, and the upper-left and middle-left luminous and low detail for a real HTML dark title overlay later. Increase visual contrast and give a few deeply colored foreground forms to the right and bottom. Full-bleed composition, with no lettering, seals, borders, mockup, or watermark.

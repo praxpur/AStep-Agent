@@ -1,0 +1,4 @@
+{
+  "extends": "../desktop/tsconfig.json",
+  "include": ["src", "vite.config.mts"]
+}
