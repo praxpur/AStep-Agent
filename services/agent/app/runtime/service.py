@@ -46,6 +46,7 @@ from .budget import Budget
 from .checkpoint import recover as recover_runs
 from .graph import build_graph
 from .model import ModelCancelledError, ModelClient, ModelOutputError, ProviderError
+from .review import build_review
 from .staging import Staging
 from .state import (
     TERMINAL,
@@ -205,7 +206,7 @@ class TaskService:
         mode: str,
         intent: str,
         decisions: dict[str, Any] = {},
-        *, background: bool = False,
+        *, background: bool = False, source_run_id: str | None = None,
     ) -> dict[str, Any]:
         if background:
             self.require_background_slot()
@@ -221,6 +222,14 @@ class TaskService:
         _, root, manifest, revision = self.work.current(project_id)
         policy = self.policy or self._resolve_policy(installation_id, assignment_id)
         policy_hash = getattr(policy, "hash", "") if policy is not None else ""
+        if source_run_id is not None:
+            if intent != 'generate':
+                raise Fault('INVALID_PARAMS', '修改方案只用于后续的生成请求')
+            source, instructions = self.approved_plan(project_id, source_run_id, 'code', revision)
+            if (installation_id, assignment_id, policy_hash) != (source['installation_id'], source['assignment_id'], source['policy_hash']):
+                raise Fault('PLAN_REQUIRED', '课程项目或章节策略已变更，请重新查看修改方案')
+            original_request = self._state_from_row(source)['decisions']['student_request']
+            decisions.update(student_request=original_request, approved_plan=instructions, source_run_id=source_run_id)
         course_version = getattr(policy, "course_version", "") if policy is not None else ""
         budget = Budget.from_limits(getattr(policy, "limits", None) if policy is not None else None)
         run_id = uuid.uuid4().hex
@@ -320,6 +329,22 @@ class TaskService:
         self._launch(state, background=background)
         return self._start_result(run_id)
 
+    def approved_plan(self, project_id: str, source_run_id: str, kind: str, revision: str):
+        source = self._run_row(self._text(source_run_id, 'source_run_id', 128))
+        previous = self._state_from_row(source)
+        plan = (previous.get('diagnostic') or {}).get('change_plan') or {}
+        if (
+            source['status'] != 'completed' or source['project_id'] != project_id
+            or source['intent'] not in ('diagnose', 'design') or plan.get('kind') != kind
+            or not str(plan.get('instructions', '')).strip()
+            or not str((previous.get('decisions') or {}).get('student_request', '')).strip()
+            or (kind == 'image' and previous.get('role_id') != 'asset')
+        ):
+            raise Fault('PLAN_REQUIRED', '请先提问，查看本项目返回的修改方案后再请求生成')
+        if source['base_revision'] != revision:
+            raise Fault('REVISION_CONFLICT', '项目文件已变更，请重新提问获取修改方案')
+        return source, plan['instructions'].strip()
+
     def status(self, run_id: str) -> dict[str, Any]:
         row = self._run_row(run_id)
         state = self._state_from_row(row)
@@ -347,6 +372,9 @@ class TaskService:
             "repairs": state.get("repairs", 0),
             "handoffs": state.get("handoffs", 0),
             "stream_progress": self._stream_progress.get(run_id),
+            "change_plan": (state.get('diagnostic') or {}).get('change_plan') if (
+                row['status'] == 'completed' and str((state.get('decisions') or {}).get('student_request', '')).strip()
+            ) else None,
             "result": state.get("output"),
             "finished_at": row["finished_at"],
         }
@@ -424,6 +452,7 @@ class TaskService:
         if proposal.discarded_at is not None:
             raise Fault("PROPOSAL_DISCARDED", "提案已随运行取消作废，审计记录仍保留")
         diff = self._diff_project(row["project_id"], proposal.changes)
+        review = build_review(self.work, row['project_id'], proposal, self._policy_for(state)).public() if row['status'] == 'waiting_apply' else []
         return {
             "proposal_id": proposal.proposal_id,
             "run_id": row["run_id"],
@@ -439,6 +468,7 @@ class TaskService:
                 for path, data in sorted(proposal.changes.items())
             ],
             "diff": diff,
+            "review": review,
             "applied": proposal.applied_at is not None,
             "applied_revision": proposal.applied_revision,
             "discarded_at": proposal.discarded_at,
@@ -447,7 +477,7 @@ class TaskService:
             ),
         }
 
-    def apply(self, run_id: str, proposal_id: str, confirm_token: str) -> dict[str, Any]:
+    def apply(self, run_id: str, proposal_id: str, confirm_token: str, review_decisions: dict[str, str] | None = None) -> dict[str, Any]:
         row = self._run_row(run_id)
         proposal_id = self._text(proposal_id, "proposal_id", 128)
         proposal = self.staging.get(proposal_id)
@@ -471,6 +501,13 @@ class TaskService:
         verify_token(self.work, run_id, proposal.proposal_id, proposal.base_revision, confirm_token)
 
         state = self._state_from_row(row)
+        if review_decisions is not None:
+            policy = self._policy_for(state)
+            selected = build_review(self.work, row['project_id'], proposal, policy).select(review_decisions)
+            verdict = policy.judge_change_set(selected)
+            if verdict.blocked:
+                raise Fault('REVIEW_VALIDATION_FAILED', '所选改动组合未通过章节校验，请调整审阅决定', {'verdict': verdict.as_dict()})
+            state['review_decisions'] = review_decisions
         state["entry"] = "transactional_apply"
         state["confirm_token"] = confirm_token
         state["proposal_id"] = proposal.proposal_id
@@ -1198,12 +1235,15 @@ class TaskService:
         proposal = self.staging.get(state["proposal_id"])
         listing = self.work.files(state["project_id"])
         actual = {item["path"]: item["hash"] for item in listing["files"]}
-        for path, data in proposal.changes.items():
-            if data is None:
+        expected_hashes = (state.get('output') or {}).get('file_hashes')
+        if expected_hashes is None:
+            expected_hashes = {path: digest(data) if data is not None else None for path, data in proposal.changes.items()}
+        for path, expected_hash in expected_hashes.items():
+            if expected_hash is None:
                 if path in actual:
                     self._fail(state, "verify_failed", f"删除后文件仍存在: {path}", {"path": path})
                     return state
-            elif actual.get(path) != digest(data):
+            elif actual.get(path) != expected_hash:
                 self._fail(state, "verify_failed", f"写入后文件 hash 不一致: {path}", {"path": path})
                 return state
         expected_revision = (state.get("output") or {}).get("revision")
@@ -1253,6 +1293,7 @@ class TaskService:
             target_k = k_ids[0] if k_ids else (state.get("assignment_id") or "general")
             is_gen = state.get("intent") == "generate"
             is_explain = state.get("intent") == "explain"
+            wrote_code = is_gen and bool(output.get('paths'))
             try:
                 memory.record_evidence(
                     project_id=state["project_id"],
@@ -1262,10 +1303,11 @@ class TaskService:
                     assistance_level="full_generation" if is_gen else "hint",
                     observation=(
                         "AI 生成提案已核验并写入项目"
-                        if is_gen and state.get("applied")
+                        if wrote_code
+                        else "学生审阅后保留全部原代码" if is_gen and state.get('review_decisions')
                         else ("完成全项目答疑解答" if is_explain else f"完成 {state.get('intent')} 诊断/设计输出")
                     ),
-                    outcome="success" if is_gen and state.get("applied") else "observed",
+                    outcome="success" if wrote_code else "observed",
                 )
             except Exception:
                 pass
@@ -1826,8 +1868,10 @@ class TaskService:
         truncated_files = set(context.get("truncated_files") or ())
         raw_changes = validated.get("changes", [])
         root: Path | None = None
-        if any(isinstance(item, dict) and item.get("edits") for item in raw_changes):
-            _, root, _, _ = self.work.current(state["project_id"])
+        manifest: dict[str, str] = {}
+        if any(isinstance(item, dict) and (item.get("edits") or item.get("content") is not None)
+               for item in raw_changes):
+            _, root, manifest, _ = self.work.current(state["project_id"])
         changes: dict[str, bytes | None] = {}
         for idx, item in enumerate(raw_changes):
             path = item["path"]
@@ -1856,7 +1900,19 @@ class TaskService:
                             }
                         ]
                     )
-                changes[path] = content.encode("utf-8")
+                data = content.encode("utf-8")
+                if root is not None and path in manifest:
+                    # Keep uniform line endings for whole-file model suggestions.
+                    # Otherwise an LF suggestion on a CRLF file makes unchanged
+                    # lines appear in the review and risks mixed endings on partial apply.
+                    original = inside(root, path).read_bytes()
+                    crlf = original.count(b"\r\n")
+                    lf = original.count(b"\n")
+                    if crlf and lf == crlf:
+                        data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+                    elif lf and not crlf:
+                        data = data.replace(b"\r\n", b"\n")
+                changes[path] = data
             elif edits:
                 assert root is not None
                 if path in changes and changes[path] is not None:

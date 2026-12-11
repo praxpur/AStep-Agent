@@ -66,7 +66,7 @@ def test_params_outside_contract_are_rejected(work, method, params):
 def test_start_without_project_fails_before_touching_a_model(work):
     # 没有项目记录时先失败，绝不进入模型调用，也不产生半条 run 记录。
     with pytest.raises(Fault) as exc:
-        call(work, "task.start", {"project_id": "missing", "mode": "collaborate", "intent": "generate"})
+        call(work, "task.start", {"project_id": "missing", "mode": "collaborate", "intent": "diagnose"})
     assert exc.value.code in {"PROJECT_NOT_FOUND", "PROJECT_UNAVAILABLE", "REVISION_CONFLICT"}
     rows = work.db.execute("SELECT count(*) FROM runs").fetchone()[0]
     assert rows == 0
@@ -80,7 +80,7 @@ def test_api_key_requires_host_nonce(work):
             {
                 "project_id": "missing",
                 "mode": "collaborate",
-                "intent": "generate",
+                "intent": "diagnose",
                 "_api_key": "sk-not-a-real-key",
                 "_host_nonce": "wrong",
             },

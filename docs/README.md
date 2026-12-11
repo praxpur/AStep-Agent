@@ -1,6 +1,6 @@
-# Frontend Learning Agent 文档索引
+# astep-agent 文档索引
 
-本目录集中维护 `Frontend Learning Agent`（`v0.3.0`）的活跃技术文档、产品设计基线、第三方许可清单及历史阶段归档。
+本目录集中维护 astep-agent（分阶约束·渐进引导：多智能体协同的前端开发智能助学环境）`v0.3.0` 的技术文档、产品设计基线、第三方许可清单与阶段归档。
 
 ---
 

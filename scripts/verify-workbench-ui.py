@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -76,7 +77,8 @@ def check_viewport_layout(page, label: str) -> dict[str, object]:
 
 
 def main() -> None:
-    dist_dir = ROOT / "apps" / "desktop" / "dist"
+    dist_dir = Path(os.environ.get("FLA_UI_DIST", ROOT / "apps" / "desktop" / "dist"))
+    artifacts_dir = Path(os.environ.get("FLA_UI_ARTIFACTS", ROOT / "artifacts"))
     if not (dist_dir / "index.html").is_file():
         raise FileNotFoundError(f"Frontend dist not found at {dist_dir}; run `npm.cmd run build` first.")
 
@@ -220,6 +222,7 @@ def main() -> None:
                         "mode": cfg["mode"],
                         "intent": cfg["intent"],
                         "decisions": cfg.get("decisions") or {},
+                        **({"source_run_id": cfg["source_run_id"]} if cfg.get("source_run_id") else {}),
                         "_host_nonce": host_nonce,
                         "_api_key": secret,
                     }
@@ -286,8 +289,8 @@ def main() -> None:
                 page.goto(f"http://127.0.0.1:{server.server_port}")
 
                 # a) Topbar renders, curriculum.bootstrap loads 10 chapters / 13 assignments / 13 roles, theme switch works
-                expect(page.locator("header.topbar .brand")).to_have_attribute("title", "前端学习智能体")
-                expect(page.locator("header.topbar .logo")).to_have_attribute("aria-label", "前端学习智能体")
+                expect(page.locator("header.topbar .brand")).to_have_attribute("title", "分阶约束·渐进引导：多智能体协同的前端开发智能助学环境")
+                expect(page.locator("header.topbar .logo")).to_have_attribute("aria-label", "分阶约束·渐进引导：多智能体协同的前端开发智能助学环境")
                 expect(page.locator(".connection.ok")).to_have_text("已连接", timeout=15000)
                 expect(page.get_by_role("status")).to_contain_text("13 位专业角色", timeout=20000)
 
@@ -305,7 +308,7 @@ def main() -> None:
                 expect(page.locator("html")).to_have_attribute("data-theme", "light")
                 theme_group.get_by_role("button", name="跟随系统", exact=True).click()
                 expect(theme_group.get_by_role("button", name="跟随系统", exact=True)).to_have_class("active")
-                set_theme_dlg.get_by_role("button", name="关闭", exact=True).click()
+                set_theme_dlg.get_by_role("button", name="关闭设置", exact=True).click()
 
                 # b) Create & open project via ProjectExplorer, edit index.html in Monaco + Ctrl+S, live preview & viewports
                 explorer = page.locator("aside.explorer-pane")
@@ -367,7 +370,7 @@ def main() -> None:
                 assert "width: 100%" in (iframe_loc.get_attribute("style") or "")
 
                 # c) Open built-in terminal (`终端`), run `pwd`, test multi-tab PowerShell + CMD, close terminal
-                page.locator(".center-actions").get_by_role("button", name="终端", exact=True).click()
+                page.get_by_role("button", name="显示下终端栏", exact=True).click()
                 term = page.get_by_role("region", name="项目内置终端")
                 expect(term).to_be_visible()
                 term_input = term.locator('input[aria-label="终端命令输入"]')
@@ -380,7 +383,7 @@ def main() -> None:
                 expect(term.get_by_role("tab")).to_have_count(2)
                 term.get_by_role("button", name="关闭 CMD 1", exact=True).click()
                 expect(term.get_by_role("tab")).to_have_count(1)
-                term.get_by_role("button", name="收起", exact=True).click()
+                page.get_by_role("button", name="隐藏下终端栏", exact=True).click()
                 expect(term).to_be_hidden()
 
                 # d) Open `13角色图谱` modal, verify 13 cards & category filters (13 / 10 / 3), Escape to close
@@ -417,10 +420,9 @@ def main() -> None:
                 expect(page.locator("#save-file")).to_be_enabled()
 
                 disk_html = (
-                    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
-                    '<title>工作台E2E</title><link rel="stylesheet" href="styles.css"></head>'
-                    '<body><main><h1>磁盘外部修改标题</h1><p>磁盘差异对比行</p></main>'
-                    '<script src="main.js"></script></body></html>'
+                    '<!doctype html>\n<html lang="zh-CN">\n<head><meta charset="utf-8">\n'
+                    '<title>工作台E2E</title>\n<link rel="stylesheet" href="styles.css">\n</head>\n'
+                    '<body><main>\n<h1>磁盘外部修改标题</h1>\n<p>磁盘差异对比行</p>\n</main></body></html>\n'
                 )
                 (existing_proj_dir / "index.html").write_text(disk_html, encoding="utf-8")
                 page.evaluate("window.dispatchEvent(new Event('focus'))")
@@ -493,7 +495,8 @@ def main() -> None:
                 role_strip = page.locator(".role-strip").first
                 expect(role_strip.get_by_role("button", name="全项目答疑")).to_be_visible()
                 intent_bar = page.locator(".card-intent-bar")
-                for fn_name in ("诊断", "生成", "设计"):
+                assert intent_bar.get_by_role("button", name="生成", exact=True).count() == 0
+                for fn_name in ("诊断", "设计"):
                     btn = intent_bar.get_by_role("button", name=fn_name, exact=True)
                     expect(btn).to_be_visible()
                     expect(btn).to_be_enabled()
@@ -514,13 +517,13 @@ def main() -> None:
                 set_dlg.locator('input[aria-label="模型ID"]').fill("local-loopback-model")
                 set_dlg.locator('input[aria-label="API密钥"]').fill(secret_token)
                 set_dlg.get_by_role("button", name="保存模型设置", exact=True).click()
-                expect(page.get_by_role("status")).to_contain_text("模型设置已保存，密钥位于 Windows 凭据中")
+                expect(page.get_by_role("status")).to_contain_text("已保存并启用 local-loopback-model")
                 set_dlg.get_by_role("button", name="自定义编辑器与预览浏览器").click()
                 expect(set_dlg.locator('input[aria-label="沙盒存放目录"]')).to_be_visible()
                 set_dlg.locator(".modal-field", has_text="内置项目沙盒存放目录").get_by_role("button", name="选择目录").click()
                 set_dlg.get_by_role("button", name="保存工具设置", exact=True).click()
                 expect(page.get_by_role("status")).to_contain_text("沙盒目录设置已保存")
-                set_dlg.get_by_role("button", name="关闭", exact=True).click()
+                set_dlg.get_by_role("button", name="关闭设置", exact=True).click()
                 expect(set_dlg).to_be_hidden()
 
                 dump_text = "\n".join(work.db.iterdump())
@@ -529,47 +532,86 @@ def main() -> None:
                 assert prov["base_url"] == "http://127.0.0.1:8045/v1", prov
                 assert prov["model"] == "local-loopback-model", prov
 
-                # h) Apply a two-file proposal from the side-by-side diff and return to the editor.
-                review_html = (
-                    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
-                    '<title>样式审阅</title><link rel="stylesheet" href="review.css"></head>'
-                    '<body><h1>样式审阅</h1></body></html>'
-                )
+                # h) Ask for a plan, opt in to generation, then reject all / accept a subset.
+                review_html = disk_html.replace("磁盘外部修改标题", "样式审阅").replace("styles.css", "review.css")
                 review_css = "h1 { color: #173d4c; }\n"
-                work.task_service.model = FakeModel([{
-                    "summary": "生成样式审阅页面并连接样式表",
-                    "changes": [
-                        {"path": "index.html", "content": review_html},
-                        {"path": "review.css", "content": review_css},
-                    ],
-                }])
+                plan = {"summary": "建议修改标题并替换样式表", "change_plan": {
+                    "kind": "code", "instructions": "修改标题，并将样式引用替换成新建的 review.css。",
+                }}
+                proposed = {"summary": "调整标题和样式表", "changes": [
+                    {"path": "index.html", "content": review_html},
+                    {"path": "review.css", "content": review_css},
+                ]}
+                work.task_service.model = FakeModel([plan, proposed, plan, proposed])
                 views = page.get_by_role("group", name="代码与预览视图")
                 views.get_by_role("button", name="全屏预览").click()
                 page.get_by_label("切换项目").select_option("P04")
-                intent_bar.get_by_role("button", name="生成", exact=True).click()
-                prompt = page.get_by_label("向当前智能体角色提问或下达任务")
-                prompt.fill("请实现样式审阅页面，并让 HTML 引用新样式表")
-                prompt.press("Enter")
-                page.get_by_label("学生决定输入").fill("明确区分标题和正文")
-                page.get_by_role("button", name="提交决定并继续执行").click()
-                page.get_by_role("radio", name="单色深浅搭配").check()
-                page.get_by_role("button", name="提交决定并继续执行").click()
-                expect(page.get_by_text("待确认修改提案（2 个文件）")).to_be_visible()
-                page.get_by_role("button", name="左右栏对比 Diff").click()
-                diff_panel = page.get_by_role("region", name="左右栏代码差异对比")
-                expect(diff_panel).to_be_visible()
-                diff_panel.get_by_role("button", name="create · review.css").click()
-                expect(diff_panel.locator(".inline-diff-header strong")).to_contain_text("review.css")
-                page.get_by_role("button", name="确认原子应用").click()
-                expect(diff_panel).to_be_hidden()
+                intent_bar.get_by_role("button", name="设计", exact=True).click()
+                index_path = existing_proj_dir / "index.html"
+                original = index_path.read_bytes()
+                followup = page.get_by_label("继续追问或切换智能体角色")
+                def resolve_decisions(next_step):
+                    for _ in range(4):
+                        decide = page.get_by_role("button", name="提交决定并继续执行")
+                        expect(next_step.or_(decide)).to_be_visible(timeout=20000)
+                        if next_step.is_visible():
+                            return
+                        decision_input = page.get_by_label("学生决定输入")
+                        if decision_input.is_visible():
+                            decision_input.fill("明确区分标题和正文")
+                        else:
+                            page.locator('input[name="student-decision"]').first.check()
+                        heading = page.get_by_role("heading", name=re.compile("需要你的决定"))
+                        previous_prompt = heading.inner_text()
+                        decide.click()
+                        expect(heading).not_to_have_text(previous_prompt, timeout=20000)
+                    expect(next_step).to_be_visible()
+
+                for reject_all in (True, False):
+                    generate = page.get_by_role("button", name="按此方案生成代码", exact=True)
+                    if reject_all:
+                        expect(generate).to_have_count(0)
+                        prompt = page.get_by_label("向当前智能体角色提问或下达任务")
+                        prompt.fill("如何调整标题并替换样式表？")
+                        prompt.press("Enter")
+                    else:
+                        followup.fill("再给出修改标题和样式表的方案。")
+                        followup.press("Enter")
+
+                    resolve_decisions(generate)
+                    expect(generate).to_be_enabled()
+                    assert index_path.read_bytes() == original
+                    assert not (existing_proj_dir / "review.css").exists()
+                    generate.click()
+                    proposal = page.get_by_text("待确认修改提案（2 个文件）")
+                    resolve_decisions(proposal)
+                    expect(proposal).to_be_visible()
+                    page.get_by_role("button", name="审阅 Diff", exact=True).click()
+                    review_panel = page.get_by_role("region", name="逐项审阅代码改动")
+                    expect(review_panel).to_be_visible()
+                    groups = review_panel.get_by_role("group")
+                    expect(groups).to_have_count(2)
+                    linked = groups.filter(has_text="review.css")
+                    independent = groups.filter(has_text="样式审阅").filter(has_not_text="review.css")
+                    expect(linked).to_have_count(1)
+                    expect(independent).to_have_count(1)
+                    submit = review_panel.locator(".proposal-review-submit button")
+                    expect(submit).to_be_disabled()
+                    linked.get_by_role("radio", name="拒绝", exact=True).check()
+                    expect(submit).to_be_disabled()
+                    independent.get_by_role("radio", name="拒绝" if reject_all else "接受", exact=True).check()
+                    expect(submit).to_be_enabled()
+                    submit.click()
+                    expect(review_panel).to_be_hidden()
+                    expected = original if reject_all else original.replace(
+                        "磁盘外部修改标题".encode(), "样式审阅".encode()
+                    )
+                    assert index_path.read_bytes() == expected
+                    assert not (existing_proj_dir / "review.css").exists()
                 expect(page.locator(".code-column .monaco-editor")).to_be_visible()
-                expect(page.get_by_role("status")).to_contain_text("已应用提案")
-                assert (existing_proj_dir / "index.html").read_text(encoding="utf-8") == review_html
-                assert (existing_proj_dir / "review.css").read_text(encoding="utf-8") == review_css
                 views.get_by_role("button", name="代码+预览").click()
                 heading = page.frame_locator('iframe[title="实时本地预览"]').locator("h1")
                 expect(heading).to_have_text("样式审阅")
-                expect(heading).to_have_css("color", "rgb(23, 61, 76)")
 
                 # i) Zero horizontal overflow at 1200x700 and 900x600, zero pageerrors
                 layout_checks = {}
@@ -580,7 +622,7 @@ def main() -> None:
 
                 page.set_viewport_size({"width": 1200, "height": 700})
                 page.wait_for_timeout(120)
-                shot_path = ROOT / "artifacts" / "screenshots" / "workbench-ui-view.png"
+                shot_path = artifacts_dir / "screenshots" / "workbench-ui-view.png"
                 shot_path.parent.mkdir(parents=True, exist_ok=True)
                 page.screenshot(path=str(shot_path), full_page=True)
 
@@ -602,13 +644,13 @@ def main() -> None:
                         "safety_snapshot_and_external_conflict_sbs_red_blue_diff_viewer",
                         "agent_panel_tabs_ch10_release_check_and_memory_toggle_confirm",
                         "loopback_http_provider_save_secret_isolated_from_sqlite",
-                        "apply_two_file_proposal_closes_diff_and_loads_linked_stylesheet",
+                        "read_only_plan_then_generate_and_review_all_reject_or_partial_apply",
                         "zero_horizontal_overflow_1200x700_and_900x600_zero_pageerrors",
                     ],
                     "native_gui_tested": False,
                     "page_errors": page_errors,
                 }
-                report_path = ROOT / "artifacts" / "reports" / "workbench-ui-report.json"
+                report_path = artifacts_dir / "reports" / "workbench-ui-report.json"
                 report_path.parent.mkdir(parents=True, exist_ok=True)
                 report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
                 print(json.dumps(report, ensure_ascii=False))

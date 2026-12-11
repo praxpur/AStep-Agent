@@ -81,12 +81,18 @@ class PatchProposal(StrictModel):
     handoff: Handoff | None = None
 
 
+class ModificationPlan(StrictModel):
+    kind: Literal['code', 'image']
+    instructions: str = Field(min_length=1, max_length=1500)
+
+
 class DesignSpec(StrictModel):
     summary: str = Field(min_length=1, max_length=2000)
     knowledge_ids: list[str] = Field(default_factory=list, max_length=50)
     layout_notes: list[str] = Field(default_factory=list, max_length=30)
     visual_notes: list[str] = Field(default_factory=list, max_length=30)
     constraints: list[str] = Field(default_factory=list, max_length=30)
+    change_plan: ModificationPlan | None = None
 
 
 class Finding(StrictModel):
@@ -102,6 +108,7 @@ class DiagnosticReport(StrictModel):
     summary: str = Field(min_length=1, max_length=2000)
     findings: list[Finding] = Field(default_factory=list, max_length=50)
     suggestions: list[str] = Field(default_factory=list, max_length=30)
+    change_plan: ModificationPlan | None = None
 
 
 class ExplainAnswer(StrictModel):

@@ -219,7 +219,7 @@ async fn agent_restart(app:tauri::AppHandle,host:State<'_,Host>)->Result<Value,S
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct TaskStart{project_id:String,installation_id:String,assignment_id:String,mode:String,intent:String,decisions:Option<Value>}
+struct TaskStart{project_id:String,installation_id:String,assignment_id:String,mode:String,intent:String,decisions:Option<Value>,source_run_id:Option<String>}
 // agent_request 拒绝一切下划线参数，所以模型密钥只能在这里由主进程从系统凭据注入；
 // 密钥不落日志、不进 SQLite，仅存在于本次 sidecar 请求与内存中的客户端实例。
 #[tauri::command]
@@ -227,14 +227,15 @@ async fn task_start(config:TaskStart,host:State<'_,Host>)->Result<Value,String>{
  if config.project_id.is_empty()||config.project_id.len()>128||config.mode.is_empty()||config.intent.is_empty(){return Err("INVALID_PARAMS".into())}
  let agent=host.get()?;
  let mut params=json!({"project_id":config.project_id,"installation_id":config.installation_id,"assignment_id":config.assignment_id,"mode":config.mode,"intent":config.intent,"decisions":config.decisions.unwrap_or_else(||json!({}))});
+ if let Some(source_run_id)=config.source_run_id{params["source_run_id"]=json!(source_run_id);}
  inject_provider_credentials(params.as_object_mut().unwrap(),&agent,&host,true).await?;
  agent.call("task.start",params,uuid::Uuid::new_v4().to_string()).await
 }
 #[tauri::command]
-async fn image_generate(project_id:String,prompt:String,host:State<'_,Host>)->Result<Value,String>{
- if project_id.is_empty()||project_id.len()>128||prompt.trim().is_empty()||prompt.len()>8000{return Err("INVALID_PARAMS".into())}
+async fn image_generate(project_id:String,source_run_id:String,host:State<'_,Host>)->Result<Value,String>{
+ if project_id.is_empty()||project_id.len()>128||source_run_id.is_empty()||source_run_id.len()>128{return Err("INVALID_PARAMS".into())}
  let agent=host.get()?;
- let mut params=json!({"project_id":project_id,"prompt":prompt});
+ let mut params=json!({"project_id":project_id,"source_run_id":source_run_id});
  inject_provider_credentials(params.as_object_mut().unwrap(),&agent,&host,true).await?;
  agent.call("image.generate",params,uuid::Uuid::new_v4().to_string()).await
 }

@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "前端学习智能体 · 本地工作台",
+        "title": "astep-agent · 分阶约束·渐进引导：多智能体协同的前端开发智能助学环境",
         "width": 1200,
         "height": 700,
         "minWidth": 900,

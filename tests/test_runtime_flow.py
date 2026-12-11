@@ -33,6 +33,22 @@ def desk(tmp_path):
     work.close()
 
 
+def completed_code_plan(service, project, assignment_id="P04"):
+    model = service.model
+    service.model = FakeModel([{
+        "summary": "先确定哪些代码需要调整",
+        "change_plan": {"kind": "code", "instructions": "只调整页面的指定内容"},
+    }])
+    try:
+        result = service.start(project['project_id'], 'test', assignment_id, 'collaborate', 'design', {
+            'student_request': '页面的指定内容应怎样调整？',
+        })
+        assert result['status'] == 'completed'
+        return result['run_id']
+    finally:
+        service.model = model
+
+
 def test_happy_path_writes_file_and_completes(desk):
     work, tmp_path = desk
     project = create_project(work, tmp_path)
@@ -76,6 +92,58 @@ def test_happy_path_writes_file_and_completes(desk):
     assert record["status"] == "completed"
     assert any(item["kind"] == "evidence.recorded" for item in record["events"])
 
+
+@pytest.mark.parametrize('line_ending', ['\n', '\r\n'], ids=['lf', 'crlf'])
+@pytest.mark.parametrize('accept_heading', [True, False])
+def test_rpc_requires_plan_and_reviews_each_independent_change(desk, accept_heading, line_ending):
+    from pathlib import Path
+
+    work, tmp_path = desk
+    project = create_project(work, tmp_path)
+    index = Path(project['root']) / 'index.html'
+    before = '<div class="poem">\n  <h2>望庐山瀑布</h2>\n  <p>飞流直下三千尺</p>\n</div>\n'
+    baseline = before.replace('\n', line_ending).encode('utf-8')
+    index.write_bytes(baseline)
+    target = before.replace('div', 'article').replace('h2', 'h1')
+    service = TaskService(work, model=FakeModel([css_proposal(target, 'index.html')]), policy=make_policy())
+    work.task_service = service
+    request = {'project_id': project['project_id'], 'installation_id': 'test', 'assignment_id': 'P04', 'intent': 'generate'}
+    with pytest.raises(Fault) as missing_plan:
+        task_dispatch('task.start', request, work)
+    assert missing_plan.value.code == 'PLAN_REQUIRED'
+    assert service.model.calls == []
+
+    plan_id = completed_code_plan(service, project)
+    started = task_dispatch('task.start', {**request, 'source_run_id': plan_id}, work)
+    assert started['status'] == 'waiting_apply'
+    proposal = task_dispatch('task.proposal', {'run_id': started['run_id']}, work)
+    grouped, independent = proposal['review']
+    assert [edit['before_line'] for edit in grouped['edits']] == [1, 4]
+    assert [edit['before_line'] for edit in independent['edits']] == [2]
+    params = {'run_id': started['run_id'], 'proposal_id': proposal['proposal_id'], 'confirm_token': proposal['confirm_token']}
+    with pytest.raises(Fault) as missing_review:
+        task_dispatch('task.apply', params, work)
+    assert missing_review.value.code == 'REVIEW_REQUIRED'
+    with pytest.raises(Fault) as incomplete_review:
+        task_dispatch('task.apply', {**params, 'review_decisions': {independent['id']: 'accept'}}, work)
+    assert incomplete_review.value.code == 'REVIEW_REQUIRED'
+    assert index.read_bytes() == baseline
+
+    decisions = {grouped['id']: 'reject', independent['id']: 'accept' if accept_heading else 'reject'}
+    operations_before = work.db.execute("SELECT COUNT(*) FROM operations").fetchone()[0]
+    applied = task_dispatch('task.apply', {**params, 'review_decisions': decisions}, work)
+    assert applied['status'] == 'completed'
+    assert applied['verified']
+    assert applied['paths'] == (['index.html'] if accept_heading else [])
+    assert bool(applied['operation_id']) is accept_heading
+    expected = baseline.replace(b'h2', b'h1') if accept_heading else baseline
+    assert index.read_bytes() == expected
+    reapplied = task_dispatch('task.apply', {**params, 'review_decisions': decisions}, work)
+    assert reapplied['paths'] == applied['paths']
+    assert reapplied['operation_id'] == applied['operation_id']
+    assert reapplied['idempotent']
+    assert work.db.execute("SELECT COUNT(*) FROM operations").fetchone()[0] == operations_before + int(accept_heading)
+    assert index.read_bytes() == expected
 
 def test_policy_denied_leaves_project_untouched(desk):
     work, tmp_path = desk
@@ -282,6 +350,7 @@ def test_slow_model_keeps_ipc_responsive_and_discards_cancelled_result(desk):
         return css_proposal()
 
     service = TaskService(work, model=FakeModel([slow_response]), policy=make_policy())
+    plan_id = completed_code_plan(service, project)
     work.task_service = service
     work.background_task_dispatch = True
 
@@ -291,7 +360,7 @@ def test_slow_model_keeps_ipc_responsive_and_discards_cancelled_result(desk):
     async def verify():
         started = await call(
             "task.start", project_id=project["project_id"], installation_id="test",
-            assignment_id="P04", mode="collaborate", intent="generate",
+            assignment_id="P04", mode="collaborate", intent="generate", source_run_id=plan_id,
         )
         run_id = started["run_id"]
         try:
@@ -310,7 +379,7 @@ def test_slow_model_keeps_ipc_responsive_and_discards_cancelled_result(desk):
         service.model.push(css_proposal())
         followup = await call(
             "task.start", project_id=project["project_id"], installation_id="test",
-            assignment_id="P04", mode="collaborate", intent="generate",
+            assignment_id="P04", mode="collaborate", intent="generate", source_run_id=plan_id,
         )
         await service.drain()
         next_id = followup["run_id"]
@@ -319,7 +388,7 @@ def test_slow_model_keeps_ipc_responsive_and_discards_cancelled_result(desk):
         proposal = await call("task.proposal", run_id=next_id)
         result = await call(
             "task.apply", run_id=next_id, proposal_id=proposal["proposal_id"],
-            confirm_token=proposal["confirm_token"],
+            confirm_token=proposal["confirm_token"], review_decisions={unit['id']: 'accept' for unit in proposal['review']},
         )
         assert result["status"] == "completed"
         assert file_text(project, "styles.css") == "body { color: #173d4c; }\n"
@@ -808,6 +877,7 @@ def test_cancel_releases_background_slot_immediately_and_exposes_stream_progress
 
     model = StreamingMockModel()
     service = TaskService(work, model=model, policy=make_policy())
+    plan_id = completed_code_plan(service, project)
     work.task_service = service
     work.background_task_dispatch = True
 
@@ -817,7 +887,7 @@ def test_cancel_releases_background_slot_immediately_and_exposes_stream_progress
     async def verify():
         started = await call(
             "task.start", project_id=project["project_id"], installation_id="test",
-            assignment_id="P04", mode="collaborate", intent="generate",
+            assignment_id="P04", mode="collaborate", intent="generate", source_run_id=plan_id,
         )
         run_id = started["run_id"]
         try:
@@ -837,7 +907,7 @@ def test_cancel_releases_background_slot_immediately_and_exposes_stream_progress
             assert not release.is_set()
             followup = await call(
                 "task.start", project_id=project["project_id"], installation_id="test",
-                assignment_id="P04", mode="collaborate", intent="generate",
+                assignment_id="P04", mode="collaborate", intent="generate", source_run_id=plan_id,
             )
             await service.drain()
             next_st = await call("task.status", run_id=followup["run_id"])

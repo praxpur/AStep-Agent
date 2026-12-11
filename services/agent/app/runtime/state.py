@@ -188,6 +188,7 @@ class RunState(TypedDict, total=False):
     result: dict[str, Any] | None
     output: dict[str, Any] | None
     confirm_token: str
+    review_decisions: dict[str, str]
 
     # 等待/控制
     waiting_reason: dict[str, Any] | None

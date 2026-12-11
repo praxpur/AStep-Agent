@@ -1,6 +1,6 @@
 # 智能体设计与底层架构说明
 
-本文档基于 `Frontend Learning Agent` 仓库最新代码状态编写，系统梳理多智能体体系、LangGraph 17 节点确定性编排引擎、AST 策略硬裁决机制、模型接入与课程检索层，以及三端信任隔离架构。
+本文档说明 astep-agent（分阶约束·渐进引导：多智能体协同的前端开发智能助学环境）的多智能体体系、LangGraph 17 节点编排、AST 章节策略、模型接入、课程检索与进程信任边界。
 
 > **核心设计信条**：**角色不携带权限、模型不直接写盘、确定性系统裁决、单调累积边界、人类确认落盘。**
 
@@ -35,7 +35,7 @@
    - 教学设计中的渐进反馈思想（**概念/总体原因点拨 → 精确代码位置定位 → 修复方向与思路建议**）在本系统中映射为三层受控辅助闭环，而非强制点三下才解锁的折叠弹窗：
      - **只读诊断层（`diagnose` / `review`）**：产出结构化《代码与环境诊断报告》（`DiagnosticReport`），先给出 `summary`（总体结论与概念提示），再逐条列出经源码回锚核验的 `findings`（精确文件/行号 + 原因 + 单条修复提示 `hint`）及 `suggestions`（总体改进建议）。报告卡片在界面中一次性分层呈现，**不改动学生任何一行源码**；
      - **答疑与设计层（`explain` / `design`）**：由 `tutor` 针对概念、命令与报错原因做纯教学讲解（带示例与 `next_steps`），或由主责角色先输出只读《架构与设计方案》（`DesignSpec`），避免未经思考直接要答案；
-     - **受控提案层（`generate` + 红蓝 Diff）**：学生在诊断卡片中先自行修改源码；若仍需辅助，再手动点击「按此诊断生成修复」触发提案生成，提案仍须通过 AST 硬裁决、红蓝双栏 Diff 对比与人工点击「确认原子应用」才写盘。这种设计保留了学生的修改主动权，同时避免了多轮机械弹窗带来的交互阻塞。
+     - **受控提案层（`generate` + 红蓝 Diff）**：学生先提问。助教仅在确有需要时返回修改方案，学生选择后才生成代码。审阅时，独立行分别接受或拒绝，依赖片段成组确认。系统重建选中的代码组合并重新校验，再创建安全快照和原子写入。
 4. **本地优先与模型解耦**：
    - 项目源码、SQLite 检索与状态库、实时预览与 API 密钥均留在本地桌面环境中；模型网关统一采用标准 OpenAI Chat Completions 兼容协议，不绑定特定云厂商，可随时在云端大模型与本机回环模型之间切换。
 
@@ -69,7 +69,7 @@ flowchart TB
    - `explorer.tsx`：项目树、分页浏览、外部工具（VS Code / Cursor / 资源管理器）联动、P01–P13 独立沙盒入口；
    - `main.tsx`：Monaco 代码编辑器、本地实时预览分栏/视口切换、文件差异入口与对话框管理；
    - `terminal.tsx`：交互式多标签终端前端（支持 `terminal.create/write/resize/close`）及受控 `terminal.exec`（用于第 1 章 Git 一键部署等）；
-   - `agent.tsx` & `memory.tsx`：13 位角色图谱、4 意图卡片（解释/设计/诊断/生成提案）、`stream_progress` 流式字符预览、红蓝双栏 Diff 审阅确认、`confirm_token` 落盘触发及学习记忆画像面板。
+   - `agent.tsx`、`proposal_review.tsx` 与 `memory.tsx` 提供角色提问、按方案生成、流式预览、逐项 Diff 审阅与学习画像。生成入口依赖已完成的修改方案，写入需要确认票据和完整的审阅决定。
    - **安全约束**：前端绝不读取真实 API Key 明文（配置页不回显密钥），也不直接执行文件写入。
 2. **Rust 宿主层（`apps/desktop/src-tauri/src/`）**：
    - `main.rs` 暴露 `11` 个 Tauri IPC 命令（`agent_request`、`select_path`、`provider_save_config`、`agent_restart`、`task_start`、`image_generate`、`window_control` 及 `terminal_create/write/resize/close`），并将外部请求严格限制在 `74` 项转发方法白名单内；
@@ -250,7 +250,7 @@ flowchart TD
    - 系统侧的确定性判错来源包括：三语言 AST 策略裁决器（返回精确 `code`/`path`/`line`/`column`）、基础语法校验器 `validators.py`、第 6/8/9 章无头 Chromium 行为与溢出检验（`p5_browser_tools.py`），以及第 10 章静态发布预检 `release_preflight_check`；
    - 在只读诊断场景，模型输出 `DiagnosticReport` 后，后端不直接信任模型填写的行号，而是调用 `_anchor_findings()`（`runtime/service.py`）校验每条 `Finding` 的 `evidence`：仅当 `len(evidence.strip()) >= 5` 且在对应文件真实源码中**唯一命中某一行**时，才标记 `location_verified = True` 并回填真实行号 `line`；若匹配不到或多行歧义，则移除不可靠行号（前端显示 `行号待核对`），防止大模型“编造行号”。
 3. **前端分层呈现与修复衔接（`apps/desktop/src/agent.tsx`）**：
-   - `extractDiagnosticItems()` 按 `summary` → 逐条 `findings`（格式：`文件 第 X 行：问题（建议：hint）`）→ `suggestions` 分层渲染，并在卡片底部提供「按此诊断生成修复」按钮，按需衔接红蓝 Diff 提案；当提案触发 AST 拦截（`policy_denied`）时，后端先自动将 AST 违规列表作为 `feedback` 打回模型自修复（最多 2 轮），最终仍超纲则由前端错误卡片直接展示违规规则码与行列号。
+   - `extractDiagnosticItems()` 按 `summary`、`findings` 和 `suggestions` 分层呈现建议。诊断或设计输出包含 `change_plan` 时才显示「按此方案生成」。后端按原作业、策略与项目基线验证方案来源。整个提案的初次 AST 校验仍保留最多两轮自修复。学生选择后的再次校验失败时，回到审阅决定，由学生调整选择。
 
 ### 7.2 局部增量补丁（`edits`）与截断文件保护
 
@@ -282,8 +282,9 @@ flowchart TD
 2. **防篡改应用票据与幂等键（`runtime/apply.py`）**：
    - `present_proposal` 调用 `confirm_token_for()`，基于当前库实例密钥 `work.database_id` 对 `run_id:proposal_id:base_revision` 计算 HMAC-SHA256 票据；`transactional_apply` 入口通过 `verify_token()`（`hmac.compare_digest`）校验票据合法性，防止前端未展示确认即直接落盘；
    - `operation_id_for(run_id, proposal_id)` 生成确定性幂等键，配合 `existing_result()` 保证同一提案即使遭遇重试也不会重复写入。
-3. **写前复核、安全快照与字节核验**：
-   - `perform_apply()` 严格依次校验：确认票据 → 当前工作区 `revision == base_revision` → 当前策略哈希 `policy_hash` 一致 → 二次调用 `policy.judge_change_set()`；全部通过后调用 `Workspace.mutate()` 自动生成**写前安全快照**并原子替换目标文件，最后由 `verify` 节点逐文件比对落盘字节 SHA-256 哈希。
+3. **逐项审阅、写前复核与字节核验**：
+   - `review.py` 对基线和暂存内容生成有序审阅项。可独立选择的行单列，相关标签、代码绑定和新文件引用归入同一项。对无法独立通过章节解析的连续片段，扩展到可校验的范围。新文件按整体审阅。
+   - `task.apply` 接收全部审阅项的决定。`perform_apply()` 复核策略哈希和基线，重建被接受的改动，再调用 `policy.judge_change_set()`。校验通过后由 `Workspace.mutate()` 创建写前安全快照并原子写入。`verify` 核对实际写入文件的 SHA-256。全部拒绝时保留项目文件与版本。
 
 ### 7.5 模型传输层、流式预览与立即取消（`runtime/model.py`、`providers.py`、`service.py`）
 

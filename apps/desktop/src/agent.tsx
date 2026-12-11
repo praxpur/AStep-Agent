@@ -5,6 +5,7 @@ import { promptsForIntent } from './quick_prompts';
 import { formatRpcError } from './errors';
 import RecordsMemoryRelease, { type TaskRunSummary } from './memory';
 import { RoleAvatar, getRoleTheme } from './role_icons';
+import type { ReviewDecision, ReviewUnit } from './proposal_review';
 import {
   rpc,
   type AssignmentMeta,
@@ -56,6 +57,7 @@ type TaskStatus = {
   repairs?: number;
   handoffs?: number;
   stream_progress?: { chars?: number; preview?: string } | null;
+  change_plan?: { kind: 'code' | 'image'; instructions: string } | null;
   result?: Record<string, unknown> | null;
   finished_at?: number | null;
 };
@@ -75,8 +77,16 @@ type TaskProposal = {
   verdict: { status: string; issues?: VerdictIssue[] };
   changes: { path: string; kind: string; bytes: number }[];
   diff: ProposalDiffItem[];
+  review: ReviewUnit[];
   applied: boolean;
   confirm_token: string;
+};
+
+export type ProposalReview = {
+  id: string;
+  items: ProposalDiffItem[];
+  units: ReviewUnit[];
+  apply: (decisions: Record<string, ReviewDecision>) => Promise<boolean>;
 };
 
 type TaskRunDetail = {
@@ -121,7 +131,7 @@ type Props = {
   onSelectProjectFile?: (file: FileItem) => void;
   onDeployGit: (opts?: { userName?: string; userEmail?: string; initialCommit?: boolean }) => Promise<void>;
   onOpenTerminal: (initialCmd?: string) => void;
-  onViewProposalDiff: (diffs: ProposalDiffItem[], focusPath?: string) => void;
+  onViewProposalDiff: (review: ProposalReview, focusPath?: string) => void;
   onNotice: (text: string, error?: boolean) => void;
   onApplied: (projectId: string, paths: string[], kind: 'proposal' | 'asset') => Promise<void>;
 };
@@ -169,7 +179,7 @@ const INTENT_META: Record<
   },
 };
 
-const CARD_INTENT_ORDER: AgentIntent[] = ['diagnose', 'generate', 'design'];
+const CARD_INTENT_ORDER: AgentIntent[] = ['diagnose', 'design'];
 
 const NODE_LABEL: Record<string, string> = {
   load_context: '上下文',
@@ -220,14 +230,12 @@ function intentLabelForRole(roleId: string | undefined, itemIntent: AgentIntent)
 }
 
 function defaultIntentForRole(role: RoleInfo | null): AgentIntent {
-  if (!role) return 'generate';
+  if (!role) return 'diagnose';
   if (role.id === 'tutor') return 'explain';
   if (role.id === 'asset' && role.outputs.includes('explain_answer')) return 'explain';
   const first = role.outputs[0];
   if (first === 'diagnostic_report') return 'diagnose';
   if (first === 'design_spec') return 'design';
-  if (first === 'patch_proposal') return 'generate';
-  if (role.outputs.includes('patch_proposal')) return 'generate';
   if (role.outputs.includes('design_spec')) return 'design';
   return 'diagnose';
 }
@@ -288,7 +296,7 @@ function inferIntentFromPrompt(promptBody: string, fallback: AgentIntent): Agent
     if (hasDesignCue) return 'design';
     if (/([？?]|[吗呢][？?]?)$/.test(promptBody)) return 'explain';
   }
-  if (hasCodeEditVerb) return 'generate';
+  if (hasCodeEditVerb) return 'design';
   return fallback;
 }
 
@@ -394,7 +402,7 @@ export default function AgentPanel({
 }: Props) {
   const [agentTab, setAgentTab] = useState<'collaborate' | 'records'>('collaborate');
   const [collabView, setCollabView] = useState<'card' | 'chat'>('card');
-  const [intent, setIntent] = useState<AgentIntent>('generate');
+  const [intent, setIntent] = useState<AgentIntent>('diagnose');
   const [manualIntent, setManualIntent] = useState(false);
   const [showGitDeploy, setShowGitDeploy] = useState(false);
   const [gitUserName, setGitUserName] = useState('');
@@ -406,7 +414,6 @@ export default function AgentPanel({
   const [showAssetMeta, setShowAssetMeta] = useState(false);
   const [assetAuthor, setAssetAuthor] = useState('');
   const [assetLicense, setAssetLicense] = useState('');
-  const [assetImagePrompt, setAssetImagePrompt] = useState('');
   const [lastImportedAsset, setLastImportedAsset] = useState<string | null>(null);
   const [imageBusy, setImageBusy] = useState(false);
   const [imageDraft, setImageDraft] = useState<{id: string; projectId: string; url: string; model: string} | null>(null);
@@ -663,18 +670,15 @@ export default function AgentPanel({
     if (!activeStatus && turns.length === 0) setCollabView('card');
   }
 
-  async function generateAsset(customPrompt?: string, options?: { stayInCard?: boolean }) {
-    const promptText = (customPrompt ?? (assetImagePrompt.trim() || note)).trim();
-    if (!project || !promptText || imageBusy) return;
+  async function generateAsset(sourceRunId: string) {
+    if (!project || imageBusy) return;
     const projectId = project.project_id;
     setImageBusy(true);
     setAgentTab('collaborate');
-    if (!options?.stayInCard) {
-      setCollabView('chat');
-    }
+    setCollabView('chat');
     try {
       if (imageDraft) await discardImage();
-      const draft = await invoke<{draft_id: string; mime: string; model: string; length: number}>('image_generate', { projectId, prompt: promptText });
+      const draft = await invoke<{draft_id: string; mime: string; model: string; length: number}>('image_generate', { projectId, sourceRunId });
       let offset = 0;
       const chunks: string[] = [];
       while (offset < draft.length) {
@@ -728,17 +732,15 @@ export default function AgentPanel({
     intent?: AgentIntent;
     promptText?: string;
     fromFollowUp?: boolean;
+    sourceRunId?: string;
   }) {
     if (!project || !curriculum || !activeAssignment) return;
     const requestedText = (override?.promptText ?? (override?.fromFollowUp ? followUpNote : note)).trim();
+    if ((!requestedText && !override?.sourceRunId) || (override?.intent === 'generate' && !override.sourceRunId)) return;
     const preset = selectedPromptRef.current;
     const submittingPreset = !override && preset !== null &&
       preset.item.role_id === activeRole?.id && preset.item.intent === intent &&
       preset.assignmentId === activeAssignment?.id && preset.item.prompt === requestedText;
-    if (!submittingPreset && (!override || override.fromFollowUp) && activeRole?.id === 'asset' && /(?:生成|制作|绘制|画|设计).{0,24}(?:图片|插图|封面|图像|素材|背景|水墨画|海报|壁纸|配图)/.test(requestedText)) {
-      await generateAsset(requestedText, { stayInCard: !override?.fromFollowUp && collabView === 'card' });
-      return;
-    }
     let chosenRoleId = override?.roleId || activeRole?.id || chapter?.lead_role || 'visual';
     const rawText = override?.promptText ?? (override?.fromFollowUp ? followUpNote : note);
     const promptBody = rawText.trim();
@@ -754,7 +756,9 @@ export default function AgentPanel({
         chosenIntent === 'explain' || chosenIntent === 'design' || chosenIntent === 'diagnose'
           ? chosenIntent
           : 'explain';
-      if (!manualIntent && promptBody.length > 0) {
+      if (/(?:生成|制作|绘制|画|设计).{0,24}(?:图片|插图|封面|图像|素材|背景|水墨画|海报|壁纸|配图)/.test(promptBody)) {
+        nextAssetIntent = 'design';
+      } else if (!manualIntent && promptBody.length > 0) {
         nextAssetIntent = inferAssetIntentFromPrompt(promptBody, nextAssetIntent);
       }
       chosenIntent = nextAssetIntent;
@@ -768,14 +772,14 @@ export default function AgentPanel({
         inferred === 'explain' &&
         asksAssetOverview &&
         chapterRoleIds.includes('asset') &&
-        (!manualIntent || chosenIntent === 'generate')
+        !manualIntent
       ) {
         chosenRoleId = 'asset';
         chosenIntent = 'explain';
         onSelectRole('asset');
         setIntent('explain');
         setManualIntent(false);
-      } else if (inferred === 'explain' && (!manualIntent || chosenIntent === 'generate')) {
+      } else if (inferred === 'explain' && !manualIntent) {
         chosenRoleId = 'tutor';
         chosenIntent = 'explain';
         onSelectRole('tutor');
@@ -815,6 +819,7 @@ export default function AgentPanel({
           mode: 'collaborate',
           intent: chosenIntent,
           decisions,
+          ...(override?.sourceRunId ? { source_run_id: override.sourceRunId } : {}),
         },
       });
       freshConversationRef.current = false;
@@ -832,7 +837,7 @@ export default function AgentPanel({
       if (current.status === 'waiting_student') {
         onNotice(`${current.role_title || '智能体'} 需要你先回答项目选择问题，然后继续生成。`);
       } else if (current.status === 'waiting_apply') {
-        onNotice(`${current.role_title || '智能体'} 已生成代码提案，请对比 Diff 后确认应用。`);
+        onNotice(`${current.role_title || '智能体'} 已生成代码提案，请逐项审阅 Diff。`);
       } else if (current.status === 'completed') {
         if (chosenIntent === 'explain') {
           if (current.role_id === 'asset') {
@@ -884,30 +889,39 @@ export default function AgentPanel({
     }
   }
 
-  async function applyProposal() {
-    if (!activeStatus || !proposal || !project) return;
+  async function applyProposal(decisions: Record<string, ReviewDecision>) {
+    if (!activeStatus || !proposal || !project) return false;
     setTaskBusy(true);
     try {
       const applied = await rpc<{ status: string; paths?: string[]; revision?: string }>('task.apply', {
         run_id: activeStatus.run_id,
         proposal_id: proposal.proposal_id,
         confirm_token: proposal.confirm_token,
+        review_decisions: decisions,
       });
-      if (applied.status === 'completed') {
-        await onApplied(project.project_id, applied.paths || [], 'proposal');
+      const completed = applied.status === 'completed' || applied.status === 'applied';
+      if (completed && applied.paths?.length) {
+        await onApplied(project.project_id, applied.paths, 'proposal');
       }
       await inspectRun(activeStatus.run_id);
       await loadRuns(project.project_id);
-      if (applied.status === 'completed') {
-        onNotice('已应用提案并创建修改前安全快照，实时预览已同步更新。');
+      if (completed) {
+        onNotice(applied.paths?.length ? '所选改动已通过复核并写入，已创建修改前安全快照。' : '已拒绝全部改动，项目文件保留原样。');
       } else {
         onNotice('应用未完成，未覆盖项目文件。', true);
       }
+      return completed;
     } catch (error) {
       onNotice(formatRpcError(error), true);
+      return false;
     } finally {
       setTaskBusy(false);
     }
+  }
+
+  function openProposalReview(focusPath?: string) {
+    if (!proposal) return;
+    onViewProposalDiff({ id: proposal.proposal_id, items: proposal.diff, units: proposal.review, apply: applyProposal }, focusPath);
   }
 
   async function cancelRun() {
@@ -1238,32 +1252,6 @@ export default function AgentPanel({
                       </div>
                     )}
 
-                    <div className="asset-gen-row">
-                      <input
-                        aria-label="AI 配图描述"
-                        value={assetImagePrompt}
-                        disabled={disabled || imageBusy || !project}
-                        placeholder="输入配图描述（如：李白月下吟诗水墨插画）…"
-                        onChange={(e) => setAssetImagePrompt(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                            e.preventDefault();
-                            if (!disabled && !imageBusy && project && assetImagePrompt.trim()) {
-                              void generateAsset(assetImagePrompt, { stayInCard: true });
-                            }
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="mini-btn"
-                        disabled={disabled || imageBusy || !project || !assetImagePrompt.trim()}
-                        onClick={() => void generateAsset(assetImagePrompt, { stayInCard: true })}
-                      >
-                        {imageBusy ? '生图中…' : 'AI 生成配图'}
-                      </button>
-                    </div>
-
                     {imagePreviewBlock}
 
                     {lastImportedAsset && (
@@ -1293,7 +1281,7 @@ export default function AgentPanel({
                     {project && (
                       <div className="asset-list-compact" role="list" aria-label="当前项目素材列表">
                         {projectAssetItems.length === 0 ? (
-                          <div className="asset-empty-line">当前项目暂无图片、音视频或文本素材，可点击上方导入或 AI 生成。</div>
+                          <div className="asset-empty-line">当前项目暂无图片、音视频或文本素材，可导入本地素材，也可向助教询问配图方案。</div>
                         ) : (
                           projectAssetItems.map(({ file, badge, meta }) => (
                             <div key={file.path} className="asset-row" role="listitem">
@@ -1465,7 +1453,7 @@ export default function AgentPanel({
                   activeRole?.id === 'tutor'
                     ? '直接输入你的前端概念、Git 命令、语法或报错疑问…'
                     : activeRole?.id === 'asset'
-                    ? '输入素材检查要求、目录规划，或图片描述后点击「根据描述生成图片」…'
+                    ? '询问素材检查、目录规划或项目配图方案…'
                     : activeRole?.id === 'review'
                     ? '输入审查重点（如：检查 HTML 语义、超纲属性或链接完整性）…'
                     : `以「背景 / 任务 / 约束」向 ${activeRole?.title || '智能体'} 下达请求…`
@@ -1488,7 +1476,7 @@ export default function AgentPanel({
                 <button
                   type="button"
                   className="primary wide primary-with-icon"
-                  disabled={disabled || !project || project.blocked || !curriculum || !activeAssignment}
+                  disabled={disabled || !project || project.blocked || !curriculum || !activeAssignment || !note.trim()}
                   onClick={() => void startTask()}
                 >
                   {activeRole && <RoleAvatar roleId={activeRole.id} size="xs" inverted />}
@@ -1502,16 +1490,6 @@ export default function AgentPanel({
                       : `由「${activeRole?.short_title || '智能体'}」执行${intentLabelForRole(activeRole?.id, intent)}`}
                   </span>
                 </button>
-                {activeRole?.id === 'asset' && (
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    disabled={disabled || imageBusy || !project || !note.trim()}
-                    onClick={() => void generateAsset(note, { stayInCard: true })}
-                  >
-                    {imageBusy ? '正在处理图片…' : '根据描述生成图片'}
-                  </button>
-                )}
               </div>
             </div>
           </div>
@@ -1752,14 +1730,14 @@ export default function AgentPanel({
                         <span className="badge ok">AST 裁决 {proposal.verdict.status}</span>
                       </div>
                       {validatedProposal?.summary && <p className="answer-lead"><Inline value={validatedProposal.summary} /></p>}
-                      <p className="muted">尚未写入。先查看文件差异，再决定是否应用。</p>
+                      <p className="muted">请逐项接受或拒绝。关联代码作为一组，提交后会重新校验所选改动。</p>
                       <div className="scroll-list">
                         {propChanges.map((ch) => (
                           <button
                             key={ch.path}
                             type="button"
                             className="diff-file-row"
-                            onClick={() => onViewProposalDiff(proposal.diff, ch.path)}
+                            onClick={() => openProposalReview(ch.path)}
                           >
                             <span className="badge">{ch.kind === 'write' ? '写入' : ch.kind === 'delete' ? '删除' : ch.kind}</span>
                             <span className="answer-file"><code>{ch.path}</code>
@@ -1772,18 +1750,10 @@ export default function AgentPanel({
                       <div className="row-tight">
                         <button
                           type="button"
-                          className="mini-wide"
-                          onClick={() => onViewProposalDiff(proposal.diff)}
-                        >
-                          左右栏对比 Diff
-                        </button>
-                        <button
-                          type="button"
                           className="primary mini-wide"
-                          disabled={disabled}
-                          onClick={() => void applyProposal()}
+                          onClick={() => openProposalReview()}
                         >
-                          确认原子应用
+                          审阅 Diff
                         </button>
                       </div>
                     </div>
@@ -1884,31 +1854,6 @@ export default function AgentPanel({
                         {!isExplain && !noChange && (
                           <>
                             <div className="mini-actions">
-                              <button
-                                type="button"
-                                className="mini-btn primary"
-                                disabled={disabled || !project}
-                                onClick={() => {
-                                  const targetRoleId =
-                                    activeRole && activeRole.outputs.includes('patch_proposal')
-                                      ? activeRole.id
-                                      : chapter?.lead_role || 'visual';
-                                  if (targetRoleId !== activeRole?.id) {
-                                    onSelectRole(targetRoleId);
-                                  }
-                                  setIntent('generate');
-                                  setManualIntent(true);
-                                  void startTask({
-                                    roleId: targetRoleId,
-                                    intent: 'generate',
-                                    promptText: isDesign
-                                      ? `请严格按照刚才的「${String(diagnostic.summary || '设计方案')}」生成可应用代码提案。`
-                                      : `请根据刚才诊断发现的问题（${String(diagnostic.summary || '')}）生成修复提案。`,
-                                  });
-                                }}
-                              >
-                                {isDesign ? '按此方案生成代码' : '按此诊断生成修复'}
-                              </button>
                               {activeStatus.role_id === 'environment' && (
                                 <>
                                   <button
@@ -1932,6 +1877,22 @@ export default function AgentPanel({
                             </div>
                           </>
                         )}
+                        {activeStatus.change_plan && (
+                          <div className="change-plan">
+                            <strong>可选修改方案</strong>
+                            <p><Inline value={activeStatus.change_plan.instructions} /></p>
+                            <button type="button" className="mini-btn primary" disabled={disabled || imageBusy || !project}
+                              onClick={() => {
+                                if (activeStatus.change_plan?.kind === 'image') {
+                                  void generateAsset(activeStatus.run_id);
+                                } else {
+                                  void startTask({ intent: 'generate', sourceRunId: activeStatus.run_id, roleId: activeStatus.role_id, promptText: '按此方案生成代码' });
+                                }
+                              }}>
+                              {activeStatus.change_plan.kind === 'image' ? '按此方案生成配图' : '按此方案生成代码'}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     );
                   })()}
@@ -1939,7 +1900,8 @@ export default function AgentPanel({
                   {activeStatus.status === 'completed' && !diagnostic && (
                     <div className="agent-card compact-card">
                       <strong>任务已完成</strong>
-                      <p className="muted">本次协作提案已安全写入并经校验，未越界修改受保护文件。</p>
+                      <p className="muted">{Array.isArray(activeStatus.result?.paths) && activeStatus.result.paths.length > 0
+                        ? '所选改动已校验并写入。' : '审阅已完成，项目文件保留原样。'}</p>
                     </div>
                   )}
 
@@ -2037,16 +1999,6 @@ export default function AgentPanel({
                         : `继续由「${activeRole?.short_title || '智能体'}」${intentLabelForRole(activeRole?.id, intent)}`}
                     </span>
                   </button>
-                  {activeRole?.id === 'asset' && (
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      disabled={disabled || imageBusy || !project || !followUpNote.trim()}
-                      onClick={() => void generateAsset(followUpNote)}
-                    >
-                      {imageBusy ? '生成中…' : '生成图片'}
-                    </button>
-                  )}
                 </div>
               </div>
             </div>

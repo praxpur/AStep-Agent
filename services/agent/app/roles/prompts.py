@@ -137,6 +137,14 @@ def build_messages(
         task = ASSET_INTENT_TASKS[intent]
     else:
         task = INTENT_TASKS.get(intent, INTENT_TASKS["generate"])
+    if intent in {"diagnose", "design"}:
+        task += (
+            "仅当问题确实需要改动，并且已有可执行的合规做法，才填 change_plan。"
+            "用 instructions 简述目标、位置和理由，不写完整代码。概念答疑、不确定或无需修改时填 null。"
+            "kind 默认用 code。仅在素材助手收到明确配图请求且已说明画面与用途时用 image。"
+        )
+    if intent == "generate":
+        task += "若上下文包含学生已确认的修改方案，仅实现该方案中描述的必要修改。"
     system = f"{role_prompt}\n\n{COMMON_RULES}\n{task}"
     decisions = context.get("decisions") if isinstance(context, dict) else None
     student_req = decisions.get("student_request") if isinstance(decisions, dict) else None

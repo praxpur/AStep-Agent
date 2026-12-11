@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .apply import operation_id_for
+from .apply import operation_id_for, operation_paths
 
 STALE_STATUSES = ("queued", "running", "validating", "applying")
 
@@ -109,7 +109,7 @@ def _recover_one(service, row) -> None:
             return
         result = _result_from_operation(operation)
         result.setdefault("proposal_id", proposal.proposal_id)
-        result.setdefault("paths", sorted(proposal.changes))
+        result.setdefault("paths", operation_paths(operation))
         result["idempotent"] = True
         service.staging.mark_applied(
             proposal.proposal_id,

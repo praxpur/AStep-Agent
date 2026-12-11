@@ -185,7 +185,7 @@ class Staging:
     def mark_applied(
         self,
         proposal_id: str,
-        operation_id: str,
+        operation_id: str | None,
         *,
         revision: str | None = None,
         result: dict[str, Any] | None = None,

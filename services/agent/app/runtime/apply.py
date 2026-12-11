@@ -15,6 +15,7 @@ from typing import Any
 
 from ..protocol import Fault
 from ..workspace import digest
+from .review import build_review
 
 APPLY_KIND = "ai.patch"
 
@@ -65,20 +66,27 @@ def existing_result(service, proposal) -> dict[str, Any] | None:
         return None
     result = json.loads(row["result"])
     result.setdefault("proposal_id", proposal.proposal_id)
-    result.setdefault("paths", sorted(proposal.changes))
+    result.setdefault("paths", operation_paths(row))
     result["idempotent"] = True
     return result
 
 
-def _payload(run_id: str, proposal) -> dict[str, Any]:
+def operation_paths(operation) -> list[str]:
+    before = json.loads(operation['before_manifest'])
+    after = json.loads(operation['after_manifest'])
+    return sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+
+
+def _payload(run_id: str, proposal, changes, decisions) -> dict[str, Any]:
     return {
         "run_id": run_id,
         "proposal_id": proposal.proposal_id,
         "policy_hash": proposal.policy_hash,
         "changes": {
             path: None if data is None else digest(data)
-            for path, data in sorted(proposal.changes.items())
+            for path, data in sorted(changes.items())
         },
+        'review_decisions': decisions,
     }
 
 
@@ -117,12 +125,6 @@ def perform_apply(service, state: dict[str, Any]) -> dict[str, Any]:
         result = existing_result(service, proposal)
         if result is None:
             result = {"proposal_id": proposal.proposal_id, "revision": proposal.applied_revision or state.get("base_revision"), "idempotent": True}
-        service.staging.mark_applied(
-            proposal.proposal_id,
-            proposal.operation_id or operation_id_for(run_id, proposal_id),
-            revision=proposal.applied_revision,
-            result=proposal.result,
-        )
         return result
 
     # policy_hash 与 base_revision 必须与运行记录一致。
@@ -139,7 +141,15 @@ def perform_apply(service, state: dict[str, Any]) -> dict[str, Any]:
             "编译策略在提案生成后发生变化，禁止应用",
             {"proposal_policy_hash": proposal.policy_hash, "current_policy_hash": getattr(policy, "hash", "")},
         )
-    verdict = policy.judge_change_set(proposal.changes)
+    decisions = state.get('review_decisions')
+    changes = proposal.changes
+    if decisions is not None:
+        try:
+            changes = build_review(work, state['project_id'], proposal, policy).select(decisions)
+        except Fault as exc:
+            reason = 'revision_conflict' if exc.code == 'REVISION_CONFLICT' else 'policy_denied'
+            raise ApplyDenied(reason, exc.message) from exc
+    verdict = policy.judge_change_set(changes)
     if verdict.blocked:
         raise ApplyDenied(
             "policy_denied",
@@ -158,13 +168,30 @@ def perform_apply(service, state: dict[str, Any]) -> dict[str, Any]:
             {"base_revision": proposal.base_revision, "current_revision": current_revision},
         )
 
+    if not changes:
+        # The review is complete, but there is no project write or snapshot.
+        _verify_written(work, state["project_id"], {}, current_revision)
+        retained = {
+            "proposal_id": proposal.proposal_id,
+            "operation_id": None,
+            "revision": current_revision,
+            "safety_snapshot_id": None,
+            "paths": [],
+            "file_hashes": {},
+            "idempotent": False,
+        }
+        service.staging.mark_applied(
+            proposal.proposal_id, None, revision=current_revision, result=retained
+        )
+        return retained
+
     operation_id = operation_id_for(run_id, proposal.proposal_id)
     existing = work.db.execute("SELECT * FROM operations WHERE id=?", (operation_id,)).fetchone()
     if existing:
         if existing["state"] == "committed" and existing["result"]:
             result = json.loads(existing["result"])
             result.setdefault("proposal_id", proposal.proposal_id)
-            result.setdefault("paths", sorted(proposal.changes))
+            result.setdefault("paths", operation_paths(existing))
             result["idempotent"] = True
             service.staging.mark_applied(
                 proposal.proposal_id,
@@ -182,19 +209,20 @@ def perform_apply(service, state: dict[str, Any]) -> dict[str, Any]:
     result = work.mutate(
         state["project_id"],
         proposal.base_revision,
-        proposal.changes,
+        changes,
         operation_id,
         APPLY_KIND,
-        _payload(run_id, proposal),
+        _payload(run_id, proposal, changes, decisions),
     )
     revision = result.get("revision", "")
-    _verify_written(work, state["project_id"], proposal.changes, revision)
+    _verify_written(work, state["project_id"], changes, revision)
     applied = {
         "proposal_id": proposal.proposal_id,
         "operation_id": operation_id,
         "revision": revision,
         "safety_snapshot_id": result.get("safety_snapshot_id"),
-        "paths": sorted(proposal.changes),
+        "paths": sorted(changes),
+        'file_hashes': {path: digest(data) if data is not None else None for path, data in changes.items()},
         "idempotent": False,
     }
     service.staging.mark_applied(

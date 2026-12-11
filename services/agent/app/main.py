@@ -23,7 +23,7 @@ import secrets
 from .storage import SCHEMA_VERSION
 WORKSPACE_METHODS={"knowledge.extract","knowledge.source","knowledge.chunks","knowledge.index","knowledge.query","knowledge.progress.get","knowledge.progress.save","course.import","course.list","course.get","project.create","project.open","project.close","project.list","project.files","file.read","file.save","snapshot.list","snapshot.create","snapshot.diff","snapshot.restore","asset.import","export.site","workspace.get","workspace.events","provider.get","provider.list","provider.select","provider.config.save","provider.probe","preview.capture"}
 # P3–P6 任务编排与章节工具：模型密钥仍只由主进程临时注入，UI 不能自带凭据。
-TASK_PARAMS={"task.start":{"project_id","installation_id","assignment_id","mode","intent","decisions","_api_key","_host_nonce","_provider"},"task.status":{"run_id"},"task.cancel":{"run_id"},"task.decide":{"run_id","decision_id","value","_api_key","_host_nonce","_provider"},"task.proposal":{"run_id"},"task.apply":{"run_id","proposal_id","confirm_token"},"task.runs":{"project_id"},"task.run":{"run_id"}}
+TASK_PARAMS={"task.start":{"project_id","installation_id","assignment_id","mode","intent","decisions","source_run_id","_api_key","_host_nonce","_provider"},"task.status":{"run_id"},"task.cancel":{"run_id"},"task.decide":{"run_id","decision_id","value","_api_key","_host_nonce","_provider"},"task.proposal":{"run_id"},"task.apply":{"run_id","proposal_id","confirm_token","review_decisions"},"task.runs":{"project_id"},"task.run":{"run_id"}}
 P4_P5_METHODS={"git.detect","git.status","project.derive","preview.responsive","preview.storage_verify","logic.run_cases"}
 P6_METHODS={"memory.list","memory.toggle","memory.record","memory.confirm","memory.reject","memory.edit","memory.state.set","memory.delete","memory.reset","release.check","release.adapters","release.export"}
 WORKBENCH_METHODS={"curriculum.bootstrap","curriculum.init_starter","curriculum.open_sandbox","preview.live","workspace.tools.get","workspace.tools.save","workspace.open_external","git.setup","terminal.exec"}
@@ -60,9 +60,13 @@ def task_dispatch(method,p,work,*,background=False):
     params_only(p,TASK_PARAMS[method])
     service=work.task_service
     if method=="task.start":
+        intent=p.get("intent","diagnose")
+        source=p.get("source_run_id")
+        if intent=="generate" and (not isinstance(source,str) or not source):
+            raise Fault("PLAN_REQUIRED","请先提问并查看修改方案，再选择生成")
         if background:service.require_background_slot()
         _attach_task_model(p,work,service)
-        return service.start(p.get("project_id",""),p.get("installation_id",""),p.get("assignment_id",""),p.get("mode","collaborate"),p.get("intent","generate"),p.get("decisions") or {},background=background)
+        return service.start(p.get("project_id",""),p.get("installation_id",""),p.get("assignment_id",""),p.get("mode","collaborate"),intent,p.get("decisions") or {},background=background,source_run_id=source)
     if method=="task.status":return service.status(p.get("run_id",""))
     if method=="task.cancel":return service.cancel(p.get("run_id",""))
     if method=="task.decide":
@@ -70,7 +74,10 @@ def task_dispatch(method,p,work,*,background=False):
         _attach_task_model(p,work,service)
         return service.decide(p.get("run_id",""),p.get("decision_id",""),p.get("value",""),background=background)
     if method=="task.proposal":return service.proposal(p.get("run_id",""))
-    if method=="task.apply":return service.apply(p.get("run_id",""),p.get("proposal_id",""),p.get("confirm_token",""))
+    if method=="task.apply":
+        decisions=p.get("review_decisions")
+        if not isinstance(decisions,dict):raise Fault("REVIEW_REQUIRED","请逐项审阅 Diff 后再提交")
+        return service.apply(p.get("run_id",""),p.get("proposal_id",""),p.get("confirm_token",""),decisions)
     if method=="task.runs":return service.runs(p.get("project_id"))
     return service.run(p.get("run_id",""))
 def params_only(params,allowed):
@@ -249,12 +256,12 @@ async def dispatch(req,tasks,work):
         params_only(p,["target","project_id","path","entry"])
         return open_external_tool(work,p)
     if m=="image.generate":
-        params_only(p,["project_id","prompt","_api_key","_host_nonce","_provider"])
+        params_only(p,["project_id","source_run_id","_api_key","_host_nonce","_provider"])
         if not work.host_nonce or not secrets.compare_digest(str(p.get("_host_nonce","")), work.host_nonce):
             raise Fault("AUTHORIZATION_REQUIRED","需要主进程注入凭据")
         project_id=text_param(p,"project_id",limit=128)
-        prompt=text_param(p,"prompt",limit=2000)
         _,_,_,rev=work.current(project_id)
+        _,prompt=work.task_service.approved_plan(project_id,text_param(p,"source_run_id",limit=128),'image',rev)
         config=_request_provider(p,work)
         result=await generate_image(config.get("base_url",""),p.get("_api_key",""),prompt)
         return work.image_drafts.add(project_id,rev,prompt,result)

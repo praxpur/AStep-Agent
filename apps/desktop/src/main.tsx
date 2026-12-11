@@ -8,7 +8,8 @@ import cssWorker from 'monaco-editor/language/css/css.worker.js?worker';
 import jsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
 import tsWorker from 'monaco-editor/language/typescript/ts.worker.js?worker';
 import './style.css';
-import AgentPanel, { type ProposalDiffItem } from './agent';
+import AgentPanel, { type ProposalReview } from './agent';
+import { ProposalReviewList } from './proposal_review';
 import ProjectExplorer from './explorer';
 import ModelSettings from './model_settings';
 import TerminalDrawer from './terminal';
@@ -33,6 +34,7 @@ import {
 
 type ThemeMode = 'system' | 'light' | 'dark';
 const THEME_KEY = 'fla.theme';
+const PRODUCT_TITLE = '分阶约束·渐进引导：多智能体协同的前端开发智能助学环境';
 
 function readThemeMode(): ThemeMode {
   try {
@@ -93,37 +95,6 @@ function ensureMonacoThemes() {
       'diffEditorOverview.insertedForeground': '#60a5facc',
     },
   });
-}
-
-function AppLogo({ dark }: { dark: boolean }) {
-  const bg = dark ? '#171421' : '#F5F7FF';
-  const fg = dark ? '#B5A3FF' : '#335CFF';
-  const clipId = dark ? 'fla_logo_dark' : 'fla_logo_light';
-  return (
-    <svg width="26" height="26" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <g clipPath={`url(#${clipId})`}>
-        <path
-          d="M432 0H80C35.8172 0 0 35.8172 0 80V432C0 476.183 35.8172 512 80 512H432C476.183 512 512 476.183 512 432V80C512 35.8172 476.183 0 432 0Z"
-          fill={bg}
-        />
-        <path
-          d="M41 256H71L128 346H98L41 256ZM41 256L98 166H111L54 256H41ZM58 256L115 166H128L71 256H58Z"
-          fill={fg}
-        />
-        <path d="M212 166H239L165 346H138L212 166Z" fill={fg} />
-        <path d="M363 166H395L471 256L395 346H363L439 256L363 166Z" fill={fg} />
-      </g>
-      <path
-        d="M289 330C277.533 330 268.467 327.067 261.8 321.2C255.267 315.2 252 307.067 252 296.8C252 286.4 255.467 278.267 262.4 272.4C269.467 266.4 279.133 263.4 291.4 263.4H322V253.2C322 247.2 320.133 242.533 316.4 239.2C312.667 235.867 307.4 234.2 300.6 234.2C294.6 234.2 289.6 235.533 285.6 238.2C281.6 240.733 279.267 244.133 278.6 248.4H257.4C258.6 238.533 263.133 230.667 271 224.8C279 218.933 289.067 216 301.2 216C314.267 216 324.6 219.333 332.2 226C339.8 232.533 343.6 241.467 343.6 252.8V328H322.6V307.8H319L322.6 303.8C322.6 311.8 319.533 318.2 313.4 323C307.267 327.667 299.133 330 289 330ZM295.4 313.4C303.133 313.4 309.467 311.467 314.4 307.6C319.467 303.6 322 298.533 322 292.4V278H291.8C286.2 278 281.733 279.533 278.4 282.6C275.2 285.667 273.6 289.867 273.6 295.2C273.6 300.8 275.533 305.267 279.4 308.6C283.267 311.8 288.6 313.4 295.4 313.4Z"
-        fill={fg}
-      />
-      <defs>
-        <clipPath id={clipId}>
-          <rect width="512" height="512" fill="white" />
-        </clipPath>
-      </defs>
-    </svg>
-  );
 }
 
 self.MonacoEnvironment = {
@@ -627,7 +598,7 @@ export default function Workbench() {
   const [externalDiff, setExternalDiff] = useState<{ before: string; after: string; path?: string } | null>(null);
   const [restore, setRestore] = useState<RestoreDiff | null>(null);
   const [restoreIdx, setRestoreIdx] = useState(0);
-  const [proposalDiff, setProposalDiff] = useState<{ items: ProposalDiffItem[]; idx: number } | null>(null);
+  const [proposalDiff, setProposalDiff] = useState<(ProposalReview & { idx: number }) | null>(null);
 
   const [dialog, setDialog] = useState<'create' | 'file' | 'settings' | 'derive' | 'snapshots' | 'roles' | null>(null);
   const [settingsTab, setSettingsTab] = useState<'model' | 'tools' | 'appearance'>('model');
@@ -1608,10 +1579,11 @@ export default function Workbench() {
             .catch(() => {});
         }}
       >
-        <div className="brand" title="前端学习智能体">
-          <span className="logo" aria-label="前端学习智能体">
-            <AppLogo dark={effectiveTheme === 'dark'} />
+        <div className="brand" title={PRODUCT_TITLE}>
+          <span className="logo" role="img" aria-label={PRODUCT_TITLE}>
+            <img src={effectiveTheme === 'dark' ? '/logo-dark.svg' : '/logo-light.svg'} width={26} height={26} alt="" />
           </span>
+          <h1>astep-agent</h1>
         </div>
 
         <div
@@ -1953,7 +1925,7 @@ export default function Workbench() {
               )}
 
               {!externalDiff && proposalDiff && (
-                <>
+                <div className="proposal-review-layout">
                   <div className="inline-diff-header">
                     <strong>
                       AI 修改提案差异（{proposalDiff.items[proposalDiff.idx]?.path || '无变更'}）
@@ -1983,7 +1955,9 @@ export default function Workbench() {
                     leftTitle="原代码"
                     rightTitle="Diff 差异"
                   />
-                </>
+                  <ProposalReviewList key={proposalDiff.id} units={proposalDiff.units} onApply={proposalDiff.apply}
+                    onFinished={() => setProposalDiff(null)} />
+                </div>
               )}
 
               {!externalDiff && !proposalDiff && restore && (
@@ -2258,9 +2232,9 @@ export default function Workbench() {
           onSelectProjectFile={handleSelectFile}
           onDeployGit={handleDeployGit}
           onOpenTerminal={openTerminalPanel}
-          onViewProposalDiff={(items, focusPath) => {
-            const idx = focusPath ? Math.max(0, items.findIndex((i) => i.path === focusPath)) : 0;
-            setProposalDiff({ items, idx });
+          onViewProposalDiff={(review, focusPath) => {
+            const idx = focusPath ? Math.max(0, review.items.findIndex((i) => i.path === focusPath)) : 0;
+            setProposalDiff({ ...review, idx });
           }}
           onNotice={report}
           onApplied={async (projectId, changedPaths, kind) => {
@@ -2899,7 +2873,7 @@ export default function Workbench() {
                                 ) : (
                                   <>
                                     <span className="badge">可诊断</span>
-                                    <span className="badge ok">可生成</span>
+                                    <span className="badge ok">按方案协助修改</span>
                                     <span className="badge">可设计</span>
                                   </>
                                 )}
