@@ -9,7 +9,7 @@ import jsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
 import tsWorker from 'monaco-editor/language/typescript/ts.worker.js?worker';
 import './style.css';
 import AgentPanel, { type ProposalReview } from './agent';
-import { ProposalReviewList } from './proposal_review';
+import { ProposalDiffReview } from './proposal_review';
 import ProjectExplorer from './explorer';
 import ModelSettings from './model_settings';
 import TerminalDrawer from './terminal';
@@ -1925,39 +1925,16 @@ export default function Workbench() {
               )}
 
               {!externalDiff && proposalDiff && (
-                <div className="proposal-review-layout">
-                  <div className="inline-diff-header">
-                    <strong>
-                      AI 修改提案差异（{proposalDiff.items[proposalDiff.idx]?.path || '无变更'}）
-                    </strong>
-                    <button type="button" className="mini-btn" onClick={() => setProposalDiff(null)}>
-                      返回编辑器
-                    </button>
-                  </div>
-                  <div className="sub-pills">
-                    {proposalDiff.items.map((item, idx) => (
-                      <button
-                        key={item.path}
-                        type="button"
-                        className={proposalDiff.idx === idx ? 'active' : ''}
-                        onClick={() => setProposalDiff({ ...proposalDiff, idx })}
-                      >
-                        {item.kind} · {item.path}
-                      </button>
-                    ))}
-                  </div>
-                  <DiffViewer
-                    before={proposalDiff.items[proposalDiff.idx]?.before}
-                    after={proposalDiff.items[proposalDiff.idx]?.after}
-                    diffFallback={proposalDiff.items[proposalDiff.idx]?.diff}
-                    path={proposalDiff.items[proposalDiff.idx]?.path}
-                    kind={proposalDiff.items[proposalDiff.idx]?.kind}
-                    leftTitle="原代码"
-                    rightTitle="Diff 差异"
-                  />
-                  <ProposalReviewList key={proposalDiff.id} units={proposalDiff.units} onApply={proposalDiff.apply}
-                    onFinished={() => setProposalDiff(null)} />
-                </div>
+                <ProposalDiffReview
+                  key={proposalDiff.id}
+                  items={proposalDiff.items}
+                  units={proposalDiff.units}
+                  activeIdx={proposalDiff.idx}
+                  onSelectIdx={(idx) => setProposalDiff({ ...proposalDiff, idx })}
+                  onApply={proposalDiff.apply}
+                  onFinished={() => setProposalDiff(null)}
+                  onClose={() => setProposalDiff(null)}
+                />
               )}
 
               {!externalDiff && !proposalDiff && restore && (

@@ -6,6 +6,7 @@ import { ThemePicker } from './theme';
 import screenshot from './assets/workbench-demo.png';
 import { getRoleTheme, RoleIcon } from '../../desktop/src/role_icons';
 import { courseStages, roles } from './content';
+import { ArchitectureSection, EngineeringSection } from './architecture';
 import { Tabs } from './tabs';
 import { Workbench } from './workbench';
 import './style.css';
@@ -121,6 +122,8 @@ function App() {
             <a href="#features">功能介绍</a>
             <a href="#course">课程体系</a>
             <a href="#roles">角色图谱</a>
+            <a href="#architecture">技术架构</a>
+            <a href="#engineering">核心细节</a>
           </nav>
           <div className="header-actions">
             <ThemePicker />
@@ -142,6 +145,7 @@ function App() {
                 <p className="hero-description">面向前端课程与自学的 AI 助学工作台。从写下第一行 HTML 到发布完整网站，在项目实训中练习编码、即时预览，并获得分章助教指导。</p>
                 <div className="hero-actions">
                   <a className="button button-primary" href="#features">了解项目</a>
+                  <a className="button button-secondary" href="#architecture">技术架构</a>
                   <a className="button button-secondary" href="#demo">查看操作演示</a>
                 </div>
               </div>
@@ -198,6 +202,8 @@ function App() {
             <div className="workbench-wrap"><Workbench /></div>
           </div>
         </section>
+        <ArchitectureSection />
+        <EngineeringSection />
       </main>
       <footer className="site-footer">
         <div className="container footer-inner">

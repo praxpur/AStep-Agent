@@ -54,6 +54,16 @@ export function Workbench() {
     document.getElementById(`demo-tab-${id}`)?.focus();
   }
 
+  function setDecision(id: string, decision: 'accept' | 'reject') {
+    if (applied) return;
+    setDecisions((previous) => ({ ...previous, [id]: decision }));
+  }
+
+  function setAllDecisions(decision: 'accept' | 'reject') {
+    if (applied) return;
+    setDecisions({ article: decision, heading: decision });
+  }
+
   function applySelection() {
     if (!complete) return;
     if (applied) {
@@ -138,33 +148,80 @@ export function Workbench() {
         <div role="tabpanel" id="demo-panel-diff" aria-labelledby="demo-tab-diff" tabIndex={0} hidden={tab !== 'diff'}>
           <div className="demo-stage diff-stage">
             {!generated ? <p className="assistant-message">先向助教提问，查看方案并选择生成后，才会出现可审阅的 Diff。</p> : <>
-            <div className="diff-intro"><strong>调整诗文区的 HTML 结构</strong><span>index.html</span></div>
-            <div className="diff-grid">
-              {[{ label: '原代码', lines: original, kind: 'removed', sign: '−' }, { label: '建议代码', lines: proposal, kind: 'added', sign: '+' }].map((side) => (
-                <div key={side.kind} className="diff-side">
-                  <div>{side.label}</div>
-                  {side.lines.map((line, index) => {
-                    const changed = original[index] !== proposal[index];
-                    return <code key={index} className={changed ? side.kind : ''}><span aria-hidden="true">{changed ? side.sign : '\u00a0'}</span>{line}</code>;
-                  })}
-                </div>
-              ))}
+            <div className="diff-intro">
+              <div>
+                <strong>调整诗文区的 HTML 结构</strong>
+                <span>index.html</span>
+              </div>
+              <div className="demo-vsc-toolbar">
+                <span className="demo-review-progress" role="status">已审阅 {Object.keys(decisions).length} / {reviewItems.length} 项</span>
+                {!applied && (
+                  <>
+                    <button type="button" className="demo-batch-btn accept" onClick={() => setAllDecisions('accept')}>✓ 全部接受</button>
+                    <button type="button" className="demo-batch-btn reject" onClick={() => setAllDecisions('reject')}>✕ 全部拒绝</button>
+                  </>
+                )}
+              </div>
             </div>
-            {!applied && <div className="demo-review-items">
-              {reviewItems.map(({ id, title, lines }) => (
-                <fieldset key={id} className="demo-review-item">
-                  <legend>{title}</legend>
-                  {lines.map((line) => <div className="demo-review-code" key={line}><code aria-label={`原代码 ${original[line]}`}>{original[line]}</code><code aria-label={`建议代码 ${proposal[line]}`}>{proposal[line]}</code></div>)}
-                  <div className="demo-review-options">
-                    {(['accept', 'reject'] as const).map((decision) => (
-                      <label key={decision}><input type="radio" name={`demo-review-${id}`} checked={decisions[id] === decision}
-                        onChange={() => setDecisions((previous) => ({ ...previous, [id]: decision }))} />{decision === 'accept' ? '接受' : '拒绝'}</label>
-                    ))}
+
+            <div className="demo-vsc-diff" aria-label="VS Code 风格红蓝交互 Diff">
+              {[
+                { kind: 'hunk' as const, id: 'article', label: '关联 #1 · 容器开闭标签联动', lineIdx: 0, lineNum: 5 },
+                { kind: 'hunk' as const, id: 'heading', label: '独立 #2 · 诗题所在行', lineIdx: 1, lineNum: 6 },
+                { kind: 'ctx' as const, lineIdx: 2, lineNum: 7 },
+                { kind: 'ctx' as const, lineIdx: 3, lineNum: 8 },
+                { kind: 'hunk' as const, id: 'article', label: '关联 #1 · 联动闭合标签', lineIdx: 4, lineNum: 9, linkedMirror: true },
+              ].map((row) => {
+                if (row.kind === 'ctx') {
+                  return (
+                    <div key={`ctx-${row.lineIdx}`} className="demo-vsc-row">
+                      <span className="demo-vsc-num">{row.lineNum}</span>
+                      <span className="demo-vsc-sign" aria-hidden="true"> </span>
+                      <code>{original[row.lineIdx]}</code>
+                    </div>
+                  );
+                }
+                const decision = decisions[row.id];
+                return (
+                  <div key={`hunk-${row.lineIdx}`} className={`demo-vsc-hunk ${decision ? `decided-${decision}` : ''}`}>
+                    <div className="demo-vsc-hunk-bar" role={row.linkedMirror ? undefined : 'group'} aria-label={row.linkedMirror ? undefined : row.label}>
+                      <span className="demo-vsc-chip">
+                        {row.label}
+                        {decision === 'accept' && <em className="demo-vsc-state accept">已接受</em>}
+                        {decision === 'reject' && <em className="demo-vsc-state reject">已拒绝</em>}
+                      </span>
+                      {!applied && (
+                        <div className="demo-vsc-actions">
+                          <button
+                            type="button"
+                            className={`demo-vsc-btn accept ${decision === 'accept' ? 'active' : ''}`}
+                            aria-pressed={decision === 'accept'}
+                            onClick={() => setDecision(row.id, 'accept')}
+                          >✓ 接受</button>
+                          <button
+                            type="button"
+                            className={`demo-vsc-btn reject ${decision === 'reject' ? 'active' : ''}`}
+                            aria-pressed={decision === 'reject'}
+                            onClick={() => setDecision(row.id, 'reject')}
+                          >✕ 拒绝</button>
+                        </div>
+                      )}
+                    </div>
+                    <div className={`demo-vsc-row is-del ${decision === 'accept' ? 'is-superseded' : decision === 'reject' ? 'is-kept' : ''}`}>
+                      <span className="demo-vsc-num">{row.lineNum}</span>
+                      <span className="demo-vsc-sign" aria-hidden="true">{decision === 'reject' ? ' ' : '−'}</span>
+                      <code>{original[row.lineIdx]}</code>
+                    </div>
+                    <div className={`demo-vsc-row is-add ${decision === 'accept' ? 'is-kept' : decision === 'reject' ? 'is-discarded' : ''}`}>
+                      <span className="demo-vsc-num">{row.lineNum}</span>
+                      <span className="demo-vsc-sign" aria-hidden="true">+</span>
+                      <code>{proposal[row.lineIdx]}</code>
+                    </div>
                   </div>
-                </fieldset>
-              ))}
-              <p className="demo-review-progress" role="status">已审阅 {Object.keys(decisions).length} / {reviewItems.length} 项</p>
-            </div>}
+                );
+              })}
+            </div>
+
             {reviewError && <p role="alert">所选代码未通过标签配对检查，请调整审阅决定。</p>}
             <div className="diff-actions">
               <button type="button" className="stage-button" disabled={!complete} onClick={applySelection}>{applied ? '返回预览' : !complete || acceptedLines.length ? '校验并应用所选改动' : '完成审阅，保留原代码'}</button>
