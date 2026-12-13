@@ -166,7 +166,7 @@ specialist ◀──────────────────────
 ```
 
 - **四种真实分流意图（`INTENTS` & `INTENT_OUTPUT`）**：
-  - `explain` → `ExplainAnswer`（`explain_answer`）：全项目教学答疑（由 `tutor` 专职承担），优先结合 `student_request` 检索全教材，非代码提问不强行注入 `file_excerpts`、跳过 `optional_student_choice` 与 `stage/apply`，前端渲染答疑卡片与示例命令；
+  - `explain` → `ExplainAnswer`（`explain_answer`）。教学答疑优先结合 `student_request` 检索全教材，非代码提问不强行注入 `file_excerpts`，跳过 `optional_student_choice` 与 `stage/apply`。独立示例用 `example_code` 保存无围栏的原文，可选 `example_language` 指定语言，最长 32 个字符，默认空字符串。旧记录和未提供语言的模型回复仍然有效。正文中的额外示例可以使用带语言名的 Markdown 围栏。
   - `diagnose` → `DiagnosticReport`（`diagnostic_report`）：只读代码与环境体检，注入 `file_excerpts` 与 `git_status`，强制 `findings` 引用真实相对路径与行号；
   - `design` → `DesignSpec`（`design_spec`）：只读架构与方案规划，输出 `layout_notes` / `visual_notes` / `constraints` / `knowledge_ids`；与 `diagnose` 一致，仅在确有改动必要时附带可选的 `change_plan`。
   - `generate` → `PatchProposal`（`patch_proposal`）：仅在学生于方案卡片中主动选择生成后触发；`task.start` 要求传入 `source_run_id`，指向同一项目、课程、作业、策略指纹与文件基线下已完成的只读修改方案，由后端直接提取方案而非信任客户端指令；若原角色为只读角色，则由当前章节主责角色沿用原策略执行生成。

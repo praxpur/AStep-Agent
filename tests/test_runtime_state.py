@@ -130,6 +130,11 @@ def test_role_schemas_are_strict():
     explain = ExplainAnswer.model_validate({"summary": "Git 是版本控制工具", "explanation": "可记录每次快照"})
     assert explain.key_points == []
     assert explain.example_code == ""
+    assert explain.example_language == ""
+    example = {"summary": "示例", "explanation": "查看仓库状态", "example_code": "git status"}
+    assert ExplainAnswer.model_validate({**example, "example_language": "shell"}).example_language == "shell"
+    with pytest.raises(ValidationError):
+        ExplainAnswer.model_validate({**example, "example_language": "x" * 33})
 
 
 def test_prompts_do_not_contain_permission_bypass_phrases():
