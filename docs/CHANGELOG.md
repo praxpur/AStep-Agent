@@ -1,5 +1,12 @@
 # 版本变更说明（Changelog）
 
+## [未发布] — 2026-12-13 智能体回答排版（第一期）
+
+- 答疑按结论、示例、解释和练习的顺序展示。诊断按问题组织已核对的源码、排查方法与建议。执行轨迹和调用统计收进「执行详情」。
+- 正文支持 Markdown 标题、嵌套列表、引用、表格和行内代码。Markdown 围栏、独立示例与诊断证据共用代码块，支持明暗主题高亮、行号、换行、折叠及复制完整原文。
+- `ExplainAnswer` 增加可选 `example_language`。未标注的旧示例按常见语法推断，未知语言仍可阅读和复制。模型返回的标签保留为文字，外链和远程图片不触发导航或加载。
+- 工作台端到端测试增加明暗主题截图、窄侧栏、复制失败回退、诊断定位和只读展示验证。详见[阅读回答](USER_GUIDE.md#53-角色协同与记录回溯)及[构建与验证](BUILD_AND_DEV.md)。
+
 ## [0.3.1] — 2026-12-07（第三阶段第 3 批：课程检索打通、教材正文补齐与起始沙盒清理）
 
 - **`ch03–ch10` 检索黑洞打通**：`services/agent/app/curriculum.py` 新增 `OUTLINE_TEACHING`（`ch03`–`ch10` 共 `34` 个单元的核心知识点／常见提问／易错点）与 `_write_teaching_sources()`，在 `_build_builtin_package()` 内生成 `sources/builtin.ch03.md` … `sources/builtin.ch10.md` 共 `8` 个内置来源，把 `outline_only` 单元升级为 `partial` 并按行区间建立 `source_refs`。实测内置包单元状态由 `available 26 / outline_only 34` 变为 `available 26 / partial 34`，`knowledge.query` 的 `allowed_units` 由 `26` 升至 `60`，`flex 弹性布局`、`keyframes 关键帧动画`、`localStorage 本地存储`、`@media 媒体查询` 等查询均命中对应章节单元。

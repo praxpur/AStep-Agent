@@ -1,43 +1,42 @@
-import React, { Fragment, useId } from 'react';
+import { memo, useId, type ReactNode } from 'react';
+import Markdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { AnswerCode } from './answer_code';
 
 type Data = Record<string, unknown>;
 const text = (v: unknown) => typeof v === 'string' ? v : '';
 const strings = (v: unknown) => Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : [];
 const record = (v: unknown): v is Data => typeof v === 'object' && v !== null && !Array.isArray(v);
+const plugins = [remarkGfm];
 
-// Only two inline conventions. Model strings (including HTML and links) remain React text.
-export function Inline({ value }: { value: string }) {
-  return <>{value.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g).map((token, i) =>
-    token.startsWith('`') && token.endsWith('`') && token.length > 2
-      ? <code key={i}>{token.slice(1, -1)}</code>
-      : token.startsWith('**') && token.endsWith('**') && token.length > 4
-        ? <strong key={i}>{token.slice(2, -2)}</strong>
-        : <Fragment key={i}>{token}</Fragment>)}</>;
-}
+// Model output is read-only. Raw tags remain text, including HTML examples.
+// No model-supplied navigation, remote image loads or interactive controls.
+const components: Components = {
+  a: ({ children }) => <span>{children}</span>,
+  img: ({ alt }) => <span>{alt || '图片'}</span>,
+  input: ({ checked }) => <input type="checkbox" disabled checked={!!checked} />,
+  table: ({ children }) => <div className="answer-table" tabIndex={0}><table>{children}</table></div>,
+  pre: ({ node, children }) => {
+    const code = node?.children[0];
+    if (code?.type !== 'element' || code.tagName !== 'code') return <pre>{children}</pre>;
+    const language = /(?:^|\s)language-(\S+)/.exec(String(code.properties.className ?? ''))?.[1];
+    const source = code.children.map(child => child.type === 'text' ? child.value : '').join('');
+    // Markdown adds one trailing newline to a block, even if the author didn't.
+    return <AnswerCode source={source.replace(/\n$/, '')} language={language} />;
+  },
+};
 
-function Prose({ value }: { value: string }) {
-  // Render ordinary paragraphs and fenced examples without evaluating markup.
-  const blocks: React.ReactNode[] = [];
-  let lines: string[] = [];
-  let fence: number | null = null;
-  const flush = () => {
-    const content = lines.join('\n');
-    if (fence !== null) blocks.push(<pre key={blocks.length}><code>{content}</code></pre>);
-    else if (content.trim()) blocks.push(<p key={blocks.length}><Inline value={content} /></p>);
-    lines = [];
-  };
-  for (const line of value.replace(/\r\n?/g, '\n').split('\n')) {
-    const marker = /^\s*(`{3,})([^\s`]*)\s*$/.exec(line);
-    if (fence === null && marker) { flush(); fence = marker[1].length; }
-    else if (fence !== null && marker && !marker[2] && marker[1].length >= fence) { flush(); fence = null; }
-    else if (fence === null && !line.trim()) flush();
-    else lines.push(line);
-  }
-  if (lines.length) flush();
-  return <>{blocks}</>;
-}
+// Compact summaries and file rationales can be inside buttons. Never nest block controls.
+const inlineElements = ['code', 'strong', 'em', 'del', 'br'];
+export const Inline = memo(function Inline({ value }: { value: string }) {
+  return <Markdown remarkPlugins={plugins} allowedElements={inlineElements} unwrapDisallowed>{value}</Markdown>;
+});
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+export const Prose = memo(function Prose({ value }: { value: string }) {
+  return <div className="answer-prose"><Markdown remarkPlugins={plugins} components={components}>{value}</Markdown></div>;
+});
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return <section className="answer-section" aria-labelledby={id}><h4 id={id}>{title}</h4>{children}</section>;
 }
@@ -46,36 +45,51 @@ function Items({ title, values, ordered = false }: { title: string; values: unkn
   const items = strings(values);
   if (!items.length) return null;
   const List = ordered ? 'ol' : 'ul';
-  return <Section title={title}><List>{items.map((s, i) => <li key={i}><Inline value={s} /></li>)}</List></Section>;
+  return <Section title={title}><List>{items.map((s, i) => <li key={i}><Prose value={s} /></li>)}</List></Section>;
 }
 
 function Findings({ values }: { values: unknown }) {
   const findings = Array.isArray(values) ? values.filter(record) : [];
   if (!findings.length) return null;
-  return <Section title="诊断发现"><ol className="answer-findings">{findings.map((f, i) => {
+  return <ol className="answer-findings" aria-label="诊断发现">{findings.map((f, i) => {
     const path = text(f.path), evidence = text(f.evidence);
     const verified = f.location_verified === true && !!path && typeof f.line === 'number' && Number.isInteger(f.line) && f.line > 0;
     return <li key={i}>
-      <p><Inline value={text(f.message)} /></p>
-      <small>{verified ? <><code>{path}:{String(f.line)}</code> · 已核对位置</>
-        : <>{path && <><code>{path}</code> · </>}位置待核对</>}</small>
-      {verified && evidence && <details><summary>查看源码证据</summary><pre><code>{evidence}</code></pre></details>}
-      {text(f.hint) && <p><span className="answer-label">排查方法：</span><Inline value={text(f.hint)} /></p>}
+      <Prose value={text(f.message)} />
+      {verified && evidence ? (
+        <details className="answer-evidence" open={i === 0}>
+          <summary><code>{path}:{String(f.line)}</code> <span>已核对位置</span></summary>
+          <AnswerCode language={path.split('.').pop()} source={evidence} />
+        </details>
+      ) : <small>{verified ? <><code>{path}:{String(f.line)}</code> · 已核对位置</>
+        : <>{path && <><code>{path}</code> · </>}位置待核对</>}</small>}
+      {text(f.hint).trim() && <Section title="排查方法"><Prose value={text(f.hint)} /></Section>}
     </li>;
-  })}</ol></Section>;
+  })}</ol>;
 }
 
 export function AnswerBody({ data, kind, exampleActions }: {
-  data: Data; kind: 'explain' | 'design' | 'diagnose'; exampleActions?: React.ReactNode;
+  data: Data; kind: 'explain' | 'design' | 'diagnose'; exampleActions?: ReactNode;
 }) {
   const example = text(data.example_code);
+  const explanation = text(data.explanation).trim();
+  const summary = text(data.summary).trim();
+  const points = strings(data.key_points);
+  const steps = strings(data.next_steps);
   return <div className="answer-reading">
-    {text(data.summary).trim() && <p className="answer-lead"><Inline value={text(data.summary)} /></p>}
+    {summary && <div className="answer-lead"><Prose value={summary} /></div>}
     {kind === 'explain' ? <>
-      {text(data.explanation).trim() && <Section title="原理与解释"><Prose value={text(data.explanation)} /></Section>}
-      <Items title="关键点" values={data.key_points} />
-      {example.trim() && <Section title="示例代码 / 命令"><pre><code>{example}</code></pre>{exampleActions}</Section>}
-      <Items title="下一步练习" values={data.next_steps} ordered />
+      {example.trim() && <div className="answer-example">
+        <AnswerCode source={example} language={text(data.example_language)} />
+        {exampleActions}
+      </div>}
+      {explanation && explanation !== summary && <Prose value={explanation} />}
+      {points.length === 1 ? <aside className="answer-tip" aria-label="提示">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6m-5 3h4m-5-6c0-2-3-2-3-7a6 6 0 1 1 12 0c0 5-3 5-3 7Z" /></svg>
+        <Prose value={points[0]} />
+      </aside> : <Items title="关键点" values={points} />}
+      {steps.length === 1 ? <Section title="动手试试"><Prose value={steps[0]} /></Section>
+        : <Items title="动手试试" values={steps} ordered />}
     </> : kind === 'design' ? <>
       <Items title="结构与布局" values={data.layout_notes} />
       <Items title="视觉与交互" values={data.visual_notes} />

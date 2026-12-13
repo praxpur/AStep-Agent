@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { AnswerBody, Inline } from './answer_body';
+import { AnswerBody, Inline, Prose } from './answer_body';
 import { promptsForIntent } from './quick_prompts';
 import { formatRpcError } from './errors';
 import RecordsMemoryRelease, { type TaskRunSummary } from './memory';
-import { RoleAvatar, getRoleTheme } from './role_icons';
+import { RoleAvatar, RoleIcon, getRoleTheme } from './role_icons';
 import type { ReviewDecision, ReviewUnit } from './proposal_review';
+import './answer.css';
 import {
   rpc,
   type AssignmentMeta,
@@ -1628,17 +1629,6 @@ export default function AgentPanel({
                   )}
 
                   <div className="answer-start" ref={responseStartRef} aria-hidden="true" />
-                  {traceNodes.length > 0 && (
-                    <div className="trace-bar" aria-label="节点执行轨迹">
-                      {traceNodes.map((label, i) => (
-                        <React.Fragment key={`${label}-${i}`}>
-                          {i > 0 && <span className="trace-arrow">→</span>}
-                          <span className="trace-node">{label}</span>
-                        </React.Fragment>
-                      ))}
-                    </div>
-                  )}
-
                   {activeStatus && (activeStatus.status === 'queued' || activeStatus.status === 'running') && (() => {
                     const stepKey = activeStatus.node || activeStatus.step || '';
                     const stepLabel = NODE_LABEL[stepKey] || stepKey;
@@ -1723,7 +1713,7 @@ export default function AgentPanel({
                         <strong>待确认修改提案（{proposal.changes.length} 个文件）</strong>
                         <span className="badge ok">AST 裁决 {proposal.verdict.status}</span>
                       </div>
-                      {validatedProposal?.summary && <p className="answer-lead"><Inline value={validatedProposal.summary} /></p>}
+                      {validatedProposal?.summary && <div className="answer-lead"><Prose value={validatedProposal.summary} /></div>}
                       <p className="muted">请逐项接受或拒绝。关联代码作为一组，提交后会重新校验所选改动。</p>
                       <div className="scroll-list">
                         {propChanges.map((ch) => (
@@ -1778,103 +1768,39 @@ export default function AgentPanel({
                       activeStatus.intent === 'design' ||
                       Array.isArray(diagnostic.layout_notes) ||
                       Array.isArray(diagnostic.visual_notes);
-                    const exampleCode =
-                      typeof diagnostic.example_code === 'string' ? diagnostic.example_code.trim() : '';
+                    const gitExample = typeof diagnostic.example_code === 'string'
+                      ? diagnostic.example_code.split(/\r?\n/).find(line => /^\s*git\s+/i.test(line))?.trim() : '';
                     const noChange = activeStatus.intent === 'generate' && !isExplain && !isDesign && !Array.isArray(diagnostic.findings);
+                    const asset = activeStatus.role_id === 'asset';
+                    const title = noChange ? '未生成修改'
+                      : isExplain ? (asset ? '素材解读' : '教学答疑')
+                      : isDesign ? '设计方案' : (asset ? '素材体检' : '代码与环境诊断');
                     return (
-                      <div className={`agent-card compact-card${isExplain ? ' explain-card' : ''}`}>
-                        <div className="sub-head">
-                          <strong>
-                            {noChange
-                              ? '未生成修改'
-                              : isExplain
-                              ? activeStatus.role_id === 'asset'
-                                ? '项目素材查看与解读'
-                                : '全项目教学答疑'
-                              : isDesign
-                              ? '架构与设计方案'
-                              : activeStatus.role_id === 'asset'
-                              ? '项目素材专项体检报告'
-                              : '代码与环境诊断报告'}
-                          </strong>
-                          <span className={`badge${isExplain ? ' ok' : ''}`}>
-                            {noChange
-                              ? '未写入'
-                              : isExplain
-                              ? activeStatus.role_id === 'asset'
-                                ? '素材解读 · 不改文件'
-                                : INTENT_META.explain.badge
-                              : isDesign
-                              ? INTENT_META.design.badge
-                              : activeStatus.role_id === 'asset'
-                              ? '素材体检 · 路径与许可'
-                              : INTENT_META.diagnose.badge}
-                          </span>
-                        </div>
-                        {noChange ? <p className="answer-lead"><Inline value={String(diagnostic.summary || '')} /></p> : (
+                      <article key={activeStatus.run_id} className="answer-card" aria-label={title}>
+                        <header className="answer-heading">
+                          <RoleIcon roleId={activeStatus.role_id} />
+                          <strong>{title}</strong>
+                          <span>{noChange ? '未写入' : '只读'}</span>
+                        </header>
+                        {noChange ? <div className="answer-lead"><Prose value={String(diagnostic.summary || '')} /></div> : (
                           <AnswerBody data={diagnostic} kind={isExplain ? 'explain' : isDesign ? 'design' : 'diagnose'}
-                            exampleActions={exampleCode ? (
-                                <div className="mini-actions">
-                                  <button
-                                    type="button"
-                                    className="mini-btn"
-                                    onClick={() => {
-                                      if (!navigator.clipboard) { onNotice('无法复制，请手动选中示例代码。'); return; }
-                                      void navigator.clipboard.writeText(exampleCode).then(
-                                        () => onNotice('已复制示例代码/命令'), () => onNotice('无法复制，请手动选中示例代码。')
-                                      );
-                                    }}
-                                  >
-                                    复制示例
-                                  </button>
-                                  {/\bgit\s+/i.test(exampleCode) && (
-                                    <button
-                                      type="button"
-                                      className="mini-btn"
-                                      disabled={disabled}
-                                      onClick={() =>
-                                        onOpenTerminal(
-                                          exampleCode.split(/\r?\n/).find((l) => /^\s*git\s+/i.test(l))?.trim() ||
-                                            'git status'
-                                        )
-                                      }
-                                    >
-                                      打开终端实操
-                                    </button>
-                                  )}
-                                </div>
-                            ) : undefined} />
+                            exampleActions={gitExample && (
+                              <button type="button" className="mini-btn" disabled={disabled}
+                                onClick={() => onOpenTerminal(gitExample)}>打开终端实操</button>
+                            )} />
                         )}
-                        {!isExplain && !noChange && (
-                          <>
-                            <div className="mini-actions">
-                              {activeStatus.role_id === 'environment' && (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="mini-btn"
-                                    disabled={disabled || !project}
-                                    onClick={() => void onDeployGit()}
-                                  >
-                                    一键部署 Git 环境
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="mini-btn"
-                                    disabled={disabled}
-                                    onClick={() => onOpenTerminal('git status')}
-                                  >
-                                    在终端运行
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </>
+                        {!isExplain && !noChange && activeStatus.role_id === 'environment' && (
+                          <div className="mini-actions">
+                            <button type="button" className="mini-btn" disabled={disabled || !project}
+                              onClick={() => void onDeployGit()}>一键部署 Git 环境</button>
+                            <button type="button" className="mini-btn" disabled={disabled}
+                              onClick={() => onOpenTerminal('git status')}>在终端运行</button>
+                          </div>
                         )}
                         {activeStatus.change_plan && (
                           <div className="change-plan">
                             <strong>可选修改方案</strong>
-                            <p><Inline value={activeStatus.change_plan.instructions} /></p>
+                            <Prose value={activeStatus.change_plan.instructions} />
                             <button type="button" className="mini-btn primary" disabled={disabled || imageBusy || !project}
                               onClick={() => {
                                 if (activeStatus.change_plan?.kind === 'image') {
@@ -1887,7 +1813,7 @@ export default function AgentPanel({
                             </button>
                           </div>
                         )}
-                      </div>
+                      </article>
                     );
                   })()}
 
@@ -1899,13 +1825,28 @@ export default function AgentPanel({
                     </div>
                   )}
 
-                  {activeStatus.budget?.used && (
-                    <div className="budget-strip">
-                      <span>模型 {activeStatus.budget.used.model_calls ?? 0}/{activeStatus.budget.limits?.model_calls ?? 12}</span>
-                      <span>工具 {activeStatus.budget.used.tool_calls ?? 0}/{activeStatus.budget.limits?.tool_calls ?? 30}</span>
-                      <span>自修复 {activeStatus.repairs ?? 0}</span>
-                      <span>转交 {activeStatus.handoffs ?? 0}</span>
-                    </div>
+                  {(traceNodes.length > 0 || activeStatus.budget?.used) && (
+                    <details className="answer-log" key={'log-' + activeStatus.run_id}>
+                      <summary>执行详情</summary>
+                      {traceNodes.length > 0 && (
+                        <div className="trace-bar" aria-label="节点执行轨迹">
+                          {traceNodes.map((label, i) => (
+                            <React.Fragment key={i}>
+                              {i > 0 && <span className="trace-arrow">→</span>}
+                              <span className="trace-node">{label}</span>
+                            </React.Fragment>
+                          ))}
+                        </div>
+                      )}
+                      {activeStatus.budget?.used && (
+                        <div className="budget-strip">
+                          <span>模型 {activeStatus.budget.used.model_calls ?? 0}/{activeStatus.budget.limits?.model_calls ?? 12}</span>
+                          <span>工具 {activeStatus.budget.used.tool_calls ?? 0}/{activeStatus.budget.limits?.tool_calls ?? 30}</span>
+                          <span>自修复 {activeStatus.repairs ?? 0}</span>
+                          <span>转交 {activeStatus.handoffs ?? 0}</span>
+                        </div>
+                      )}
+                    </details>
                   )}
                 </div>
               </>

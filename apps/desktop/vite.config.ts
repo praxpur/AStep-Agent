@@ -1,8 +1,8 @@
 ﻿import { defineConfig, normalizePath, searchForWorkspaceRoot, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// 教学场景只编辑 html/css/js/json/md；其余 Monaco 基础语言定义替换为空模块，避免无用打包。
-const KEEP_LANGUAGES = ['html', 'css', 'javascript', 'typescript', 'markdown'];
+// 保留编辑器与答疑示例所用语言（JSON 单独注册），其余 Monaco 基础语言按需裁剪。
+const KEEP_LANGUAGES = ['html', 'css', 'javascript', 'typescript', 'markdown', 'shell', 'powershell'];
 function trimMonacoLanguages(): Plugin {
   const re = /monaco-editor[\\/]esm[\\/]vs[\\/]languages[\\/]definitions[\\/]([^\\/]+)[\\/]register\.js$/;
   return {
