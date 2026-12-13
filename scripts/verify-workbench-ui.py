@@ -76,6 +76,167 @@ def check_viewport_layout(page, label: str) -> dict[str, object]:
     return metrics
 
 
+def check_agent_answers(page, work: Workspace, screenshots: Path) -> None:
+    """Drive real task dispatch, validation, polling and production UI with fixed model replies."""
+    screenshots.mkdir(parents=True, exist_ok=True)
+    page.set_viewport_size({"width": 1500, "height": 1140})
+    page.get_by_label("切换项目").select_option("P06")
+    page.evaluate("""() => Object.defineProperty(navigator, 'clipboard', {
+        configurable: true, value: {writeText: async text => {window.copiedExample = text}}
+    })""")
+    panel = page.locator(".response-scroll")
+    answer = panel.locator(".answer-card")
+    example = ".card {\n  display: flex;\n  min-height: 160px;\n  justify-content: center;\n  align-items: center;\n}"
+    long_code = "\n".join(f"  const value{i} = {i};" for i in range(15))
+    blocks = {
+        "html": '<button type="button">确定</button>',
+        "ts": "const count: number = 1;",
+        "json": '{"count": 1}',
+        "bash": "git status",
+        "powershell": 'Write-Output "Hello"',
+        "unknown": "x" * 100,
+    }
+    work.task_service.model = FakeModel([
+        {
+            "summary": "把卡片设为 Flex 容器，让按钮沿两个轴居中。",
+            "example_code": example, "example_language": "css",
+            "explanation": "### 两个方向怎么控制？\n\n- `justify-content` 控制主轴，默认是水平方向。\n- `align-items` 控制交叉轴，默认是垂直方向。",
+            "key_points": ["卡片和按钮等高时，看不出垂直居中的效果。"],
+            "next_steps": ["把 `align-items` 设为 `flex-start`，看按钮是否上移。"],
+        },
+        {
+            "summary": "默认用 `const`，需要重新赋值时用 `let`。",
+            "explanation": (
+                "| 关键字 | 声明时必须赋值 | 允许重新赋值 |\n"
+                "| --- | --- | --- |\n| `const` | 是 | 否 |\n| `let` | 否 | 是 |\n\n"
+                "### 以购物车为例\n\n商品单价固定，数量可以变化。\n\n"
+                "```js\nconst price = 18;\nlet count = 2;\ncount += 1;\n\nconsole.log(price * count); // 54\n```\n\n"
+                "> `const` 限制的是变量重新赋值。用它声明一个对象，仍可以修改对象的属性。"
+            ),
+            "next_steps": ["将 `count` 的声明改用 `const`，运行时哪一行会报错？"],
+        },
+        {
+            "summary": "比较 **两种写法**",
+            "example_code": "git status",
+            "explanation": (
+                "> 两者都能声明变量。\n\n| 关键字 | 可重新赋值 |\n| --- | --- |\n| const | 否 |\n| let | 是 |\n\n"
+                "1. *常量*\n   - 可读\n\n<img src=x onerror=alert(1)>\n\n"
+                "[链接](https://example.invalid) ![插图](https://example.invalid/test.png)\n\n"
+                f"~~~js\n{long_code}\n~~~\n\n"
+                + "\n\n".join(f"~~~{lang}\n{code}\n~~~" for lang, code in blocks.items())
+            ),
+        },
+        {
+            "summary": "标题和正文都继承了 `body` 的深蓝色。",
+            "findings": [
+                {"code": "INHERITED_COLOR", "message": "样式表里没有给 `h1` 单独指定颜色。",
+                 "path": "styles.css", "line": 100, "evidence": "color: #173d4c;",
+                 "hint": "给一级标题单独设置颜色，保留正文原有的深蓝色。\n\n~~~css\nh1 {\n  color: #3159ce;\n}\n~~~"},
+                {"code": "UNKNOWN", "message": "若样式未生效，请检查是否有其他规则覆盖它。",
+                 "path": "styles.css", "line": 88, "evidence": "not-in-project"},
+            ],
+            "suggestions": ["保存后看预览，确认只有标题变成了亮蓝色。"],
+        },
+    ])
+
+    def ask(role, question):
+        page.locator(".role-strip").first.get_by_role("button", name=role).click()
+        prompt = page.get_by_label("向当前智能体角色提问或下达任务")
+        prompt.fill(question)
+        prompt.press("Enter")
+        expect(answer).to_be_visible(timeout=20000)
+
+    def new_chat():
+        page.get_by_role("button", name="新对话", exact=True).click()
+        expect(answer).to_have_count(0)
+
+    def capture(name):
+        # Keep natural sidebar width. Crop only the unused space below the answer.
+        top = panel.bounding_box()
+        last = panel.locator(".answer-log").bounding_box()
+        assert top and last and top["y"] + top["height"] >= last["y"] + last["height"] - 1
+        page.screenshot(path=str(screenshots / name), clip={
+            "x": top["x"] - 8, "y": top["y"] - 3, "width": top["width"] + 16,
+            "height": last["y"] + last["height"] - top["y"] + 9,
+        })
+
+    ask("答疑导师", "怎么让按钮在卡片里水平、垂直都居中？")
+    expect(answer.locator("h3")).to_have_text("两个方向怎么控制？")
+    expect(answer.locator("ul li")).to_have_count(2)
+    code = answer.locator(".answer-code")
+    expect(code.locator(".syntax-property").first).to_be_visible()
+    expect(code.locator("code")).to_have_text(example)
+    expect(panel.locator(".trace-bar")).to_be_hidden()
+    capture("answer-light.png")
+    page.screenshot(path=str(screenshots / "answer-workbench.png"), scale="css")
+    page.emulate_media(color_scheme="dark")
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    capture("answer-dark.png")
+    panel.locator(".answer-log summary").click()
+    expect(panel.locator(".budget-strip")).to_be_visible()
+    new_chat()
+
+    ask("答疑导师", "let 和 const 应该怎么选？")
+    expect(answer.locator("table td")).to_have_count(6)
+    expect(answer.locator(".syntax-comment")).to_be_visible()
+    code.get_by_role("button", name="显示行号").click()
+    capture("answer-markdown.png")
+    new_chat()
+
+    ask("答疑导师", "演示变量的写法。")
+    expect(answer.locator("blockquote")).to_have_count(1)
+    expect(answer.locator("ol ul")).to_have_count(1)
+    expect(answer.locator("table td")).to_have_count(4)
+    expect(answer.locator("img, a, script, iframe")).to_have_count(0)
+    expect(answer).to_contain_text("<img src=x onerror=alert(1)>")
+    expect(answer.get_by_role("button", name="打开终端实操")).to_be_visible()
+    expect(answer.locator(".code-language")).to_have_text(
+        ["Shell", "JavaScript", "HTML", "TypeScript", "JSON", "Shell", "PowerShell", "文本"])
+    for block in answer.locator(".answer-code").all()[:-1]:
+        expect(block.locator('[class^="syntax-"]').first).to_be_attached()
+    snippet = answer.locator(".answer-code").nth(1)
+    expect(snippet.locator(".code-line")).to_have_count(8)
+    snippet.get_by_role("button", name="显示行号").click()
+    expect(snippet.locator("pre")).to_have_attribute("data-numbers", "true")
+    snippet.get_by_role("button", name="复制", exact=True).click()
+    expect(snippet).to_contain_text("已复制")
+    assert page.evaluate("window.copiedExample") == long_code
+    snippet.locator(".code-fold").click()
+    assert snippet.locator("code").text_content() == long_code
+    snippet.locator(".code-fold").click()
+    expect(snippet.locator(".code-line")).to_have_count(8)
+    splitter = page.locator(".pane-resizer-right")
+    for _ in range(9):
+        splitter.press("ArrowRight")
+    expect(splitter).to_have_attribute("aria-valuenow", "280")
+    plain = answer.locator(".answer-code").last
+    plain.get_by_role("button", name="自动换行").click()
+    assert plain.locator("pre").evaluate("el => el.scrollWidth > el.clientWidth")
+    assert panel.evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.evaluate("() => { navigator.clipboard.writeText = async () => {throw Error('unavailable')} }")
+    snippet.get_by_role("button", name="复制", exact=True).click()
+    expect(snippet.locator("textarea")).to_have_value(long_code)
+    assert snippet.locator("textarea").evaluate("el => el.selectionEnd - el.selectionStart === el.value.length")
+    splitter.dblclick()
+    expect(splitter).to_have_attribute("aria-valuenow", "416")
+    new_chat()
+
+    ask("独立审查", "帮我检查 styles.css，为什么标题和正文颜色一样？")
+    expect(answer.locator(".answer-evidence")).to_have_count(1)
+    expect(answer.locator(".answer-evidence summary")).to_contain_text("styles.css:1")
+    expect(answer.locator(".answer-evidence .syntax-property")).to_be_visible()
+    expect(answer).to_contain_text("位置待核对")
+    expect(answer).not_to_contain_text("not-in-project")
+    expect(answer).not_to_contain_text(":88")
+    capture("answer-diagnosis.png")
+    new_chat()
+    page.emulate_media(color_scheme="light")
+    page.evaluate("delete navigator.clipboard")
+    page.set_viewport_size({"width": 1200, "height": 700})
+    page.get_by_label("切换项目").select_option("P01")
+    page.locator(".role-strip").first.get_by_role("button", name="环境助手").click()
+
+
 def main() -> None:
     dist_dir = Path(os.environ.get("FLA_UI_DIST", ROOT / "apps" / "desktop" / "dist"))
     artifacts_dir = Path(os.environ.get("FLA_UI_ARTIFACTS", ROOT / "artifacts"))
@@ -271,7 +432,7 @@ def main() -> None:
         try:
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(headless=True, channel="chromium")
-                context = browser.new_context(viewport={"width": 1200, "height": 700})
+                context = browser.new_context(viewport={"width": 1200, "height": 700}, device_scale_factor=2)
                 page = context.new_page()
                 page.set_default_timeout(15000)
                 page.on("pageerror", lambda err: page_errors.append(str(err)))
@@ -532,6 +693,8 @@ def main() -> None:
                 assert prov["base_url"] == "http://127.0.0.1:8045/v1", prov
                 assert prov["model"] == "local-loopback-model", prov
 
+                check_agent_answers(page, work, artifacts_dir / "screenshots")
+
                 # h) Ask for a plan, opt in to generation, then reject all / accept a subset.
                 review_html = disk_html.replace("磁盘外部修改标题", "样式审阅").replace("styles.css", "review.css")
                 review_css = "h1 { color: #173d4c; }\n"
@@ -624,7 +787,7 @@ def main() -> None:
                 page.wait_for_timeout(120)
                 shot_path = artifacts_dir / "screenshots" / "workbench-ui-view.png"
                 shot_path.parent.mkdir(parents=True, exist_ok=True)
-                page.screenshot(path=str(shot_path), full_page=True)
+                page.screenshot(path=str(shot_path), full_page=True, scale="css")
 
                 assert not page_errors, f"Uncaught page errors: {page_errors}"
 
@@ -644,6 +807,7 @@ def main() -> None:
                         "safety_snapshot_and_external_conflict_sbs_red_blue_diff_viewer",
                         "agent_panel_tabs_ch10_release_check_and_memory_toggle_confirm",
                         "loopback_http_provider_save_secret_isolated_from_sqlite",
+                        "rich_answers_highlighting_copy_narrow_sidebar_and_verified_evidence",
                         "read_only_plan_then_generate_and_review_all_reject_or_partial_apply",
                         "zero_horizontal_overflow_1200x700_and_900x600_zero_pageerrors",
                     ],

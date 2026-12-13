@@ -164,7 +164,9 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\.tools\browsers"
 .\.venv\Scripts\python.exe scripts/verify-workbench-ui.py
 ```
 
-脚本会在内存临时目录中启动静态前端与真实 Python 后端分发器（注入 `__TAURI_INTERNALS__` 替身桥接 `agent_request`、`select_path`、`provider_save_config`、`agent_restart`、`window_control`、`task_start`），依次验证课程装配、主题切换、项目与 Monaco 编辑保存、实时回环预览与视口切换、项目终端、13 角色图谱分页、双栏红蓝 Diff 快照对比、第 10 章全站检查、模型回环地址设置及 `1200×700`/`900×600` 无横向溢出，并输出报告至 `artifacts/reports/workbench-ui-report.json` 与截图 `artifacts/screenshots/workbench-ui-view.png`。
+脚本在临时目录中运行桌面端生产构建与真实 Python 后端分发器，通过测试桥模拟 Tauri 调用，使用固定的 `FakeModel` 回复和测试剪贴板。验证覆盖课程装配、主题切换、编辑与预览、终端、角色图谱、快照对比、全站检查、模型设置、智能体回答和 Diff 逐项审阅，以及 `1200×700`、`900×600` 两档窗口的布局。测试不会调用外部模型，也不覆盖原生 WebView2 或系统剪贴板权限。
+
+回答区测试在默认 `416px` 和最窄 `280px` 侧栏验证 Markdown、代码高亮、折叠、行号、复制及失败回退，并检查诊断行号是否经后端核对。报告保存在 `artifacts/reports/workbench-ui-report.json`，截图保存在 `artifacts/screenshots/`，包括 `answer-light.png`、`answer-dark.png`、`answer-markdown.png`、`answer-diagnosis.png` 和 `answer-workbench.png`。可用 `FLA_UI_ARTIFACTS` 指定其他输出目录。
 
 ---
 

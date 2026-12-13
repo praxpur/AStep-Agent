@@ -27,7 +27,7 @@
 
 | 脚本 | 说明 |
 |---|---|
-| [verify-workbench-ui.py](verify-workbench-ui.py) | 当前 `v0.3.0` 三栏 IDE 工作台的无窗口 Playwright E2E 验证脚本：连接真实 Python 后端验证项目编辑/实时预览、内置终端、13 角色图谱、快照红蓝 Diff、Ch10 检查与学习记忆、模型设置及视口无溢出；输出 `artifacts/reports/workbench-ui-report.json` 与 `artifacts/screenshots/workbench-ui-view.png` |
+| [verify-workbench-ui.py](verify-workbench-ui.py) | Playwright 使用桌面生产构建、真实 Python 后端和固定模型回复，验证三栏工作台、Markdown 与代码高亮、复制和折叠、诊断证据、逐项 Diff 审阅及窄栏布局。输出 `artifacts/reports/workbench-ui-report.json` 和 `artifacts/screenshots/` 中的工作台及回答截图。 |
 | [verify-packaged-sidecar.py](verify-packaged-sidecar.py) | 对已打包 `fla-agent.exe` 执行真实 stdio JSONL v1 会话、浏览器预览/逻辑沙箱及缺失浏览器降级（`BROWSER_UNAVAILABLE`）验证，结果写入 `artifacts/reports/p7-packaged-smoke.json` |
 | [probe-provider.py](probe-provider.py) | 通过环境变量（`FLA_API_BASE`、`FLA_MODEL`、`FLA_API_KEY`、`FLA_NATIVE_SCHEMA`）运行可选的真实模型 API 探测 |
 | [smoke-desktop.py](smoke-desktop.py) | 通过 CDP（`127.0.0.1:19222`）对中文路径桌面样机执行文本输入、独立 Chromium 截图及工作线程检查 |
