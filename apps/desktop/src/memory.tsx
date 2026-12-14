@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { LearningProfile, type Portrait } from './learning_profile';
 import { formatRpcError } from './errors';
 import { RoleAvatar, getRoleTheme } from './role_icons';
 import { rpc, type Project } from './types';
@@ -27,6 +28,8 @@ type EvidenceItem = {
   actor: string;
   assistance_level: string;
   observation: string;
+  item_id?: string;
+  outcome?: string;
   created_at: number;
 };
 
@@ -40,6 +43,7 @@ type CandidateItem = {
 };
 
 type StateItem = {
+  origin?: string;
   knowledge_id: string;
   status: string;
   evidence_ids: string[];
@@ -52,6 +56,7 @@ type MemoryPayload = {
   evidence: EvidenceItem[];
   candidates: CandidateItem[];
   learning_state: StateItem[];
+  portrait?: Portrait;
 };
 
 type AdapterItem = {
@@ -121,6 +126,7 @@ const INTENT_LABEL: Record<string, string> = {
 };
 
 type Props = {
+  assignmentId: string;
   active: boolean;
   project: Project | null;
   runs: TaskRunSummary[];
@@ -161,6 +167,7 @@ function Pager({
 }
 
 export default function RecordsMemoryRelease({
+  assignmentId,
   active,
   project,
   runs,
@@ -170,7 +177,7 @@ export default function RecordsMemoryRelease({
   onNotice,
 }: Props) {
   const [subTab, setSubTab] = useState<'runs' | 'memory' | 'release'>('runs');
-  const [memSection, setMemSection] = useState<'candidates' | 'state' | 'evidence'>('candidates');
+  const [memSection, setMemSection] = useState<'profile' | 'candidates' | 'state' | 'evidence'>('profile');
   const [runPage, setRunPage] = useState(0);
   const [memPage, setMemPage] = useState(0);
   const [issuePage, setIssuePage] = useState(0);
@@ -186,7 +193,7 @@ export default function RecordsMemoryRelease({
     setBusy(true);
     try {
       const [mem, adp] = await Promise.all([
-        rpc<MemoryPayload>('memory.list'),
+        rpc<MemoryPayload>('memory.list', { assignment_id: assignmentId }),
         rpc<Record<string, AdapterItem>>('release.adapters'),
       ]);
       setMemory(mem);
@@ -230,10 +237,14 @@ export default function RecordsMemoryRelease({
   const pagedRuns = runs.slice(safeRunPage * RUN_PAGE_SIZE, (safeRunPage + 1) * RUN_PAGE_SIZE);
 
   const candidates = memory?.candidates || [];
-  const states = memory?.learning_state || [];
+  const states = [...(memory?.learning_state || [])];
+  const portrait = memory?.portrait;
+  if (portrait && !states.some(s => s.knowledge_id === portrait.knowledge_id)) {
+    states.unshift({ knowledge_id: portrait.knowledge_id, status: 'unobserved', evidence_ids: [], origin: 'empty' });
+  }
   const evidence = memory?.evidence || [];
 
-  const memItems = memSection === 'candidates' ? candidates : memSection === 'state' ? states : evidence;
+  const memItems = memSection === 'profile' ? [] : memSection === 'candidates' ? candidates : memSection === 'state' ? states : evidence;
   const MEM_PAGE_SIZE = memSection === 'state' ? 4 : 2;
   const memTotalPages = Math.max(1, Math.ceil(memItems.length / MEM_PAGE_SIZE));
   const safeMemPage = Math.min(memPage, memTotalPages - 1);
@@ -340,9 +351,15 @@ export default function RecordsMemoryRelease({
                 disabled={allBusy || !memory}
                 onChange={(e) => {
                   const next = e.target.checked;
-                  setMemory((old) => (old ? { ...old, memory_enabled: next } : old));
+                  const previous = memory;
+                  setMemory(old => old && { ...old, memory_enabled: next });
                   void runAction(async () => {
-                    await rpc('memory.toggle', { enabled: next });
+                    try {
+                      await rpc('memory.toggle', { enabled: next });
+                    } catch (error) {
+                      setMemory(previous);
+                      throw error;
+                    }
                     onNotice(next ? '已开启跨任务学习画像。' : '已关闭跨任务学习画像，新任务不再积累候选。');
                   });
                 }}
@@ -367,15 +384,17 @@ export default function RecordsMemoryRelease({
 
           <div className="sub-head">
             <div className="tiny-tabs">
+              <button type="button" className={memSection === 'profile' ? 'active' : ''}
+                onClick={() => setMemSection('profile')}>四维评价</button>
               <button
                 type="button"
                 className={memSection === 'candidates' ? 'active' : ''}
                 onClick={() => setMemSection('candidates')}
               >
-                提示候选({candidates.length})
+                提示({candidates.length})
               </button>
               <button type="button" className={memSection === 'state' ? 'active' : ''} onClick={() => setMemSection('state')}>
-                掌握度({states.length})
+                自评与旧记录
               </button>
               <button
                 type="button"
@@ -388,6 +407,13 @@ export default function RecordsMemoryRelease({
             <Pager page={safeMemPage} totalPages={memTotalPages} onChange={setMemPage} />
           </div>
 
+          {memSection === 'profile' && portrait && (
+            <LearningProfile data={portrait} projectId={project?.project_id || ''} disabled={allBusy}
+              enabled={!!memory?.memory_enabled} refresh={refresh} />
+          )}
+          {memSection === 'profile' && !portrait && (
+            <div className="compact-empty">{busy ? '正在读取画像…' : '请选择内置课程项目查看评价。'}</div>
+          )}
           {memSection === 'candidates' && (
             <div className="compact-list">
               {!candidates.length ? (
@@ -396,7 +422,8 @@ export default function RecordsMemoryRelease({
                 candidates.slice(safeMemPage * MEM_PAGE_SIZE, (safeMemPage + 1) * MEM_PAGE_SIZE).map((c) => (
                   <div key={c.id} className="mem-item">
                     <div className="mem-item-head">
-                      <span className="badge">{c.status}</span>
+                      <span className="badge">{{ pending: '待确认', confirmed: '已确认', rejected: '已拒绝' }[c.status] || c.status}</span>
+                      {c.confidence === 'attenuated' && <span className="badge">已停用</span>}
                       <code>{c.knowledge_id}</code>
                     </div>
                     {editingId === c.id ? (
@@ -487,15 +514,16 @@ export default function RecordsMemoryRelease({
 
           {memSection === 'state' && (
             <div className="compact-list">
+              <p className="mem-claim">以下为自评或历史记录。自行调整仅更新自评，不改变四维实测结果。</p>
               {!states.length ? (
                 <div className="compact-empty">暂无掌握记录（AI 完整生成不会直接标为独立掌握）。</div>
               ) : (
                 states.slice(safeMemPage * MEM_PAGE_SIZE, (safeMemPage + 1) * MEM_PAGE_SIZE).map((st) => (
                   <div key={st.knowledge_id} className="mem-state-row">
-                    <code>{st.knowledge_id}</code>
+                    <code title={st.knowledge_id}>{st.origin === 'self' || st.origin === 'empty' ? '自评' : '历史'} · {st.knowledge_id}</code>
                     <select
                       aria-label={`调整 ${st.knowledge_id} 状态`}
-                      disabled={allBusy}
+                      disabled={allBusy || !memory?.memory_enabled}
                       value={st.status}
                       onChange={(e) =>
                         void runAction(async () => {
@@ -513,7 +541,7 @@ export default function RecordsMemoryRelease({
                     <button
                       type="button"
                       className="mini-btn"
-                      disabled={allBusy}
+                      disabled={allBusy || st.origin === 'empty'}
                       onClick={() =>
                         void runAction(async () => {
                           await rpc('memory.delete', { kind: 'state', id: st.knowledge_id });
@@ -555,6 +583,7 @@ export default function RecordsMemoryRelease({
                       </button>
                     </div>
                     <p className="mem-claim">{ev.observation}</p>
+                    <small>{ev.item_id ? ev.item_id + ' · ' : '活动记录 · 不计分 · '}{new Date(ev.created_at * 1000).toLocaleString()}</small>
                   </div>
                 ))
               )}

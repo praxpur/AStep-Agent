@@ -72,12 +72,12 @@ flowchart TB
    - `agent.tsx`、`proposal_review.tsx` 与 `memory.tsx`：提供 13 位角色提问、按方案受控生成、`stream_progress` 流式字符预览、红蓝双栏逐项 Diff 审阅、`confirm_token` 落盘触发与学习记忆画像面板；生成入口严格依赖已完成的修改方案，写入需同时校验确认票据与完整的逐项审阅决定。
    - **安全约束**：前端绝不读取真实 API Key 明文（配置页不回显密钥），也不直接执行文件写入。
 2. **Rust 宿主层（`apps/desktop/src-tauri/src/`）**：
-   - `main.rs` 与 `terminal.rs` 共暴露 `11` 个 Tauri IPC 命令（`agent_request`、`select_path`、`provider_save_config`、`agent_restart`、`task_start`、`image_generate`、`window_control` 及 `terminal_create/write/resize/close`），并将通用 `agent_request` 严格限制在 `76` 项转发方法白名单内；
+   - `main.rs` 与 `terminal.rs` 共暴露 `11` 个 Tauri IPC 命令（`agent_request`、`select_path`、`provider_save_config`、`agent_restart`、`task_start`、`image_generate`、`window_control` 及 `terminal_create/write/resize/close`），并将通用 `agent_request` 严格限制在 `77` 项转发方法白名单内；
    - `credentials.rs` 通过 Windows Credential Manager（`CredReadW`/`CredWriteW`/`CredDeleteW`）保管模型网关 API Key，仅在受控请求时由宿主注入；
    - `terminal.rs` 负责 Windows ConPTY 多标签真实终端；`main.rs` 负责 Python Sidecar（开发态 `.venv` / 打包态 `fla-agent.exe`）生命周期与退出清理。
 3. **Python 智能体 Sidecar 层（`services/agent/app/`）**：
-   - `main.py` 注册了 `77` 项受控 JSONL 方法（含 `image.generate`/`image.chunk`/`image.discard`/`image.import` 4 项生图方法），通过 `paths.py` 强制校验相对 POSIX 路径、防 `..`/符号链接/目录联接与敏感凭据扫描；
-   - `storage.py` 使用 SQLite（WAL 模式，Schema `v1`–`v7`）持久化课程安装、FTS5 检索索引、学习记忆、快照历史、任务检查点与事件流。
+   - `main.py` 注册了 `80` 项受控 JSONL 方法（含 `image.generate`/`image.chunk`/`image.discard`/`image.import` 4 项生图方法），通过 `paths.py` 强制校验相对 POSIX 路径、防 `..`/符号链接/目录联接与敏感凭据扫描；
+   - `storage.py` 使用 SQLite（WAL 模式，Schema `v1`–`v9`）持久化课程安装、FTS5 检索索引、学习记忆、快照历史、任务检查点与事件流。
 
 ---
 
@@ -308,7 +308,7 @@ flowchart TD
 
 - `MemoryStore` 通过三条硬规则约束学习画像更新：
   1. **MEM-01（错误不冤枉学生）**：`actor` 为 `agent`、`environment` 或 `template` 的失败事件绝不记入学生薄弱点候选；
-  2. **MEM-02（防代写虚高掌握度）**：`assistance_level == "full_generation"`（AI 完整生成并应用）最高仅推进至 `with_hint`，绝不直接升级为 `independent` 或 `transfer_verified`；
+  2. **MEM-02（掌握证据）** [四维评价与本地助教](LEARNING_PROFILE.md)只使用内置题库的本机判题结果。生成、人工记录和学生自评不计入实测分。个性化练习在回答下方显示，画像和已确认提醒不送入模型。
   3. **MEM-03（彻底遗忘与关闭生效）**：删除学习证据、候选或掌握状态时同步清理摘要及历史 `runs` 中的 `context.memory_hints` 缓存，防止记忆从运行检查点中复活。
 
 ---
@@ -317,5 +317,5 @@ flowchart TD
 
 对照 [AUDIT_AND_ROADMAP.md](AUDIT_AND_ROADMAP.md) 与 [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)，当前已完成第 1、2、3 批全部整改，仍存在以下明确边界待第 4、5 批继续完善：
 
-1. **教学评测与归因闭环（第 4 批）**：除 `P09` 外其余项目尚缺自动 DOM/交互功能评分量规；`TaskService.record_evidence` 与 `memory.py` 的自动掌握度推进链路尚待打通；`release_preflight_check` 待补充 CSS `url(...)` 本地断链检查。
+1. **教学评测与归因闭环（第 4 批）**：除 `P09` 外其余项目尚缺自动 DOM/交互功能评分量规；`TaskService.record_evidence` 只记活动，四维量化由 `memory.practice` 触发；`release_preflight_check` 待补充 CSS `url(...)` 本地断链检查。
 2. **桌面端工程化（第 5 批）**：Monaco 编辑器尚未接入基于 `CompiledPolicy` 的实时波浪线诊断标记（`setModelMarkers`）；前端巨石文件拆包与跨平台非 Windows 终端/凭据适配待推进。

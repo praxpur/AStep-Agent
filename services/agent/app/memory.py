@@ -15,6 +15,7 @@ import uuid
 from typing import Any
 
 from .protocol import Fault
+from .practice_bank import DIMENSIONS, Item
 
 ACTORS = frozenset({"student", "agent", "template", "environment"})
 ASSISTANCE_LEVELS = frozenset({"independent", "hint", "partial_generation", "full_generation"})
@@ -31,6 +32,7 @@ class MemoryStore:
     def __init__(self, work):
         self.work = work
         self.db = work.db
+        self.generation = 0  # 写入前核对，防止耗时的判题在用户清空后重新写入。
 
     def _ensure_profile(self, profile_id: str = DEFAULT_PROFILE) -> None:
         if not isinstance(profile_id, str) or not profile_id or len(profile_id) > 64:
@@ -58,6 +60,9 @@ class MemoryStore:
             (1 if enabled else 0, time.time(), profile_id),
         )
         self.db.commit()
+        if not enabled:
+            self.generation += 1
+            self._purge_run_memory_cache(None)
         return {"profile_id": profile_id, "memory_enabled": enabled}
 
     def record_evidence(
@@ -71,6 +76,8 @@ class MemoryStore:
         outcome: str = "observed",
         run_id: str | None = None,
         source_ref: str = "",
+        assignment_id: str = "",
+        item: Item | None = None,
         profile_id: str = DEFAULT_PROFILE,
     ) -> dict[str, Any]:
         """记录一条结构化学习证据，并按 MEM-01 / MEM-02 规则更新候选与状态。"""
@@ -83,138 +90,92 @@ class MemoryStore:
         if not isinstance(observation, str) or not observation:
             raise Fault("INVALID_PARAMS", "observation 不能为空")
 
-        enabled = self.is_enabled(profile_id)
+        if outcome not in {"observed", "success", "error"}:
+            raise Fault("INVALID_PARAMS", "无效的学习结果")
+        if not self.is_enabled(profile_id):
+            return {"evidence_id": None, "memory_enabled": False, "candidate_created": False}
         evidence_id = uuid.uuid4().hex
-        now = time.time()
-        self.db.execute(
-            "INSERT INTO learning_evidence(id,profile_id,project_id,run_id,knowledge_id,actor,"
-            "assistance_level,observation,source_ref,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-            (
-                evidence_id,
-                profile_id,
-                project_id,
-                run_id,
-                knowledge_id,
-                actor,
-                assistance_level,
-                observation[:1000],
-                source_ref[:500],
-                now,
-            ),
-        )
-        self.db.commit()
-
-        # 关闭记忆后不新增跨任务画像候选或提升状态（仍保留本条运行审计证据）。
-        if not enabled:
-            return {"evidence_id": evidence_id, "memory_enabled": False, "candidate_created": False}
-
-        # MEM-01：非学生错误（agent/environment/template）绝不计为学生薄弱点，也不改变学生掌握状态。
-        if actor != "student":
-            return {
-                "evidence_id": evidence_id,
-                "memory_enabled": True,
-                "candidate_created": False,
-                "attributed_to": actor,
-            }
-
-        # MEM-02：独立成功 vs 提示/完整生成。
-        if outcome == "success":
-            self._apply_student_success(profile_id, knowledge_id, assistance_level, evidence_id, now)
-            return {"evidence_id": evidence_id, "memory_enabled": True, "candidate_created": False}
-
-        candidate_created = False
-        if outcome == "error":
-            candidate_created = self._maybe_create_weakness_candidate(
-                profile_id, knowledge_id, evidence_id, observation, now
-            )
-        return {"evidence_id": evidence_id, "memory_enabled": True, "candidate_created": candidate_created}
-
-    def _apply_student_success(
-        self, profile_id: str, knowledge_id: str, assistance_level: str, evidence_id: str, now: float
-    ) -> None:
-        row = self.db.execute(
-            "SELECT status, evidence_ids FROM learning_state WHERE profile_id=? AND knowledge_id=?",
-            (profile_id, knowledge_id),
-        ).fetchone()
-        current = row["status"] if row else "unobserved"
-        ev_ids = json.loads(row["evidence_ids"]) if row and row["evidence_ids"] else []
-        if evidence_id not in ev_ids:
-            ev_ids.append(evidence_id)
-
-        if assistance_level == "independent":
-            next_status = "transfer_verified" if current == "independent" else "independent"
-            # 最近独立成功可降低旧薄弱点候选的权重/待练状态。
+        dimension = item.dimension if item else ""
+        with self.db:
             self.db.execute(
-                "UPDATE memory_candidates SET confidence='attenuated', updated_at=? "
-                "WHERE profile_id=? AND knowledge_id=? AND status IN ('pending','confirmed')",
-                (now, profile_id, knowledge_id),
+                "INSERT INTO learning_evidence(id,profile_id,project_id,run_id,knowledge_id,actor,"
+                "assistance_level,observation,source_ref,created_at,outcome,dimension,assignment_id,item_id) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (evidence_id, profile_id, project_id, run_id, knowledge_id, actor, assistance_level,
+                 observation[:1000], source_ref[:500], time.time(), outcome, dimension, assignment_id,
+                 item.id if item else ""),
             )
-        else:
-            # full_generation / partial_generation / hint：绝不自动升级为 independent。
-            rank = {"unobserved": 0, "needs_practice": 1, "with_hint": 2, "independent": 3, "transfer_verified": 4}
-            next_status = current if rank.get(current, 0) >= rank["with_hint"] else "with_hint"
+            created = False
+            if actor == "student" and outcome != "observed":
+                created = self._reconcile(profile_id, knowledge_id, dimension, create=outcome == "error")
+        return {"evidence_id": evidence_id, "memory_enabled": True,
+                "candidate_created": created, "attributed_to": actor}
 
-        self.db.execute(
-            "INSERT INTO learning_state(profile_id,knowledge_id,status,evidence_ids,updated_at) "
-            "VALUES(?,?,?,?,?) ON CONFLICT(profile_id,knowledge_id) DO UPDATE SET "
-            "status=excluded.status, evidence_ids=excluded.evidence_ids, updated_at=excluded.updated_at",
-            (profile_id, knowledge_id, next_status, json.dumps(ev_ids[-30:]), now),
-        )
-        self.db.commit()
-
-    def _maybe_create_weakness_candidate(
-        self, profile_id: str, knowledge_id: str, evidence_id: str, observation: str, now: float
-    ) -> bool:
-        """只有同一知识点在至少两个不同任务/运行中出现学生自身错误时才生成候选。"""
+    def _reconcile(self, profile, knowledge, dimension, *, create):
+        """按实际题目去重。观察、成功、未分配结果的旧数据不能构成重复错误。"""
+        key = (profile, knowledge, dimension)
         rows = self.db.execute(
-            "SELECT id, project_id, run_id FROM learning_evidence "
-            "WHERE profile_id=? AND knowledge_id=? AND actor='student' ORDER BY created_at DESC LIMIT 20",
-            (profile_id, knowledge_id),
+            "SELECT * FROM learning_evidence WHERE profile_id=? AND knowledge_id=? AND dimension=? "
+            "AND actor='student' AND outcome IN ('error','success') ORDER BY rowid DESC", key
         ).fetchall()
-        distinct_tasks = {row["run_id"] or row["project_id"] or row["id"] for row in rows}
-        if len(distinct_tasks) < 2:
-            return False
+        errors = {}
+        seen = set()
+        for row in rows:
+            if row["outcome"] == "success" and row["assistance_level"] == "independent":
+                break
+            task = row["item_id"] or row["run_id"] or row["project_id"]
+            if task and task not in seen:
+                seen.add(task)
+                if row["outcome"] == "error" and row["assistance_level"] in ("independent", "hint"):
+                    errors[task] = row["id"]
+        ids = list(errors.values())[:20]
+        now = time.time()
+        # 旧接口只保留单知识点记录，不参与四维量化。手动自评永远单列。
+        if not dimension:
+            successes = [r for r in rows if r["outcome"] == "success"]
+            independent = [r for r in successes if r["assistance_level"] == "independent"]
+            status = "independent" if independent else "with_hint" if successes else "needs_practice" if len(ids) >= 2 else None
+            if status:
+                refs = [r["id"] for r in (independent or successes)[:30]] or ids
+                self.db.execute(
+                    "INSERT INTO learning_state(profile_id,knowledge_id,status,evidence_ids,updated_at,origin) "
+                    "VALUES(?,?,?,?,?,'record') ON CONFLICT(profile_id,knowledge_id) DO UPDATE SET "
+                    "status=excluded.status,evidence_ids=excluded.evidence_ids,updated_at=excluded.updated_at,"
+                    "origin='record' WHERE learning_state.origin!='self'",
+                    (profile, knowledge, status, json.dumps(refs), now),
+                )
+            else:
+                self.db.execute("DELETE FROM learning_state WHERE profile_id=? AND knowledge_id=? AND origin='record'",
+                                (profile, knowledge))
 
         existing = self.db.execute(
-            "SELECT id, evidence_ids FROM memory_candidates "
-            "WHERE profile_id=? AND knowledge_id=? AND status IN ('pending','confirmed') LIMIT 1",
-            (profile_id, knowledge_id),
+            "SELECT * FROM memory_candidates WHERE profile_id=? AND knowledge_id=? AND dimension=? "
+            "AND status IN ('pending','confirmed') ORDER BY updated_at DESC LIMIT 1", key
         ).fetchone()
         if existing:
-            ids = json.loads(existing["evidence_ids"]) if existing["evidence_ids"] else []
-            if evidence_id not in ids:
-                ids.append(evidence_id)
-            self.db.execute(
-                "UPDATE memory_candidates SET evidence_ids=?, confidence='recurring', updated_at=? WHERE id=?",
-                (json.dumps(ids[-20:]), now, existing["id"]),
-            )
-            self.db.commit()
+            if len(ids) < 2:
+                self.db.execute("UPDATE memory_candidates SET confidence='attenuated',updated_at=? WHERE id=?",
+                                (now, existing["id"]))
+            else:
+                self.db.execute("UPDATE memory_candidates SET evidence_ids=?,confidence='recurring',updated_at=? WHERE id=?",
+                                (json.dumps(ids), now, existing["id"]))
             return False
-
-        cand_id = uuid.uuid4().hex
-        claim = f"在 {knowledge_id} 上多次独立练习出现偏差：{observation[:160]}"
-        ev_list = [row["id"] for row in rows[:5]]
+        if not create or len(ids) < 2:
+            return False
+        label = DIMENSIONS.get(dimension, "练习")
+        claim = f"{knowledge} 的{label}在不同任务中出现困难，建议安排一次复核。"
         self.db.execute(
-            "INSERT INTO memory_candidates(id,profile_id,evidence_ids,claim,knowledge_id,confidence,status,updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?)",
-            (cand_id, profile_id, json.dumps(ev_list), claim, knowledge_id, "recurring", "pending", now),
+            "INSERT INTO memory_candidates(id,profile_id,evidence_ids,claim,knowledge_id,confidence,status,updated_at,dimension) "
+            "VALUES(?,?,?,?,?,'recurring','pending',?,?)",
+            (uuid.uuid4().hex, profile, json.dumps(ids), claim, knowledge, now, dimension),
         )
-        state_row = self.db.execute(
-            "SELECT status FROM learning_state WHERE profile_id=? AND knowledge_id=?",
-            (profile_id, knowledge_id),
-        ).fetchone()
-        if not state_row or state_row["status"] == "unobserved":
-            self.db.execute(
-                "INSERT INTO learning_state(profile_id,knowledge_id,status,evidence_ids,updated_at) "
-                "VALUES(?,?,?,?,?) ON CONFLICT(profile_id,knowledge_id) DO NOTHING",
-                (profile_id, knowledge_id, "needs_practice", json.dumps(ev_list), now),
-            )
-        self.db.commit()
         return True
 
-    def list_all(self, profile_id: str = DEFAULT_PROFILE) -> dict[str, Any]:
+    def list_all(self, profile_id: str = DEFAULT_PROFILE, assignment_id: str = "") -> dict[str, Any]:
         self._ensure_profile(profile_id)
         enabled = self.is_enabled(profile_id)
+        from .assessment import portrait
+        current = portrait(self.db, profile_id, assignment_id) if assignment_id else None
         ev_rows = self.db.execute(
             "SELECT * FROM learning_evidence WHERE profile_id=? ORDER BY created_at DESC LIMIT 200",
             (profile_id,),
@@ -231,6 +192,7 @@ class MemoryStore:
             "profile_id": profile_id,
             "memory_enabled": enabled,
             "retention_notice": RETENTION_NOTICE,
+            "portrait": current,
             "evidence": [dict(row) for row in ev_rows],
             "candidates": [
                 {**dict(row), "evidence_ids": json.loads(row["evidence_ids"]) if row["evidence_ids"] else []}
@@ -258,6 +220,7 @@ class MemoryStore:
         if cur.rowcount == 0:
             raise Fault("MEMORY_NOT_FOUND", "学习记忆候选不存在")
         self.db.commit()
+        self._purge_run_memory_cache(None)
         return {"candidate_id": candidate_id, "claim": claim.strip()}
 
     def _set_candidate_status(self, candidate_id: str, status: str, profile_id: str) -> dict[str, Any]:
@@ -270,6 +233,7 @@ class MemoryStore:
         if cur.rowcount == 0:
             raise Fault("MEMORY_NOT_FOUND", "学习记忆候选不存在")
         self.db.commit()
+        self._purge_run_memory_cache(None)
         return {"candidate_id": candidate_id, "status": status}
 
     def set_learning_state(
@@ -282,9 +246,9 @@ class MemoryStore:
         self._ensure_profile(profile_id)
         now = time.time()
         self.db.execute(
-            "INSERT INTO learning_state(profile_id,knowledge_id,status,evidence_ids,updated_at) "
-            "VALUES(?,?,?,?,?) ON CONFLICT(profile_id,knowledge_id) DO UPDATE SET "
-            "status=excluded.status, updated_at=excluded.updated_at",
+            "INSERT INTO learning_state(profile_id,knowledge_id,status,evidence_ids,updated_at,origin) "
+            "VALUES(?,?,?,?,?,'self') ON CONFLICT(profile_id,knowledge_id) DO UPDATE SET "
+            "status=excluded.status, updated_at=excluded.updated_at,origin='self',evidence_ids='[]'",
             (profile_id, knowledge_id, status, "[]", now),
         )
         self.db.commit()
@@ -295,6 +259,10 @@ class MemoryStore:
     ) -> dict[str, Any]:
         """删除单条学习记忆并清理运行上下文中的关联摘要，防止从 checkpoint 复活。"""
         if kind == "evidence":
+            original = self.db.execute(
+                "SELECT knowledge_id,dimension,actor,outcome FROM learning_evidence WHERE id=? AND profile_id=?",
+                (target_id, profile_id),
+            ).fetchone()
             cur = self.db.execute(
                 "DELETE FROM learning_evidence WHERE id=? AND profile_id=?", (target_id, profile_id)
             )
@@ -312,7 +280,16 @@ class MemoryStore:
                             "UPDATE memory_candidates SET evidence_ids=? WHERE id=?",
                             (json.dumps(remaining), row["id"]),
                         )
-            knowledge_id = None
+            knowledge_id = original["knowledge_id"] if original else None
+            if original and original["actor"] == "student":
+                self._reconcile(profile_id, knowledge_id, original["dimension"], create=False)
+                for state in self.db.execute(
+                    "SELECT * FROM learning_state WHERE profile_id=? AND knowledge_id=? AND origin='legacy'",
+                    (profile_id, knowledge_id),
+                ).fetchall():
+                    if target_id in json.loads(state["evidence_ids"]):
+                        self.db.execute("DELETE FROM learning_state WHERE profile_id=? AND knowledge_id=?",
+                                        (profile_id, knowledge_id))
         elif kind == "candidate":
             row = self.db.execute(
                 "SELECT knowledge_id FROM memory_candidates WHERE id=? AND profile_id=?",
@@ -334,6 +311,7 @@ class MemoryStore:
         if cur.rowcount == 0:
             raise Fault("MEMORY_NOT_FOUND", "要删除的学习记忆条目不存在")
         self.db.commit()
+        self.generation += 1
         purged = self._purge_run_memory_cache(knowledge_id)
         return {"deleted": True, "kind": kind, "id": target_id, "purged_runs": purged}
 
@@ -344,6 +322,7 @@ class MemoryStore:
         self.db.execute("DELETE FROM memory_candidates WHERE profile_id=?", (profile_id,))
         self.db.execute("DELETE FROM learning_state WHERE profile_id=?", (profile_id,))
         self.db.commit()
+        self.generation += 1
         purged = self._purge_run_memory_cache(None)
         return {
             "reset": True,
@@ -390,7 +369,7 @@ class MemoryStore:
             return []
         rows = self.db.execute(
             "SELECT id, knowledge_id, claim, confidence, status FROM memory_candidates "
-            "WHERE profile_id=? AND status IN ('confirmed','pending') AND confidence != 'attenuated' "
+            "WHERE profile_id=? AND status='confirmed' AND confidence != 'attenuated' "
             "ORDER BY updated_at DESC LIMIT 20",
             (profile_id,),
         ).fetchall()

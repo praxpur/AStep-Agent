@@ -4,6 +4,7 @@ import { AnswerBody, Inline, Prose, type SourceLocation } from './answer_body';
 import { StreamingAnswer } from './answer_code';
 import { promptsForIntent } from './quick_prompts';
 import { formatRpcError } from './errors';
+import { LocalCoach } from './learning_profile';
 import RecordsMemoryRelease, { type TaskRunSummary } from './memory';
 import { RoleAvatar, RoleIcon, getRoleTheme } from './role_icons';
 import type { ReviewDecision, ReviewUnit } from './proposal_review';
@@ -1837,6 +1838,12 @@ export default function AgentPanel({
                     </div>
                   )}
 
+                  <div className="response-extras">
+                  {activeStatus.status === 'completed' && activeStatus.assignment_id === activeAssignment?.id &&
+                    activeStatus.project_id === project?.project_id && activeStatus.role_id !== 'asset' && (
+                      <LocalCoach key={'coach-' + activeStatus.run_id} assignment={activeStatus.assignment_id}
+                        projectId={activeStatus.project_id} disabled={disabled} />
+                    )}
                   {(traceNodes.length > 0 || activeStatus.budget?.used) && (
                     <details className="answer-log" key={'log-' + activeStatus.run_id}>
                       <summary>执行详情</summary>
@@ -1860,6 +1867,7 @@ export default function AgentPanel({
                       )}
                     </details>
                   )}
+                  </div>
                 </div>
                 {streaming && followPaused && (
                   <button type="button" className="mini-btn stream-follow" onClick={() => {
@@ -1961,6 +1969,8 @@ export default function AgentPanel({
 
         {agentTab === 'records' && (
           <RecordsMemoryRelease
+            key={`${project?.project_id}-${activeAssignment?.id}`}
+            assignmentId={activeAssignment?.id || ''}
             active={agentTab === 'records'}
             project={project}
             runs={runs}

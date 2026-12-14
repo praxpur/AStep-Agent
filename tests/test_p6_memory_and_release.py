@@ -46,7 +46,7 @@ def desk(tmp_path):
         work.close()
 
 
-def test_sqlite_v6_migrates_cleanly_to_v7_with_backup(tmp_path):
+def test_sqlite_v6_migrates_cleanly_to_current_with_backup(tmp_path):
     db_path = tmp_path / "app.sqlite"
     conn = sqlite3.connect(db_path)
     conn.executescript(
@@ -61,7 +61,7 @@ def test_sqlite_v6_migrates_cleanly_to_v7_with_backup(tmp_path):
     conn.close()
     work = Workspace(tmp_path, "host-mig")
     try:
-        assert work.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 8
+        assert work.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 9
         assert db_path.with_suffix(".before-v6.sqlite").exists()
         assert work.memory.is_enabled() is True
     finally:
@@ -212,7 +212,7 @@ def test_mem03_delete_and_disable_never_resurrect_from_run_cache(desk):
     _call(work, "memory.edit", {"candidate_id": cand_id, "claim": "发布前需重点核对相对资源链接"})
     _call(work, "memory.confirm", {"candidate_id": cand_id})
 
-    # 运行一次第 10 章任务，确认上下文吸收了提示
+    # 提示留在本地。即使学生已确认，也不得送入模型请求。
     diag_model = FakeModel([{"summary": "已检查站点", "findings": [], "suggestions": []}])
     service = TaskService(work, model=diag_model, policy=None)
     run_with_hint = service.start(
@@ -223,7 +223,13 @@ def test_mem03_delete_and_disable_never_resurrect_from_run_cache(desk):
         "diagnose",
         decisions={"p13.columns": "保留诗人年表与作品两栏", "p13.release_version": "当前快照"},
     )
-    assert "发布前需重点核对相对资源链接" in diag_model.calls[0]["messages"][1]["content"]
+    assert "发布前需重点核对相对资源链接" not in str(diag_model.calls[0]["messages"])
+    assert work.memory.hints_for_context(["ch10.3.design_release_check"])[0]["claim"] == "发布前需重点核对相对资源链接"
+    # 模拟升级前已有的旧快照，确保清空时仍会移除旧缓存。
+    saved = json.loads(work.db.execute("SELECT result FROM runs WHERE run_id=?", (run_with_hint["run_id"],)).fetchone()[0])
+    saved["state"]["context"]["memory_hints"] = work.memory.hints_for_context()
+    work.db.execute("UPDATE runs SET result=? WHERE run_id=?", (json.dumps(saved), run_with_hint["run_id"]))
+    work.db.commit()
 
     # 删除并清空记忆 -> 历史 run 缓存里的 memory_hints 同步清除，且后续任务不再看到旧记忆
     reset = _call(work, "memory.reset", {})

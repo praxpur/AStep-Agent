@@ -53,7 +53,7 @@ def run_sidecar_session(exe: Path, data_dir: Path, browsers_dir: Path, projects_
         health = call("system.health")
         assert health["protocol_version"] == 1
         assert health["backend_version"] == "0.3.0"
-        assert health["schema_version"] == 8
+        assert health["schema_version"] == 9
         assert health["fts5"] is True
 
         proj = call(

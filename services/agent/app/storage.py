@@ -1,7 +1,7 @@
 import json,sqlite3,time
 from pathlib import Path
 from .protocol import Fault
-SCHEMA_VERSION=8
+SCHEMA_VERSION=9
 MIGRATIONS={1:"""
 CREATE TABLE projects(id TEXT PRIMARY KEY,root TEXT NOT NULL UNIQUE,name TEXT NOT NULL,created_at REAL NOT NULL,revision TEXT NOT NULL DEFAULT '',browser_state TEXT NOT NULL DEFAULT '{}',blocked INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -46,6 +46,16 @@ CREATE INDEX candidate_profile ON memory_candidates(profile_id,status);
 CREATE TABLE learning_state(profile_id TEXT NOT NULL DEFAULT 'default',knowledge_id TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'unobserved',evidence_ids TEXT NOT NULL DEFAULT '[]',updated_at REAL NOT NULL,PRIMARY KEY(profile_id,knowledge_id));
 """,8:"""
 CREATE TABLE generated_asset_sources(project_id TEXT NOT NULL REFERENCES projects(id), path TEXT NOT NULL, hash TEXT NOT NULL, model TEXT NOT NULL, prompt TEXT NOT NULL, created_at REAL NOT NULL, PRIMARY KEY(project_id,path,hash));
+""",9:"""
+ALTER TABLE learning_evidence ADD COLUMN outcome TEXT NOT NULL DEFAULT 'observed';
+ALTER TABLE learning_evidence ADD COLUMN dimension TEXT NOT NULL DEFAULT '';
+ALTER TABLE learning_evidence ADD COLUMN assignment_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE learning_evidence ADD COLUMN item_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE memory_candidates ADD COLUMN dimension TEXT NOT NULL DEFAULT '';
+ALTER TABLE learning_state ADD COLUMN origin TEXT NOT NULL DEFAULT 'legacy';
+CREATE INDEX evidence_item ON learning_evidence(profile_id, item_id, created_at) WHERE item_id != '';
+CREATE INDEX evidence_errors ON learning_evidence(profile_id,knowledge_id,dimension,outcome,created_at);
+UPDATE memory_candidates SET confidence='attenuated' WHERE status='pending';
 """}
 class Database:
  def __init__(self,path):

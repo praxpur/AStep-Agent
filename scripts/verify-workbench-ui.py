@@ -245,6 +245,13 @@ def check_agent_answers(page, work: Workspace, screenshots: Path) -> None:
     expect(code.locator(".syntax-property").first).to_be_visible()
     expect(code.locator("code")).to_have_text(example)
     expect(panel.locator(".trace-bar")).to_be_hidden()
+    coach = panel.locator(".lp-coach")
+    expect(coach).to_contain_text("本地助教")
+    coach.locator("summary").click()
+    coach.get_by_role("button", name="练一题").click()
+    expect(coach.locator(".lp-options")).to_be_visible()
+    coach.locator("summary").click()
+    panel.evaluate("(node) => {node.scrollTop = 0}")
     capture("answer-light.png")
     page.screenshot(path=str(screenshots / "answer-workbench.png"), scale="css")
     page.emulate_media(color_scheme="dark")
@@ -809,10 +816,39 @@ def main() -> None:
                 expect(page.get_by_role("status")).to_contain_text("已关闭跨任务学习画像")
                 mem_toggle.check()
                 expect(page.get_by_role("status")).to_contain_text("已开启跨任务学习画像")
-                expect(page.locator(".mem-item").first).to_contain_text("pending")
+                page.locator(".tiny-tabs").get_by_role("button", name="提示(").click()
+                expect(page.locator(".mem-item").first).to_contain_text("待确认")
                 page.locator(".mem-item").first.get_by_role("button", name="确认", exact=True).click()
                 expect(page.get_by_role("status")).to_contain_text("已确认学习提示")
-                expect(page.locator(".mem-item").first).to_contain_text("confirmed")
+                expect(page.locator(".mem-item").first).to_contain_text("已确认")
+                page.get_by_label("切换项目").select_option("P09")
+                agent_tabs.get_by_role("tab", name="记录与画像").click()
+                sub_tabs.get_by_role("tab", name="学习画像").click()
+                profile = page.locator(".lp-profile")
+                expect(profile).to_contain_text("数组与对象")
+                expect(profile.locator(".lp-row")).to_have_count(4)
+                profile.get_by_role("button", name="练一题").click()
+                profile.get_by_role("button", name="NaN", exact=True).click()
+                profile.get_by_role("button", name="提交作答").click()
+                expect(profile.locator(".lp-row").first).to_contain_text("独立达成")
+                profile.locator(".lp-row").nth(1).click()
+                expect(profile.get_by_label("JavaScript 函数")).to_be_visible()
+                profile.get_by_role("button", name="查看提示").click()
+                expect(profile.locator(".lp-feedback")).to_contain_text("从 0 开始")
+                profile.get_by_label("JavaScript 函数").fill(
+                    "function sumWords(rows) {\n  let total = 0;\n  for (let i = 0; i < rows.length; i++) {\n"
+                    "    total += rows[i].words || 0;\n  }\n  return total;\n}"
+                )
+                profile.get_by_role("button", name="提交作答").click()
+                expect(profile.locator(".lp-feedback")).to_contain_text("4/4", timeout=20000)
+                expect(profile.locator(".lp-row").nth(1)).to_contain_text("提示后达成", timeout=20000)
+                assert profile.evaluate("(node) => node.scrollWidth <= node.clientWidth + 1")
+                profile.locator(".lp-row").nth(1).click()
+                expect(profile.locator(".lp-exercise")).to_have_count(0)
+                profile.evaluate("(node) => {node.scrollTop = 0}")
+                (artifacts_dir / "screenshots").mkdir(parents=True, exist_ok=True)
+                page.locator(".records-pane").screenshot(path=str(artifacts_dir / "screenshots" / "learning-profile.png"))
+                page.get_by_label("切换项目").select_option("P01")
 
                 # Switch back to 角色协同 for card/intent & layout checks
                 agent_tabs.get_by_role("tab", name="角色协同").click()
@@ -970,6 +1006,7 @@ def main() -> None:
                         "role_atlas_filter_13_10_3_escape_close",
                         "safety_snapshot_and_external_conflict_sbs_red_blue_diff_viewer",
                         "agent_panel_tabs_ch10_release_check_and_memory_toggle_confirm",
+                        "learning_profile_p09_choice_hint_code_local_coach",
                         "loopback_http_provider_save_secret_isolated_from_sqlite",
                         "rich_answers_highlighting_copy_narrow_sidebar_and_verified_evidence",
                         "sse_partial_reading_autoscroll_pause_resume_cancel",

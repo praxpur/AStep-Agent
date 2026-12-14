@@ -8,9 +8,10 @@
 
 | 文档 | 适用读者 | 内容摘要 |
 |---|---|---|
+| [LEARNING_PROFILE.md](LEARNING_PROFILE.md) | 教师、学生、开发者 | 四维评价、题库覆盖、证据采集、量化与本地助教选题规则 |
 | [USER_GUIDE.md](USER_GUIDE.md) | 学生、教师、体验用户 | 安装与升级保留机制、三栏 IDE 工作台、项目资源管理器与独立沙盒、实时回环预览与外部编辑器联动、内置终端与第 1 章 Git 部署、13 角色图谱与多轮协同、红蓝双栏 Diff、学习画像与第 10 章静态发布检查/导出 |
 | [BUILD_AND_DEV.md](BUILD_AND_DEV.md) | 开发者、构建与测试人员 | 锁定工具链版本、仓库目录树、前端/Rust/Python 分层测试命令、无窗口 UI 验证（`verify-workbench-ui.py`）、`build-windows.ps1` 可复现打包与 RPC 白名单维护红线 |
-| [ARCHITECTURE_AND_CONTRACTS.md](ARCHITECTURE_AND_CONTRACTS.md) | 架构师、核心研发、安全审计 | 进程与信任边界、6 项 Tauri IPC 命令、73 项 JSONL v1 后端方法目录、SQLite `v1`–`v7` 表结构与恢复机制、17 节点 LangGraph 编排与 AST/记忆契约 |
+| [ARCHITECTURE_AND_CONTRACTS.md](ARCHITECTURE_AND_CONTRACTS.md) | 架构师、核心研发、安全审计 | 进程与信任边界、6 项 Tauri IPC 命令、80 项 JSONL v1 后端方法目录、SQLite `v1`–`v9` 表结构与恢复机制、17 节点 LangGraph 编排与 AST/记忆契约 |
 | [AGENT_DESIGN_AND_ARCHITECTURE.md](AGENT_DESIGN_AND_ARCHITECTURE.md) | 架构师、核心研发、项目评审与申报人员 | 基于最新代码的智能体系统专项说明：三层信任隔离、10+3 多角色与四意图、LangGraph 17 节点状态机、单调累积 AST 硬裁决引擎、模型与 FTS5 知识检索设计及现存边界 |
 | [COURSE_MAINTENANCE.md](COURSE_MAINTENANCE.md) | 教研维护者、课程打包人员 | 课程包目录规范（`schema_version = 1`）、`courses/frontend/package/` 原稿与 `curriculum.py` 内置知识库装配机制、AST 策略回归测试与哈希重算流程 |
 | [DECISIONS.md](DECISIONS.md) | 架构师、项目评审人员 | 关键技术决策记录：ADR-001（P0 基线）、ADR-002（P1 本地工作台）、ADR-003（P2–P7 课程/智能体/AST/记忆）、ADR-004（三栏 IDE 工作台重构与 HiDPI 自适应） |

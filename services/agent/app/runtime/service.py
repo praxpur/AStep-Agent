@@ -26,6 +26,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from ..assessment import topic_for
 from ..curriculum import allowed_roles_for_chapter
 from ..git_assist import git_status_summary
 from ..paths import MEDIA_EXT, inside, is_reference_answer, sensitive_kinds
@@ -606,14 +607,8 @@ class TaskService:
         else:
             context["file_excerpts"] = {}
             context["truncated_files"] = []
-        memory = getattr(self.work, "memory", None)
-        if memory is not None:
-            k_ids = self._policy_knowledge_ids(
-                state.get("installation_id", ""), state.get("assignment_id", "")
-            )
-            context["memory_hints"] = memory.hints_for_context(k_ids)
-        else:
-            context["memory_hints"] = []
+        # 画像仅供本地教学组件使用，不读取学生提示到模型上下文。
+        context.pop("memory_hints", None)
         decisions = state.get("decisions") if isinstance(state.get("decisions"), dict) else {}
         explicit_ctx = decisions.get("conversation_context")
         if isinstance(explicit_ctx, str) and explicit_ctx.strip():
@@ -1285,7 +1280,9 @@ class TaskService:
             k_ids = self._policy_knowledge_ids(
                 state.get("installation_id", ""), state.get("assignment_id", "")
             )
-            target_k = k_ids[0] if k_ids else (state.get("assignment_id") or "general")
+            assignment = state.get("assignment_id", "")
+            prereqs = ((state.get("context") or {}).get("assignment") or {}).get("prerequisites", [])
+            target_k = topic_for(assignment, k_ids, prereqs)
             is_gen = state.get("intent") == "generate"
             is_explain = state.get("intent") == "explain"
             wrote_code = is_gen and bool(output.get('paths'))
@@ -1294,7 +1291,8 @@ class TaskService:
                     project_id=state["project_id"],
                     run_id=state["run_id"],
                     knowledge_id=target_k,
-                    actor="agent" if is_gen else "student",
+                    assignment_id=assignment,
+                    actor="agent",
                     assistance_level="full_generation" if is_gen else "hint",
                     observation=(
                         "AI 生成提案已核验并写入项目"
@@ -1490,7 +1488,9 @@ class TaskService:
             k_ids = self._policy_knowledge_ids(
                 latest.get("installation_id", ""), latest.get("assignment_id", "")
             )
-            target_k = k_ids[0] if k_ids else (latest.get("assignment_id") or "general")
+            assignment = latest.get("assignment_id", "")
+            prereqs = ((latest.get("context") or {}).get("assignment") or {}).get("prerequisites", [])
+            target_k = topic_for(assignment, k_ids, prereqs)
             actor = "environment" if reason in {"provider_unavailable", "revision_conflict"} else "agent"
             try:
                 memory.record_evidence(
@@ -1498,7 +1498,8 @@ class TaskService:
                     run_id=latest["run_id"],
                     knowledge_id=target_k,
                     actor=actor,
-                    assistance_level="full_generation",
+                    assignment_id=assignment,
+                    assistance_level="full_generation" if latest.get("intent") == "generate" else "hint",
                     observation=f"{reason}: {message}",
                     outcome="error",
                 )

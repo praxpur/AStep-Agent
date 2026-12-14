@@ -20,7 +20,7 @@
 | **实时回环预览与外部工具联动** | 按项目分配独立 `127.0.0.1:<port>` 本地预览服务，实现 `localStorage` 同源隔离与保存后自动热刷新（`自适应` / `1280` / `768` / `375` 视口切换）；同时支持联动外置编辑器（`VS Code` / `Cursor` / `Notepad` / 自定义程序）与外置浏览器，并在后台自动检测外部修改冲突。 |
 | **第 1 章一键 Git 部署与项目终端** | 内置项目根路径沙盒化 **项目终端**（`PS>` 输入、历史上下键、内置 `cd`/`pwd`/`cls` 与 Git 快捷指令）与第 1 章 **一键部署 Git 环境**（`git init`、`user.name`/`email`、`.gitignore`、`docs/learning-log.md` 与首次提交）；本机无 Git 时自动降级为内容地址本地安全快照（`blobs/`）。 |
 | **AST 策略裁决与红蓝双栏 Diff** | 结合 `html5lib` / `tinycss2` / `esprima` 执行章节 AST 白名单校验（fail-closed 阻断未知语法、越界特性与绕过写法）。AI 提案在红蓝双栏 Diff 视图中支持逐项审阅：独立改动可逐行接受或拒绝，存在依赖的片段按最小关联块统一确认；后端依据勾选结果重组代码并再次通过 AST 校验后，才保存写前安全快照并原子落盘（全部拒绝则保留原代码）。外部冲突与快照恢复同样支持双栏对比。 |
-| **公平归因学习画像与第 10 章发布** | 严格落实 `MEM-01..03`（AI/环境故障不记为学生薄弱点、AI 完整生成最高记 `with_hint`、清空记忆同步抹除运行提示缓存防复活）；提供第 10 章全站断链/外链/敏感凭据/素材许可检查与纯净静态站点导出（导出包绝不含 API 密钥、SQLite 与个人画像）。 |
+| **四维学习画像与第 10 章发布** | [概念理解、代码实现、调试验证、AI 协作与审查](docs/LEARNING_PROFILE.md)分开计分，按证据在本机推荐练习。支持关闭和删除。静态站点导出不含个人画像。 |
 | **凭据与运行进程隔离** | 支持标准 `HTTPS` Chat Completions 接口与本机回环 `http://127.0.0.1` / `localhost` 网关；API 密钥仅由 Rust 主进程存入 **Windows 凭据管理器**，运行时经内存临时注入；Python sidecar 与 Playwright Chromium 均由 `WindowsJob` 托管进程树清理。 |
 
 ---
@@ -33,7 +33,7 @@
 | [docs/README.md](docs/README.md) | 文档总索引（活跃文档、架构设计基线、第三方许可与阶段归档说明） |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | 终端用户手册：安装、三栏工作台、实时预览、终端与 Git、13 角色协作、红蓝 Diff、学习画像与发布 |
 | [docs/BUILD_AND_DEV.md](docs/BUILD_AND_DEV.md) | 开发环境、目录结构、分层测试命令（Rust / pytest / 无窗口 UI）、Windows 打包与安全红线 |
-| [docs/ARCHITECTURE_AND_CONTRACTS.md](docs/ARCHITECTURE_AND_CONTRACTS.md) | 权威系统架构、进程信任边界、11 项 Tauri IPC 命令、79 项 JSONL v1 方法、SQLite v8 与 17 节点状态机 |
+| [docs/ARCHITECTURE_AND_CONTRACTS.md](docs/ARCHITECTURE_AND_CONTRACTS.md) | 权威系统架构、进程信任边界、11 项 Tauri IPC 命令、80 项 JSONL v1 方法、SQLite v9 与 17 节点状态机 |
 | [docs/COURSE_MAINTENANCE.md](docs/COURSE_MAINTENANCE.md) | 教材课程包格式（`courses/frontend/package`）、内置课程装配及策略校验维护说明 |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | 架构决策记录（ADR-001 至 ADR-004） |
 | [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) | 各阶段实施状态、工作台重构交付进展与实测证据汇总 |

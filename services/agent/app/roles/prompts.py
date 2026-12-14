@@ -167,7 +167,7 @@ def build_messages(
     context = {
         key: value
         for key, value in context.items()
-        if key not in {"file_excerpts", "truncated_files", "handoff_notes"}
+        if key not in {"file_excerpts", "truncated_files", "handoff_notes", "memory_hints", "portrait", "teaching_action"}
     }
     if source_lines:
         user_parts.extend(["项目源码摘录（行号前缀不属于源码）：", _clip(source_lines, 32000)])
