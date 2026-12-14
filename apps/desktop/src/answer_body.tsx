@@ -1,7 +1,10 @@
-import { memo, useId, type ReactNode } from 'react';
+import { memo, useContext, useId, type ReactNode } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { AnswerCode } from './answer_code';
+import { AnswerCode, StreamingAnswer } from './answer_code';
+
+export type SourceLocation = { path: string; line: number; evidence: string };
+type SourceHandler = (source: SourceLocation) => void;
 
 type Data = Record<string, unknown>;
 const text = (v: unknown) => typeof v === 'string' ? v : '';
@@ -48,7 +51,8 @@ function Items({ title, values, ordered = false }: { title: string; values: unkn
   return <Section title={title}><List>{items.map((s, i) => <li key={i}><Prose value={s} /></li>)}</List></Section>;
 }
 
-function Findings({ values }: { values: unknown }) {
+function Findings({ values, onLocate }: { values: unknown; onLocate?: SourceHandler }) {
+  const streaming = useContext(StreamingAnswer);
   const findings = Array.isArray(values) ? values.filter(record) : [];
   if (!findings.length) return null;
   return <ol className="answer-findings" aria-label="诊断发现">{findings.map((f, i) => {
@@ -56,11 +60,19 @@ function Findings({ values }: { values: unknown }) {
     const verified = f.location_verified === true && !!path && typeof f.line === 'number' && Number.isInteger(f.line) && f.line > 0;
     return <li key={i}>
       <Prose value={text(f.message)} />
-      {verified && evidence ? (
-        <details className="answer-evidence" open={i === 0}>
-          <summary><code>{path}:{String(f.line)}</code> <span>已核对位置</span></summary>
-          <AnswerCode language={path.split('.').pop()} source={evidence} />
-        </details>
+      {streaming ? null : verified && evidence.trim() ? (
+        <div className="answer-source">
+          <button type="button" className="source-link" disabled={!onLocate}
+            title="在编辑器中定位并高亮这段源码" aria-label={`定位源码 ${path}:${f.line}`}
+            onClick={() => onLocate?.({ path, line: Number(f.line), evidence })}>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 3h6v6M17 3l-9 9M8 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-4"/></svg>
+            <code>{path}:{String(f.line)}</code>
+          </button>
+          <details className="answer-evidence" open={i === 0}>
+            <summary>源码证据 <span>已核对位置</span></summary>
+            <AnswerCode language={path.split('.').pop()} source={evidence} />
+          </details>
+        </div>
       ) : <small>{verified ? <><code>{path}:{String(f.line)}</code> · 已核对位置</>
         : <>{path && <><code>{path}</code> · </>}位置待核对</>}</small>}
       {text(f.hint).trim() && <Section title="排查方法"><Prose value={text(f.hint)} /></Section>}
@@ -68,8 +80,8 @@ function Findings({ values }: { values: unknown }) {
   })}</ol>;
 }
 
-export function AnswerBody({ data, kind, exampleActions }: {
-  data: Data; kind: 'explain' | 'design' | 'diagnose'; exampleActions?: ReactNode;
+export function AnswerBody({ data, kind, exampleActions, onLocate }: {
+  data: Data; kind: 'explain' | 'design' | 'diagnose'; exampleActions?: ReactNode; onLocate?: SourceHandler;
 }) {
   const example = text(data.example_code);
   const explanation = text(data.explanation).trim();
@@ -97,7 +109,7 @@ export function AnswerBody({ data, kind, exampleActions }: {
       {!!strings(data.knowledge_ids).length && <details><summary>关联知识点</summary><ul>
         {strings(data.knowledge_ids).map((id, i) => <li key={i}><code>{id}</code></li>)}</ul></details>}
     </> : <>
-      <Findings values={data.findings} />
+      <Findings values={data.findings} onLocate={onLocate} />
       <Items title="后续建议" values={data.suggestions} ordered />
     </>}
   </div>;

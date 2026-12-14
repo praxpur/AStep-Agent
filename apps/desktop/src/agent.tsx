@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { AnswerBody, Inline, Prose } from './answer_body';
+import { AnswerBody, Inline, Prose, type SourceLocation } from './answer_body';
+import { StreamingAnswer } from './answer_code';
 import { promptsForIntent } from './quick_prompts';
 import { formatRpcError } from './errors';
 import RecordsMemoryRelease, { type TaskRunSummary } from './memory';
@@ -57,7 +58,7 @@ type TaskStatus = {
   proposal_id?: string | null;
   repairs?: number;
   handoffs?: number;
-  stream_progress?: { chars?: number; preview?: string } | null;
+  stream_progress?: { chars: number; answer?: Record<string, unknown> } | null;
   change_plan?: { kind: 'code' | 'image'; instructions: string } | null;
   result?: Record<string, unknown> | null;
   finished_at?: number | null;
@@ -130,6 +131,7 @@ type Props = {
   onInitStarter: (assignmentId: string) => void;
   onImportAsset?: (opts?: { author?: string; license?: string }) => Promise<string | null>;
   onSelectProjectFile?: (file: FileItem) => void;
+  onLocateSource: (projectId: string, source: SourceLocation) => void;
   onDeployGit: (opts?: { userName?: string; userEmail?: string; initialCommit?: boolean }) => Promise<void>;
   onOpenTerminal: (initialCmd?: string) => void;
   onViewProposalDiff: (review: ProposalReview, focusPath?: string) => void;
@@ -203,6 +205,7 @@ const NODE_LABEL: Record<string, string> = {
 };
 
 const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
+const IN_PROGRESS = new Set(['queued', 'running', 'validating', 'applying']);
 const GLOBAL_ROLE_IDS = new Set(['tutor', 'review', 'asset']);
 const MEDIA_ASSET_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'mp3', 'wav', 'mp4', 'woff2']);
 
@@ -395,6 +398,7 @@ export default function AgentPanel({
   onInitStarter,
   onImportAsset,
   onSelectProjectFile,
+  onLocateSource,
   onDeployGit,
   onOpenTerminal,
   onViewProposalDiff,
@@ -430,6 +434,13 @@ export default function AgentPanel({
   const freshConversationRef = React.useRef(false);
   const responseScrollRef = React.useRef<HTMLDivElement | null>(null);
   const responseStartRef = React.useRef<HTMLDivElement | null>(null);
+  const currentProject = React.useRef(project?.project_id);
+  const [followPaused, setFollowPaused] = useState(false);
+  const streamedRun = React.useRef<string | null>(null);
+  const streaming = !!activeStatus && IN_PROGRESS.has(activeStatus.status);
+  const progress = streaming ? activeStatus?.stream_progress : null;
+  const preview = progress?.answer && Object.keys(progress.answer).length ? progress.answer : null;
+
   const promptInputRef = React.useRef<HTMLTextAreaElement | null>(null);
   const followUpInputRef = React.useRef<HTMLTextAreaElement | null>(null);
 
@@ -524,9 +535,9 @@ export default function AgentPanel({
     }
     try {
       const res = await rpc<{ runs: TaskRunSummary[] }>('task.runs', { project_id: projectId });
-      setRuns(res.runs || []);
+      if (currentProject.current === projectId) setRuns(res.runs || []);
     } catch {
-      setRuns([]);
+      if (currentProject.current === projectId) setRuns([]);
     }
   }
 
@@ -544,12 +555,14 @@ export default function AgentPanel({
 
   async function waitForAgent(runId: string, promptFallback = '') {
     let current = await inspectRun(runId, promptFallback);
-    while (current.status === 'queued' || current.status === 'running') {
-      await new Promise((resolve) => window.setTimeout(resolve, 350));
+    if (!IN_PROGRESS.has(current.status)) return current;
+    while (IN_PROGRESS.has(current.status) && current.project_id === currentProject.current) {
+      await new Promise((resolve) => window.setTimeout(resolve, current.stream_progress ? 125 : 250));
       current = await rpc<TaskStatus>('task.status', { run_id: runId });
-      setActiveStatus(current);
-      if (current.status !== 'queued' && current.status !== 'running') {
-        break;
+      if (current.project_id !== currentProject.current) return current;
+      if (IN_PROGRESS.has(current.status)) {
+        const next = current;
+        setActiveStatus(prev => prev?.run_id === runId && IN_PROGRESS.has(prev.status) ? next : prev);
       }
     }
     return inspectRun(runId, promptFallback);
@@ -560,6 +573,7 @@ export default function AgentPanel({
       rpc<TaskStatus>('task.status', { run_id: runId }),
       rpc<TaskRunDetail>('task.run', { run_id: runId }),
     ]);
+    if (status.project_id !== currentProject.current) return status;
     setActiveStatus(status);
     setRunDetail(detailRes);
     if (status.status === 'waiting_student') {
@@ -581,7 +595,8 @@ export default function AgentPanel({
     return status;
   }
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
+    currentProject.current = project?.project_id;
     setActiveStatus(null);
     setProposal(null);
     setRunDetail(null);
@@ -597,18 +612,29 @@ export default function AgentPanel({
     }
   }, [project?.project_id, ready]);
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (agentTab !== 'collaborate') return;
     const el = responseScrollRef.current;
     if (!el) return;
+    if (streaming) {
+      if (preview) streamedRun.current = activeStatus.run_id;
+      if (!followPaused) el.scrollTop = el.scrollHeight;
+      return;
+    }
+    const keepReading = streamedRun.current === activeStatus?.run_id && activeStatus?.status === 'completed';
+    streamedRun.current = null;
+    setFollowPaused(false);
+    if (keepReading) {
+      if (!followPaused) el.scrollTop = el.scrollHeight;
+      return;
+    }
     const start = responseStartRef.current;
     if (start && ['completed', 'failed', 'waiting_apply', 'waiting_student'].includes(activeStatus?.status || '')) {
-      // Start at the current answer, not its last line. Don't scroll the outer workbench.
       el.scrollTop += start.getBoundingClientRect().top - el.getBoundingClientRect().top;
     } else {
       el.scrollTop = el.scrollHeight;
     }
-  }, [agentTab, turns.length, activeStatus?.run_id, activeStatus?.status, imageDraft?.id, imageBusy]);
+  }, [agentTab, turns.length, activeStatus?.run_id, activeStatus?.status, progress?.chars, imageDraft?.id, imageBusy]);
 
   function syncTextareaHeight(
     el: HTMLTextAreaElement | null,
@@ -823,10 +849,12 @@ export default function AgentPanel({
           ...(override?.sourceRunId ? { source_run_id: override.sourceRunId } : {}),
         },
       });
+      if (currentProject.current !== project.project_id) return;
       freshConversationRef.current = false;
       setAgentTab('collaborate');
       setCollabView('chat');
       const current = await waitForAgent(started.run_id, promptBody);
+      if (currentProject.current !== project.project_id) return;
       await loadRuns(project.project_id);
       if (override?.fromFollowUp) {
         setFollowUpNote('');
@@ -966,7 +994,7 @@ export default function AgentPanel({
   }, [project]);
 
   const verdict = (activeStatus?.result?.verdict as { status?: string; issues?: VerdictIssue[] } | undefined) || null;
-  const diagnostic = (activeStatus?.result?.diagnostic as Record<string, unknown> | undefined) || null;
+  const diagnostic = streaming ? preview : (activeStatus?.result?.diagnostic as Record<string, unknown> | undefined) || null;
   const disabled = busy || taskBusy || !ready;
 
 
@@ -1586,7 +1614,11 @@ export default function AgentPanel({
                   </div>
                 </div>
 
-                <div ref={responseScrollRef} className="response-scroll">
+                <div ref={responseScrollRef} className="response-scroll" onScroll={event => {
+                  if (!streaming) return;
+                  const el = event.currentTarget;
+                  setFollowPaused(el.scrollHeight - el.scrollTop - el.clientHeight > 32);
+                }}>
                   {previousTurns.map((turn, idx) => (
                     <div key={turn.run_id} className="turn-history-card">
                       {turn.prompt && (
@@ -1598,6 +1630,7 @@ export default function AgentPanel({
                       <button
                         type="button"
                         className="turn-history-reply"
+                        disabled={disabled}
                         onClick={() => void inspectRun(turn.run_id, turn.prompt)}
                       >
                         <div className="sub-head">
@@ -1629,44 +1662,17 @@ export default function AgentPanel({
                   )}
 
                   <div className="answer-start" ref={responseStartRef} aria-hidden="true" />
-                  {activeStatus && (activeStatus.status === 'queued' || activeStatus.status === 'running') && (() => {
-                    const stepKey = activeStatus.node || activeStatus.step || '';
-                    const stepLabel = NODE_LABEL[stepKey] || stepKey;
-                    const repairsCount = activeStatus.repairs ?? 0;
-                    const handoffsCount = activeStatus.handoffs ?? 0;
-                    const streamChars = activeStatus.stream_progress?.chars ?? 0;
-                    return (
-                      <div className="agent-card compact-card" aria-live="polite">
-                        <div className="sub-head">
-                          <strong>
-                            {activeStatus.status === 'queued'
-                              ? '任务排队中…'
-                              : stepKey === 'specialist' || !stepLabel
-                              ? '正在请求模型…'
-                              : `正在执行：${stepLabel}…`}
-                          </strong>
-                          <div className="mini-actions">
-                            {stepLabel && <span className="badge">{stepLabel}</span>}
-                            {repairsCount > 0 && (
-                              <span className="badge warn">第 {repairsCount} 轮自修复</span>
-                            )}
-                            {handoffsCount > 0 && (
-                              <span className="badge">第 {handoffsCount} 轮转交</span>
-                            )}
-                          </div>
-                        </div>
-                        {streamChars > 0 ? (
-                          <p className="muted">已接收 {streamChars} 字符，正在整理回答…</p>
-                        ) : (
-                          <p className="muted">
-                            {activeStatus.status === 'queued'
-                              ? '等待执行队列分配槽位…'
-                              : '正在流式接收与解析输出，可随时点击上方「取消」中止…'}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })()}
+                  {streaming && !preview && (
+                    <div className="answer-progress" aria-live="polite">
+                      <span className="stream-dot" />
+                      {activeStatus.status === 'queued' ? '任务排队中'
+                        : activeStatus.status === 'validating' ? '正在校验回答'
+                        : progress?.chars ? '正在整理回答'
+                        : progress ? '正在等待模型回复'
+                        : NODE_LABEL[activeStatus.node || activeStatus.step] || '正在准备回答'}
+                      {!!activeStatus.repairs && <small>第 {activeStatus.repairs} 次修正</small>}
+                    </div>
+                  )}
 
                   {activeStatus.status === 'waiting_student' && activeStatus.waiting?.decision && (
                     <div className="agent-card warn compact-card">
@@ -1772,24 +1778,30 @@ export default function AgentPanel({
                       ? diagnostic.example_code.split(/\r?\n/).find(line => /^\s*git\s+/i.test(line))?.trim() : '';
                     const noChange = activeStatus.intent === 'generate' && !isExplain && !isDesign && !Array.isArray(diagnostic.findings);
                     const asset = activeStatus.role_id === 'asset';
-                    const title = noChange ? '未生成修改'
+                    const title = noChange ? (streaming ? '修改提案' : '未生成修改')
                       : isExplain ? (asset ? '素材解读' : '教学答疑')
                       : isDesign ? '设计方案' : (asset ? '素材体检' : '代码与环境诊断');
                     return (
-                      <article key={activeStatus.run_id} className="answer-card" aria-label={title}>
+                      <article key={activeStatus.run_id} className="answer-card" aria-label={title} aria-busy={streaming}>
                         <header className="answer-heading">
                           <RoleIcon roleId={activeStatus.role_id} />
                           <strong>{title}</strong>
-                          <span>{noChange ? '未写入' : '只读'}</span>
+                          {streaming ? <span className="stream-label"><i className="stream-dot" />
+                            {activeStatus.status === 'validating' ? '校验中' : '生成中'}
+                          </span> : <span>{noChange ? '未写入' : '只读'}</span>}
                         </header>
-                        {noChange ? <div className="answer-lead"><Prose value={String(diagnostic.summary || '')} /></div> : (
-                          <AnswerBody data={diagnostic} kind={isExplain ? 'explain' : isDesign ? 'design' : 'diagnose'}
-                            exampleActions={gitExample && (
-                              <button type="button" className="mini-btn" disabled={disabled}
-                                onClick={() => onOpenTerminal(gitExample)}>打开终端实操</button>
-                            )} />
-                        )}
-                        {!isExplain && !noChange && activeStatus.role_id === 'environment' && (
+                        <StreamingAnswer.Provider value={streaming}>
+                          {noChange ? <div className="answer-lead"><Prose value={String(diagnostic.summary || '')} /></div> : (
+                            <AnswerBody data={diagnostic} kind={isExplain ? 'explain' : isDesign ? 'design' : 'diagnose'}
+                              onLocate={!streaming && !disabled && activeStatus.status === 'completed'
+                                ? source => onLocateSource(activeStatus.project_id, source) : undefined}
+                              exampleActions={!streaming && gitExample && (
+                                <button type="button" className="mini-btn" disabled={disabled}
+                                  onClick={() => onOpenTerminal(gitExample)}>打开终端实操</button>
+                              )} />
+                          )}
+                        </StreamingAnswer.Provider>
+                        {!streaming && !isExplain && !noChange && activeStatus.role_id === 'environment' && (
                           <div className="mini-actions">
                             <button type="button" className="mini-btn" disabled={disabled || !project}
                               onClick={() => void onDeployGit()}>一键部署 Git 环境</button>
@@ -1797,7 +1809,7 @@ export default function AgentPanel({
                               onClick={() => onOpenTerminal('git status')}>在终端运行</button>
                           </div>
                         )}
-                        {activeStatus.change_plan && (
+                        {!streaming && activeStatus.change_plan && (
                           <div className="change-plan">
                             <strong>可选修改方案</strong>
                             <Prose value={activeStatus.change_plan.instructions} />
@@ -1849,6 +1861,13 @@ export default function AgentPanel({
                     </details>
                   )}
                 </div>
+                {streaming && followPaused && (
+                  <button type="button" className="mini-btn stream-follow" onClick={() => {
+                    const el = responseScrollRef.current;
+                    if (el) el.scrollTop = el.scrollHeight;
+                    setFollowPaused(false);
+                  }}>↓ 回到最新内容</button>
+                )}
               </>
             )}
 

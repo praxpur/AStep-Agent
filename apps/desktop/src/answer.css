@@ -97,6 +97,44 @@
 .answer-evidence summary { font-size: 13px; }
 .answer-evidence summary span { color: var(--ok-text); font-size: 12px; white-space: nowrap; }
 .answer-evidence .answer-code { margin-top: 6px; }
+.answer-source { margin: 8px 0; }
+.answer-source .source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: transparent;
+  text-align: left;
+}
+.answer-source .source-link code { padding: 0; background: none; overflow-wrap: anywhere; }
+.answer-source .source-link:hover { border-color: var(--accent-border); }
+.answer-source svg { flex: none; width: 14px; height: 14px; stroke: currentColor; stroke-width: 1.6; fill: none; }
+.answer-source summary { color: var(--text-secondary); font-size: 12px; }
+.answer-source summary span { margin-left: 6px; }
+.monaco-editor .source-target-line { background: var(--accent-soft); }
+.monaco-editor .source-target-gutter { border-left: 3px solid var(--accent); }
+.monaco-editor .source-target-text { border-bottom: 2px solid var(--accent); }
+.answer-progress, .answer-heading .stream-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--accent-text);
+}
+.answer-progress { padding: 8px; font-size: 13px; }
+.stream-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.stream-follow { align-self: center; color: var(--accent-text); }
+@media (prefers-reduced-motion: no-preference) {
+  .stream-dot { animation: stream-pulse 1s ease-in-out infinite alternate; }
+}
+@keyframes stream-pulse { to { opacity: .4; } }
 .answer-log { border-top: 1px solid var(--border-subtle); padding: 8px 5px; font-size: 12px; }
 .answer-log summary { color: var(--text-secondary); }
 .answer-log .trace-bar { margin: 6px 0; }

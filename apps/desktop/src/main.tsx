@@ -9,6 +9,7 @@ import jsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
 import tsWorker from 'monaco-editor/language/typescript/ts.worker.js?worker';
 import './style.css';
 import AgentPanel, { type ProposalReview } from './agent';
+import type { SourceLocation } from './answer_body';
 import { ProposalDiffReview } from './proposal_review';
 import ProjectExplorer from './explorer';
 import ModelSettings from './model_settings';
@@ -528,6 +529,8 @@ export default function Workbench() {
   const dragRef = useRef<DragSession | null>(null);
   const terminalPrevHeightRef = useRef<number>(DEFAULT_TERMINAL_HEIGHT);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const sourceMark = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
+  const [pendingReveal, setPendingReveal] = useState<{ model: monaco.editor.ITextModel; range: monaco.Range } | null>(null);
   const fileRef = useRef<FileData | null>(null);
   const projectRef = useRef<Project | null>(null);
   const busyRef = useRef(false);
@@ -1235,7 +1238,9 @@ export default function Workbench() {
       ariaLabel: '项目文件编辑器',
       readOnly: true,
     });
+    sourceMark.current = editor.current.createDecorationsCollection();
     const change = editor.current.onDidChangeModelContent((e) => {
+      sourceMark.current?.clear();
       setDirty(editor.current!.getValue() !== baseRef.current);
       rememberDraft();
       if (e.isFlush || e.isUndoing || e.isRedoing || e.changes.length !== 1 || e.changes[0].text !== '>') return;
@@ -1495,6 +1500,70 @@ export default function Workbench() {
 
   function handleSelectAssignment(assignmentId: string) {
     syncAssignmentSelection(assignmentId, curriculum);
+  }
+
+  // A full-screen preview hides Monaco with display:none. Reveal only after React
+  // restores the split pane and operation() releases the editor's read-only lock.
+  React.useLayoutEffect(() => {
+    if (!pendingReveal || busy) return;
+    const { model, range } = pendingReveal;
+    const ed = editor.current;
+    setPendingReveal(null);
+    if (!ed || ed.getModel() !== model || model.isDisposed() || !sourceMark.current?.length) return;
+    ed.layout();
+    ed.setSelection(range);
+    ed.focus();
+    ed.revealRangeInCenter(range, monaco.editor.ScrollType.Immediate);
+  }, [pendingReveal, busy]);
+
+  function locateSource(projectId: string, { path, line, evidence }: SourceLocation) {
+    const project = projectRef.current;
+    const needle = evidence.trim();
+    if (!project || project.project_id !== projectId || !project.files.some(f => f.path === path && f.editable)
+        || !needle || /[\r\n]/.test(needle)) {
+      report('当前项目中没有可定位的对应源码，请重新诊断。', true);
+      return;
+    }
+    if (inlineDiffOpen) {
+      report('请先关闭当前差异视图，再定位源码。', true);
+      return;
+    }
+    const sameFile = fileRef.current?.project_id === projectId && fileRef.current.path === path;
+    if (!sameFile && !canLeave()) return;
+    void operation(async () => {
+      // Keep a live draft and its undo stack intact. For a clean file, also check
+      // the disk hash in case an external edit beat the periodic refresh.
+      if (!sameFile) await loadFile(projectId, path);
+      if (sameFile || editor.current?.getValue() !== baseRef.current) {
+        const disk = await rpc<FileData>('file.read', { project_id: projectId, path });
+        if (disk.hash !== fileRef.current?.hash) {
+          if (editor.current?.getValue() !== baseRef.current) {
+            setConflict(true);
+            report('磁盘和草稿均已变化，请先处理冲突再定位。', true);
+            return;
+          }
+          await loadFile(projectId, path, false);
+        }
+      }
+      const ed = editor.current;
+      const model = ed?.getModel();
+      if (!model || !ed || projectRef.current?.project_id !== projectId || fileRef.current?.path !== path) return;
+      setPreviewImage(null);
+      setViewMode(mode => mode === 'preview' ? 'split' : mode);
+      sourceMark.current?.clear();
+      const matches = model.findMatches(needle, false, false, true, null, false, 2);
+      if (matches.length !== 1) {
+        report(matches.length ? '这段源码在当前文件中出现多次，请重新诊断。' : '这段源码已发生变化，请重新诊断。', true);
+        return;
+      }
+      const range = matches[0].range;
+      sourceMark.current?.set([{
+        range,
+        options: { isWholeLine: true, className: 'source-target-line', linesDecorationsClassName: 'source-target-gutter' },
+      }, { range, options: { inlineClassName: 'source-target-text' } }]);
+      setPendingReveal({ model, range });
+      report(`已定位 ${path}:${range.startLineNumber}${range.startLineNumber === line ? '' : `（原第 ${line} 行，已按源码重新定位）`}`);
+    });
   }
 
   function handleSelectFile(f: FileItem) {
@@ -2207,6 +2276,7 @@ export default function Workbench() {
           onInitStarter={(aid) => void handleOpenSandbox(aid)}
           onImportAsset={handleImportLocalAsset}
           onSelectProjectFile={handleSelectFile}
+          onLocateSource={locateSource}
           onDeployGit={handleDeployGit}
           onOpenTerminal={openTerminalPanel}
           onViewProposalDiff={(review, focusPath) => {

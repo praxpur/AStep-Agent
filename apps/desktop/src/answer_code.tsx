@@ -1,5 +1,7 @@
 import { editor, type Token } from 'monaco-editor';
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+
+export const StreamingAnswer = createContext(false);
 
 const names = {
   html: 'HTML', css: 'CSS', javascript: 'JavaScript', typescript: 'TypeScript',
@@ -36,10 +38,7 @@ function tokenKind(type: string) {
 
 const ready = new Map<Language, Promise<void>>();
 
-async function tokenize(source: string, language: Language) {
-  // Monaco activates JSON through an editor model. Its JS lexer also covers JSON
-  // literals and works before a student has ever opened a .json file.
-  const lexer = language === 'json' ? 'javascript' : language;
+function loadLexer(lexer: Language) {
   // Monaco registers tokenizers lazily. Wait on an empty sample, then use offsets
   // on the original text. Never inject HTML or create a second editor/model.
   if (!ready.has(lexer)) {
@@ -48,9 +47,12 @@ async function tokenize(source: string, language: Language) {
       throw error;
     }));
   }
-  await ready.get(lexer);
+  return ready.get(lexer)!;
+}
+
+function tokenize(source: string, lexer: Language) {
   // An isolated CSS declaration in a finding needs declaration context.
-  const declaration = language === 'css' && /^\s*[\w-]+\s*:/.test(source) && !source.includes('{');
+  const declaration = lexer === 'css' && /^\s*[\w-]+\s*:/.test(source) && !source.includes('{');
   return declaration ? editor.tokenize('a {\n' + source, lexer).slice(1) : editor.tokenize(source, lexer);
 }
 
@@ -68,26 +70,33 @@ const PREVIEW_LINES = 8;
 const FOLD_AFTER = 12;
 
 export const AnswerCode = memo(function AnswerCode({ source, language = '' }: { source: string; language?: string }) {
+  const streaming = useContext(StreamingAnswer);
   const id = useId();
   const lang = useMemo(() => languageOf(language, source), [language, source]);
   const lines = useMemo(() => source.split(/\r\n?|\n/), [source]);
-  const foldable = lines.length > FOLD_AFTER;
+  const foldable = !streaming && lines.length > FOLD_AFTER;
   const [expanded, setExpanded] = useState(false);
   const [wrap, setWrap] = useState(true);
   const [numbers, setNumbers] = useState(false);
   const [copy, setCopy] = useState<'idle' | 'done' | 'manual'>('idle');
   const timer = useRef<number | undefined>(undefined);
-  const [tokens, setTokens] = useState<Token[][]>();
+  // JSON's own tokenizer requires an editor model. JS also recognizes its literals.
+  const lexer = lang === 'json' ? 'javascript' : lang;
+  const [loaded, setLoaded] = useState<Language>();
   useEffect(() => {
     let cancelled = false;
-    setTokens(undefined);
-    if (lang) {
-      tokenize(source, lang).then(result => {
-        if (!cancelled) setTokens(result);
+    if (lexer) {
+      loadLexer(lexer).then(() => {
+        if (!cancelled) setLoaded(lexer);
       }).catch(() => { /* Preserve readable plain text on failure. */ });
     }
     return () => { cancelled = true; };
-  }, [source, lang]);
+  }, [lexer]);
+  // Tokenize in the same render as each new chunk, avoiding a flash of plain text.
+  const tokens = useMemo(() => {
+    if (!lexer || lexer !== loaded) return;
+    try { return tokenize(source, lexer); } catch { return; }
+  }, [source, lexer, loaded]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   async function copySource() {
@@ -111,7 +120,8 @@ export const AnswerCode = memo(function AnswerCode({ source, language = '' }: { 
       <button type="button" aria-label="自动换行" title="自动换行" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4h16M2 9h13a3 3 0 0 1 0 6h-5m2-2.5L9.5 15l2.5 2.5M2 15h4"/></svg>
       </button>
-      <button type="button" className="code-copy" onClick={copySource} title="复制完整代码">
+      <button type="button" className="code-copy" disabled={streaming} onClick={copySource}
+        title={streaming ? '回答完成后可复制完整代码' : '复制完整代码'}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="10" height="11" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V4a2 2 0 0 1 2-2h8a1 1 0 0 1 1 1v1"/></svg>
         <span aria-live="polite">{copy === 'done' ? '已复制' : '复制'}</span>
       </button>
