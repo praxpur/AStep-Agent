@@ -113,13 +113,13 @@ class DiagnosticReport(StrictModel):
 
 class ExplainAnswer(StrictModel):
     summary: str = Field(min_length=1, max_length=2000)
-    explanation: str = Field(min_length=1, max_length=6000)
-    key_points: list[str] = Field(default_factory=list, max_length=12)
-    example_code: str = Field(default="", max_length=3000)
     example_language: str = Field(
         default="", max_length=32,
         description="example_code 的语言，如 html、css、javascript、typescript、json、shell 或 powershell。无示例或不确定时留空。",
     )
+    example_code: str = Field(default="", max_length=3000)
+    explanation: str = Field(min_length=1, max_length=6000)
+    key_points: list[str] = Field(default_factory=list, max_length=12)
     next_steps: list[str] = Field(default_factory=list, max_length=8)
 
 

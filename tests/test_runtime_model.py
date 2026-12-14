@@ -160,9 +160,9 @@ def test_sse_streaming_and_throttled_on_progress(monkeypatch):
     class ChunkedStream(httpx.SyncByteStream):
         def __iter__(self):
             yield b'data: {"choices":[{"delta":{"content":"```json\\n"}}]}\n\n'
-            clock[0] = 10.05  # within 0.25s throttle -> should not emit yet
+            clock[0] = 10.05  # within 0.10s throttle -> should not emit yet
             yield b'data: {"choices":[{"delta":{"content":[{"text":"{\\"ok\\": "}]}}]}\n\n'
-            clock[0] = 10.35  # past 0.25s -> emits throttled update
+            clock[0] = 10.35  # past 0.10s -> emits throttled update
             yield b'data: {"choices":[{"delta":{"content":"true}"}}]}\n\n'
             yield b'data: {"choices":[{"delta":{"content":"\\n```"}}]}\n\n'
             yield b"data: [DONE]\n\n"
@@ -188,7 +188,7 @@ def test_sse_streaming_and_throttled_on_progress(monkeypatch):
         client.close()
 
     assert result == {"ok": True}
-    assert len(events) >= 2
+    assert len(events) == 3
     assert events[0][0] == len("```json\n")
     assert events[-1][0] == len('```json\n{"ok": true}\n```')
     assert "true}" in events[-1][1]

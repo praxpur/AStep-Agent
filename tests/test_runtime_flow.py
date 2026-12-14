@@ -894,7 +894,7 @@ def test_cancel_releases_background_slot_immediately_and_exposes_stream_progress
             assert await asyncio.to_thread(entered.wait, 3)
             st = await call("task.status", run_id=run_id)
             assert st["status"] == "running"
-            assert st["stream_progress"] == {"chars": 128, "preview": '{"summary":"流式生成中...'}
+            assert st["stream_progress"] == {"chars": 128, "answer": {"summary": "流式生成中..."}}
 
             cancelled = await call("task.cancel", run_id=run_id)
             assert cancelled["cancelled"] is True

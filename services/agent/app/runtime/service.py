@@ -48,6 +48,7 @@ from .graph import build_graph
 from .model import ModelCancelledError, ModelClient, ModelOutputError, ProviderError
 from .review import build_review
 from .staging import Staging
+from .streaming import reading_preview
 from .state import (
     TERMINAL,
     BudgetExceeded,
@@ -371,7 +372,7 @@ class TaskService:
             "handoff_log": list(state.get("handoff_log") or []),
             "repairs": state.get("repairs", 0),
             "handoffs": state.get("handoffs", 0),
-            "stream_progress": self._stream_progress.get(run_id),
+            "stream_progress": self._stream_progress.get(run_id) if row["status"] in ("running", "validating") else None,
             "change_plan": (state.get('diagnostic') or {}).get('change_plan') if (
                 row['status'] == 'completed' and str((state.get('decisions') or {}).get('student_request', '')).strip()
             ) else None,
@@ -820,24 +821,19 @@ class TaskService:
         finally:
             steps.close()
 
-    def _complete_model(self, run_id: str, model, messages, schema):
+    def _complete_model(self, run_id: str, model, messages, schema, output: str):
         cancel_event = self._cancels.get(run_id)
-        last_update = 0.0
 
-        def on_progress(chars: int, preview: str = "") -> None:
-            nonlocal last_update
+        def on_progress(chars: int, prefix: str = "") -> None:
             if cancel_event is not None and cancel_event.is_set():
                 return
-            now = time.monotonic()
-            if last_update and now - last_update < 0.2:
-                return
-            last_update = now
-            self._stream_progress[run_id] = {
-                "chars": int(chars),
-                "preview": str(preview)[-240:],
-            }
+            answer = reading_preview(prefix, output, getattr(model, "api_key", ""))
+            if cancel_event is None or not cancel_event.is_set():
+                self._stream_progress[run_id] = {"chars": int(chars), "answer": answer}
 
-        self._stream_progress[run_id] = {"chars": 0, "preview": ""}
+        # Start a fresh preview for every repair or handoff. Keep it while validating
+        # and let _handle_invocation discard it at the end of this run.
+        self._stream_progress[run_id] = {"chars": 0, "answer": {}}
         try:
             try:
                 return model.complete(
@@ -852,9 +848,8 @@ class TaskService:
                     raise
                 return model.complete(messages, schema=schema)
         except ModelOutputError as exc:
-            return {"__invalid_output__": str(exc)}
-        finally:
             self._stream_progress.pop(run_id, None)
+            return {"__invalid_output__": str(exc)}
 
     def _specialist_steps(self, state: RunState):  # 7
         self._tick(state, "specialist")
@@ -903,7 +898,7 @@ class TaskService:
                 api_key=getattr(self.model, "api_key", ""),
                 image_attachments=vision_attachments,
             )
-            raw = yield self.model, messages, json_schema(output)
+            raw = yield self.model, messages, json_schema(output), output
             self._guard(state["run_id"])
             state["draft"] = raw
             self._persist(state)
@@ -1575,7 +1570,7 @@ class TaskService:
             raise Fault("RUN_NOT_FOUND", "运行记录不存在")
         target = state.get("status") or row["status"]
         assert_transition(row["status"], target)
-        if target in TERMINAL or target in {"waiting_student", "waiting_apply"}:
+        if target in TERMINAL or target in {"waiting_student", "waiting_apply"} or state.get("repair_pending"):
             self._stream_progress.pop(run_id, None)
         if node:
             state["step"] = node

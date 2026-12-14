@@ -55,6 +55,7 @@ class _RetryTextOnly(Exception):
 
 @runtime_checkable
 class ModelClient(Protocol):
+    """Progress callbacks receive character count and the cumulative response prefix."""
     def complete(
         self,
         messages: list[dict[str, Any]],
@@ -119,7 +120,7 @@ class FakeModel:
             raise ModelOutputError("模型输出必须是 JSON 对象", str(result))
         if on_progress is not None:
             serialized = json.dumps(result, ensure_ascii=False)
-            on_progress(len(serialized), serialized[-240:])
+            on_progress(len(serialized), serialized)
         return result
 
 
@@ -440,10 +441,10 @@ class CompatibleChatClient:
                         now = time.monotonic()
                         if on_progress is not None and (
                             last_progress_at is None
-                            or (now - last_progress_at) >= 0.25
+                            or (now - last_progress_at) >= 0.10
                         ):
                             acc = "".join(acc_parts)
-                            on_progress(acc_len, acc[-240:])
+                            on_progress(acc_len, acc)
                             last_progress_at = now
                             last_reported_len = acc_len
 
@@ -516,7 +517,7 @@ class CompatibleChatClient:
                     if not acc:
                         raise ModelOutputError("模型响应缺少文本内容")
                     if on_progress is not None and len(acc) > last_reported_len:
-                        on_progress(len(acc), acc[-240:])
+                        on_progress(len(acc), acc)
                     return acc
 
                 raw = bytes(raw_buffer)
@@ -529,7 +530,7 @@ class CompatibleChatClient:
                     ) from exc
                 content = self._extract_content(envelope)
                 if on_progress is not None:
-                    on_progress(len(content), content[-240:])
+                    on_progress(len(content), content)
                 return content
         except (ProviderError, ModelOutputError, ModelCancelledError, _RetryNonStream, _RetryTextOnly):
             raise
