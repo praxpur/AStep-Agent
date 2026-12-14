@@ -168,6 +168,10 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\.tools\browsers"
 
 回答区测试在默认 `416px` 和最窄 `280px` 侧栏验证 Markdown、代码高亮、折叠、行号、复制及失败回退，并检查诊断行号是否经后端核对。报告保存在 `artifacts/reports/workbench-ui-report.json`，截图保存在 `artifacts/screenshots/`，包括 `answer-light.png`、`answer-dark.png`、`answer-markdown.png`、`answer-diagnosis.png` 和 `answer-workbench.png`。可用 `FLA_UI_ARTIFACTS` 指定其他输出目录。
 
+流式测试使用 `httpx.MockTransport` 向生产模型客户端逐段发送 SSE 数据，启用后台任务并由界面断言控制下一段释放。检查 `stream-0.png` 到 `stream-5.png` 可对照从部分结论到完整答复的过程。另有长消息测试覆盖滚动暂停、恢复和取消，诊断测试检查完成校验前没有定位按钮。
+
+源码定位测试从全屏预览进入编辑器，核对选中区域、焦点和顶部提示。在草稿开头插入一行后再次定位，随后验证重复及缺失证据会停止跳转，切换文件后草稿仍在。对应截图为 `source-preview.png`、`source-jump.png`、`source-draft.png`、`source-moved.png`。
+
 ---
 
 ## 4. 可复现 Windows 完整打包流程

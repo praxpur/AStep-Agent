@@ -7,6 +7,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 import uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -16,12 +17,13 @@ ROOT = Path(__file__).resolve().parents[1]
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(ROOT / ".tools" / "browsers"))
 sys.path.insert(0, str(ROOT / "services" / "agent"))
 
+import httpx
 from playwright.sync_api import expect, sync_playwright
 
 import app.main as main_mod
 from app.protocol import Fault, Request
 from app.runtime import TaskService
-from app.runtime.model import FakeModel
+from app.runtime.model import CompatibleChatClient, FakeModel
 from app.workspace import Workspace
 
 
@@ -76,6 +78,45 @@ def check_viewport_layout(page, label: str) -> dict[str, object]:
     return metrics
 
 
+class SteppedStream(FakeModel):
+    """Let UI assertions release each real SSE frame without an external provider."""
+
+    def __init__(self, reply, cuts):
+        super().__init__()
+        raw = json.dumps(reply, ensure_ascii=False)
+        bounds = [0] + [raw.index(marker) + len(marker) for marker in cuts] + [len(raw)]
+        assert bounds == sorted(bounds)
+        self.gates = [threading.Event() for _ in cuts]
+        self.parts = [raw[a:b] for a, b in zip(bounds, bounds[1:])]
+
+    def complete(self, messages, schema=None, cancel_event=None, on_progress=None):
+        parts, gates = self.parts, self.gates
+
+        class Stream(httpx.SyncByteStream):
+            def __iter__(self):
+                for i, text in enumerate(parts):
+                    delta = {"content": text, "reasoning_content": "PRIVATE_THOUGHT"}
+                    yield ("data: " + json.dumps({"choices": [{"delta": delta}]}) + "\n\n").encode()
+                    if i < len(gates):
+                        assert gates[i].wait(20)
+                        time.sleep(0.12)  # Cross the model's coalescing interval.
+                yield b"data: [DONE]\n\n"
+
+        def respond(request):
+            assert json.loads(request.content)["stream"]
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Stream())
+
+        client = CompatibleChatClient("https://test.invalid", "offline", transport=httpx.MockTransport(respond))
+        try:
+            return client.complete(messages, schema, cancel_event, on_progress)
+        finally:
+            client.close()
+
+    def release(self):
+        for gate in self.gates:
+            gate.set()
+
+
 def check_agent_answers(page, work: Workspace, screenshots: Path) -> None:
     """Drive real task dispatch, validation, polling and production UI with fixed model replies."""
     screenshots.mkdir(parents=True, exist_ok=True)
@@ -96,10 +137,10 @@ def check_agent_answers(page, work: Workspace, screenshots: Path) -> None:
         "powershell": 'Write-Output "Hello"',
         "unknown": "x" * 100,
     }
-    work.task_service.model = FakeModel([
+    replies = [
         {
             "summary": "把卡片设为 Flex 容器，让按钮沿两个轴居中。",
-            "example_code": example, "example_language": "css",
+            "example_language": "css", "example_code": example,
             "explanation": "### 两个方向怎么控制？\n\n- `justify-content` 控制主轴，默认是水平方向。\n- `align-items` 控制交叉轴，默认是垂直方向。",
             "key_points": ["卡片和按钮等高时，看不出垂直居中的效果。"],
             "next_steps": ["把 `align-items` 设为 `flex-start`，看按钮是否上移。"],
@@ -137,7 +178,7 @@ def check_agent_answers(page, work: Workspace, screenshots: Path) -> None:
             ],
             "suggestions": ["保存后看预览，确认只有标题变成了亮蓝色。"],
         },
-    ])
+    ]
 
     def ask(role, question):
         page.locator(".role-strip").first.get_by_role("button", name=role).click()
@@ -160,7 +201,44 @@ def check_agent_answers(page, work: Workspace, screenshots: Path) -> None:
             "height": last["y"] + last["height"] - top["y"] + 9,
         })
 
-    ask("答疑导师", "怎么让按钮在卡片里水平、垂直都居中？")
+    def frame(index):
+        box = panel.bounding_box()
+        page.screenshot(path=str(screenshots / f"stream-{index}.png"), clip={
+            "x": box["x"] - 8, "y": box["y"] - 3, "width": box["width"] + 16, "height": 598,
+        })
+
+    work.background_task_dispatch = True
+    stream = SteppedStream(replies[0], ["Flex 容器", "display: flex;", "align-items: center;",
+                                         "默认是水平方向。", "垂直居中的效果。"])
+    work.task_service.model = stream
+    try:
+        ask("答疑导师", "怎么让按钮在卡片里水平、垂直都居中？")
+        expect(answer.locator(".stream-label")).to_have_text("生成中")
+        expect(answer.locator(".answer-lead")).to_have_text("把卡片设为 Flex 容器")
+        expect(answer.locator(".answer-code")).to_have_count(0)
+        frame(0)
+        stream.gates[0].set()
+        expect(answer.locator(".syntax-property").first).to_be_visible()
+        expect(answer.locator(".code-copy")).to_be_disabled()
+        frame(1)
+        stream.gates[1].set()
+        expect(answer).to_contain_text("align-items: center;")
+        frame(2)
+        stream.gates[2].set()
+        expect(answer).to_contain_text("默认是水平方向。")
+        frame(3)
+        stream.gates[3].set()
+        expect(answer.locator(".answer-tip")).to_be_visible()
+        expect(answer).not_to_contain_text("PRIVATE_THOUGHT")
+        expect(answer).not_to_contain_text("example_code")
+        frame(4)
+        stream.gates[4].set()
+        expect(answer.locator(".code-copy")).to_be_enabled()
+        expect(answer.locator(".stream-label")).to_have_count(0)
+        frame(5)
+    finally:
+        stream.release()
+        work.background_task_dispatch = False
     expect(answer.locator("h3")).to_have_text("两个方向怎么控制？")
     expect(answer.locator("ul li")).to_have_count(2)
     code = answer.locator(".answer-code")
@@ -175,6 +253,35 @@ def check_agent_answers(page, work: Workspace, screenshots: Path) -> None:
     panel.locator(".answer-log summary").click()
     expect(panel.locator(".budget-strip")).to_be_visible()
     new_chat()
+
+    # Scroll away while the model runs, resume following, and cancel a pending stream.
+    page.set_viewport_size({"width": 1200, "height": 700})
+    reply = {"summary": "逐步讲解", "explanation": "第一段\n\n" + "更多内容。\n\n" * 25 + "中间段\n\n倒数第二段\n\n结尾\n\n取消后不可见"}
+    stream = SteppedStream(reply, ["中间段", "倒数第二段", "结尾"])
+    work.background_task_dispatch = True
+    work.task_service.model = stream
+    try:
+        ask("答疑导师", "解释一次长回答。")
+        expect(answer).to_contain_text("中间段")
+        panel.evaluate("el => {el.scrollTop = 0}")
+        resume = page.get_by_role("button", name="回到最新内容")
+        expect(resume).to_be_visible()
+        stream.gates[0].set()
+        expect(answer).to_contain_text("倒数第二段")
+        assert panel.evaluate("el => el.scrollTop") == 0
+        resume.click()
+        stream.gates[1].set()
+        expect(answer).to_contain_text("结尾")
+        assert panel.evaluate("el => el.scrollHeight - el.scrollTop - el.clientHeight < 3")
+        page.locator(".resp-status-bar").get_by_role("button", name="取消", exact=True).click()
+        expect(page.locator(".resp-status-bar")).to_contain_text("已取消")
+        expect(answer).to_have_count(0)
+    finally:
+        stream.release()
+        work.background_task_dispatch = False
+    new_chat()
+    page.set_viewport_size({"width": 1500, "height": 1140})
+    work.task_service.model = FakeModel(replies[1:3])
 
     ask("答疑导师", "let 和 const 应该怎么选？")
     expect(answer.locator("table td")).to_have_count(6)
@@ -221,14 +328,70 @@ def check_agent_answers(page, work: Workspace, screenshots: Path) -> None:
     expect(splitter).to_have_attribute("aria-valuenow", "416")
     new_chat()
 
-    ask("独立审查", "帮我检查 styles.css，为什么标题和正文颜色一样？")
+    work.background_task_dispatch = True
+    stream = SteppedStream(replies[3], ["给一级标题单独设置颜色"])
+    work.task_service.model = stream
+    try:
+        ask("独立审查", "帮我检查 styles.css，为什么标题和正文颜色一样？")
+        expect(answer).to_contain_text("给一级标题单独设置颜色")
+        expect(answer.locator(".source-link, .answer-evidence")).to_have_count(0)
+        expect(answer).not_to_contain_text("styles.css:100")
+        stream.gates[0].set()
+        expect(answer.locator(".stream-label")).to_have_count(0)
+    finally:
+        stream.release()
+        work.background_task_dispatch = False
     expect(answer.locator(".answer-evidence")).to_have_count(1)
-    expect(answer.locator(".answer-evidence summary")).to_contain_text("styles.css:1")
+    source = answer.get_by_role("button", name="定位源码 styles.css:3")
+    expect(source).to_be_enabled()
+    expect(answer.locator(".source-link")).to_have_count(1)
     expect(answer.locator(".answer-evidence .syntax-property")).to_be_visible()
     expect(answer).to_contain_text("位置待核对")
     expect(answer).not_to_contain_text("not-in-project")
     expect(answer).not_to_contain_text(":88")
     capture("answer-diagnosis.png")
+    views = page.get_by_role("group", name="代码与预览视图")
+    views.get_by_role("button", name="全屏预览").click()
+    source.hover()
+    page.screenshot(path=str(screenshots / "source-preview.png"), scale="css")
+    source.click()
+    lines = page.locator(".code-column .monaco-editor .view-lines")
+    expect(page.locator(".file-title-group strong")).to_have_text("styles.css")
+    expect(lines.locator(".source-target-text").first).to_be_in_viewport(ratio=0.95)
+    expect(page.locator(".code-column .monaco-editor:focus-within")).to_have_count(1)
+    expect(page.get_by_role("status")).to_contain_text("已定位 styles.css:3")
+    page.screenshot(path=str(screenshots / "source-jump.png"), scale="css")
+
+    # In-memory edits can move or invalidate an old location. Never reload over them.
+    page.keyboard.press("Control+Home")
+    page.keyboard.insert_text("/* 本地草稿 */\n")
+    expect(lines.locator(".source-target-text")).to_have_count(0)
+    source.hover()
+    page.screenshot(path=str(screenshots / "source-draft.png"), scale="css")
+    source.click()
+    expect(page.get_by_role("status")).to_contain_text("已定位 styles.css:4")
+    expect(lines).to_contain_text("本地草稿")
+    expect(lines.locator(".source-target-text").first).to_be_in_viewport(ratio=0.95)
+    expect(page.locator(".code-column .monaco-editor:focus-within")).to_have_count(1)
+    page.screenshot(path=str(screenshots / "source-moved.png"), scale="css")
+    page.keyboard.press("Control+End")
+    page.keyboard.insert_text("p { color: #173d4c; }")
+    source.click()
+    expect(page.get_by_role("status")).to_contain_text("出现多次")
+    expect(lines.locator(".source-target-text")).to_have_count(0)
+    lines.click()
+    page.keyboard.press("Control+a")
+    page.keyboard.insert_text("body { margin: 0; }")
+    source.click()
+    expect(page.get_by_role("status")).to_contain_text("已发生变化")
+    expect(page.locator("#save-file")).to_be_enabled()
+    page.locator('.tree-row[title="index.html"]').click()
+    expect(page.locator(".file-title-group strong")).to_have_text("index.html")
+    page.locator('.tree-row[title="styles.css"]').click()
+    expect(lines).to_contain_text("margin:")
+    expect(page.locator("#save-file")).to_be_enabled()
+    page.locator('.tree-row[title="index.html"]').click()
+    expect(page.locator(".file-title-group strong")).to_have_text("index.html")
     new_chat()
     page.emulate_media(color_scheme="light")
     page.evaluate("delete navigator.clipboard")
@@ -271,7 +434,7 @@ def main() -> None:
             encoding="utf-8",
         )
         (existing_proj_dir / "styles.css").write_text(
-            "body { font-family: 'Microsoft YaHei', sans-serif; color: #173d4c; margin: 24px; }\n",
+            "body {\n  font-family: 'Microsoft YaHei', sans-serif;\n  color: #173d4c;\n  margin: 24px;\n}\n",
             encoding="utf-8",
         )
         (existing_proj_dir / "main.js").write_text("// existing project script\n", encoding="utf-8")
@@ -583,7 +746,8 @@ def main() -> None:
                 disk_html = (
                     '<!doctype html>\n<html lang="zh-CN">\n<head><meta charset="utf-8">\n'
                     '<title>工作台E2E</title>\n<link rel="stylesheet" href="styles.css">\n</head>\n'
-                    '<body><main>\n<h1>磁盘外部修改标题</h1>\n<p>磁盘差异对比行</p>\n</main></body></html>\n'
+                    '<body><main>\n<h1>静夜思</h1>\n<p>唐 · 李白</p>\n'
+                    '<p>床前明月光，疑是地上霜。</p>\n<p>举头望明月，低头思故乡。</p>\n</main></body></html>\n'
                 )
                 (existing_proj_dir / "index.html").write_text(disk_html, encoding="utf-8")
                 page.evaluate("window.dispatchEvent(new Event('focus'))")
@@ -696,7 +860,7 @@ def main() -> None:
                 check_agent_answers(page, work, artifacts_dir / "screenshots")
 
                 # h) Ask for a plan, opt in to generation, then reject all / accept a subset.
-                review_html = disk_html.replace("磁盘外部修改标题", "样式审阅").replace("styles.css", "review.css")
+                review_html = disk_html.replace("静夜思", "样式审阅").replace("styles.css", "review.css")
                 review_css = "h1 { color: #173d4c; }\n"
                 plan = {"summary": "建议修改标题并替换样式表", "change_plan": {
                     "kind": "code", "instructions": "修改标题，并将样式引用替换成新建的 review.css。",
@@ -767,7 +931,7 @@ def main() -> None:
                     submit.click()
                     expect(review_panel).to_be_hidden()
                     expected = original if reject_all else original.replace(
-                        "磁盘外部修改标题".encode(), "样式审阅".encode()
+                        "静夜思".encode(), "样式审阅".encode()
                     )
                     assert index_path.read_bytes() == expected
                     assert not (existing_proj_dir / "review.css").exists()
@@ -808,6 +972,8 @@ def main() -> None:
                         "agent_panel_tabs_ch10_release_check_and_memory_toggle_confirm",
                         "loopback_http_provider_save_secret_isolated_from_sqlite",
                         "rich_answers_highlighting_copy_narrow_sidebar_and_verified_evidence",
+                        "sse_partial_reading_autoscroll_pause_resume_cancel",
+                        "source_jump_from_preview_and_draft_relocation",
                         "read_only_plan_then_generate_and_review_all_reject_or_partial_apply",
                         "zero_horizontal_overflow_1200x700_and_900x600_zero_pageerrors",
                     ],
