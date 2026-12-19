@@ -38,6 +38,8 @@ def reading_preview(prefix: str, output: str, api_key: str = "") -> dict[str, An
         return "[已省略疑似凭据]" if sensitive_kinds(value) else value[:limit]
 
     answer: dict[str, Any] = {"summary": text(partial.get("summary"), 2000)}
+    if partial.get("chapter_boundary") is True:
+        return {**answer, "chapter_boundary": True} if answer["summary"] else {}
     if output == "explain_answer":
         answer["explanation"] = text(partial.get("explanation"), 6000)
         answer["example_code"] = text(partial.get("example_code"), 3000)

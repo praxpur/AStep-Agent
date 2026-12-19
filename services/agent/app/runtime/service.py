@@ -75,6 +75,39 @@ FAULT_REASONS = {
 }
 
 
+def _chapter_boundary_summary(state: RunState) -> str:
+    """直接回应第 2 章明确要求编写的 CSS / JS，含义不明确的请求交给角色判断。"""
+    snapshot = state.get("policy_snapshot") or {}
+    request = (state.get("decisions") or {}).get("student_request") or ""
+    if snapshot.get("chapter_id") != "ch02" or re.search(
+        r"不用|不要|无需|别|怎么|如何|为什么|检查|诊断|讲解|解释|[?？]", request,
+    ):
+        return ""
+    rules = snapshot.get("rules") or {}
+    blocked = []
+    if not rules.get("css", {}).get("properties") and re.search(
+        r"(?:用|使用)\s*CSS\s*(?:把|给|让|设置|编写)|(?:添加|加上|编写|新建)\s*CSS",
+        request, re.IGNORECASE,
+    ):
+        blocked.append("CSS 样式")
+    if not rules.get("js", {}).get("node_types") and re.search(
+        r"(?:添加|加上?|编写|新建|写)\s*(?:一个\s*)?(?:交互脚本|JavaScript|JS\b)",
+        request, re.IGNORECASE,
+    ):
+        blocked.append("JavaScript 脚本")
+    if not blocked:
+        return ""
+
+    assignment = state.get("assignment_id")
+    if assignment == "P03" and "JavaScript 脚本" in blocked:
+        practice = "可以先给一个必答控件加上 `required`，提交时观察浏览器的原生校验提示。"
+    elif "CSS 样式" in blocked:
+        practice = "可以先用 `<h1>` 标记页面主标题。"
+    else:
+        practice = "可以先用页内锚点，让读者点击导航链接跳到对应章节。"
+    return f"第 2 章练习 HTML 语义结构与表单，暂不编写 {'和 '.join(blocked)}。{practice}"
+
+
 def _jsonable(value: Any) -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
@@ -652,6 +685,9 @@ class TaskService:
             )
             return state
         context = dict(state.get("context") or {})
+        boundary_summary = _chapter_boundary_summary(state)
+        if boundary_summary:
+            context["chapter_boundary_summary"] = boundary_summary
         context["scope"] = {
             "write_scopes": list(scopes),
             "protected_files": sorted(protected),
@@ -769,15 +805,17 @@ class TaskService:
 
     def optional_student_choice(self, state: RunState) -> RunState:  # 6
         self._tick(state, "optional_student_choice")
-        assignment = (state.get("context") or {}).get("assignment", {})
+        context = state.get("context") or {}
+        assignment = context.get("assignment", {})
         required = assignment.get("required_decisions", []) if isinstance(assignment, dict) else []
         decisions = state.get("decisions") or {}
         intent = state.get("intent")
-        missing = (
-            []
-            if decisions.get("scene") == "ai_section" or intent in {"diagnose", "design", "explain"}
-            else [item for item in required if item.get("id") not in decisions]
+        skip_choice = (
+            context.get("chapter_boundary_summary")
+            or decisions.get("scene") == "ai_section"
+            or intent in {"diagnose", "design", "explain"}
         )
+        missing = [] if skip_choice else [item for item in required if item.get("id") not in decisions]
         if missing:
             state["status"] = "waiting_student"
             state["waiting_reason"] = {
@@ -848,6 +886,17 @@ class TaskService:
 
     def _specialist_steps(self, state: RunState):  # 7
         self._tick(state, "specialist")
+        boundary_summary = (state.get("context") or {}).get("chapter_boundary_summary")
+        if boundary_summary:
+            draft = {"summary": boundary_summary, "chapter_boundary": True}
+            if state["intent"] == "generate":
+                draft["changes"] = []
+            elif state["intent"] == "explain":
+                draft["explanation"] = boundary_summary
+            state["draft"] = draft
+            self._persist(state)
+            self._event(state, "specialist.drafted", {"role": state["role_id"], "keys": sorted(draft)})
+            return state
         if self.model is None:
             raise ProviderError("provider_unavailable", "未配置模型客户端，不能生成内容")
         output = output_for_intent(state["intent"])
@@ -981,7 +1030,12 @@ class TaskService:
             self._persist(state)
             self._event(state, "schema.rejected", {"round": repairs, "errors": errors})
             return state
-        state["validated"] = validated.model_dump()
+        if validated.chapter_boundary:
+            state["validated"] = {"summary": validated.summary, "chapter_boundary": True}
+            if output == "patch_proposal":
+                state["validated"]["changes"] = []
+        else:
+            state["validated"] = validated.model_dump(exclude={"chapter_boundary"})
         state["repair_pending"] = False
         state["feedback"] = []
         state["status"] = "running"
@@ -996,6 +1050,8 @@ class TaskService:
         policy = self._policy_for(state)
         if output == "patch_proposal" and state["validated"]["changes"] == []:
             state["diagnostic"] = {"summary": state["validated"]["summary"]}
+            if state["validated"].get("chapter_boundary"):
+                state["diagnostic"]["chapter_boundary"] = True
             state["verdict"] = Verdict(PASS, (), getattr(policy, "hash", "")).as_dict()
         elif output == "patch_proposal":
             try:
@@ -1076,7 +1132,7 @@ class TaskService:
             state["verdict"] = Verdict(PASS, (), getattr(policy, "hash", "")).as_dict()
             if output in {"diagnostic_report", "design_spec", "explain_answer"}:
                 diagnostic = state.get("validated")
-                if output == "diagnostic_report":
+                if output == "diagnostic_report" and not diagnostic.get("chapter_boundary"):
                     diagnostic = self._anchor_findings(diagnostic, (state.get("context") or {}).get("file_excerpts", {}))
                 state["diagnostic"] = diagnostic
         state["feedback"] = []
@@ -2222,15 +2278,20 @@ class TaskService:
         for finding in diagnostic.get("findings", []):
             snippet = finding.get("evidence", "").strip()
             path = finding.get("path", "")
-            matches = [
-                line for line, text in enumerate(excerpts.get(path, "").splitlines(), 1)
-                if len(snippet) >= 5 and snippet in text
-            ]
+            source_lines = excerpts.get(path, "").splitlines()
+            matches = [line for line, text in enumerate(source_lines, 1) if len(snippet) >= 5 and snippet in text]
+            if not matches:
+                decoded = re.sub(r"(?i)&(?:amp;)*#(?:x0*20|0*32);", " ", snippet).strip()
+                if decoded != snippet and len(decoded) >= 5:
+                    snippet = decoded
+                    matches = [line for line, text in enumerate(source_lines, 1) if snippet in text]
             copy = dict(finding, location_verified=len(matches) == 1)
             if copy["location_verified"]:
                 copy["line"] = matches[0]
+                copy["evidence"] = snippet
             else:
                 copy["path"] = path if path in excerpts else ""
+                copy["evidence"] = ""
                 copy.pop("line", None)
             findings.append(copy)
         return dict(diagnostic, findings=findings)

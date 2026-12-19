@@ -403,6 +403,48 @@ def check_agent_answers(page, work: Workspace, screenshots: Path) -> None:
     page.emulate_media(color_scheme="light")
     page.evaluate("delete navigator.clipboard")
     page.set_viewport_size({"width": 1200, "height": 700})
+    recent_projects = page.get_by_label("切换最近项目")
+    previous_project = recent_projects.input_value()
+    page.get_by_label("切换项目").select_option("P03")
+    page.get_by_role("button", name="P03沙盒", exact=True).click()
+    expect(recent_projects.locator("option:checked")).to_contain_text("P03 ·")
+    p03_id = recent_projects.input_value()
+    assert p03_id != previous_project
+    _, _, before, revision = work.current(p03_id)
+    work.task_service.model = FakeModel([])
+    ask("语义结构", "帮我用 CSS 把标题居中并加交互脚本")
+    expect(answer).to_have_attribute("aria-label", "章节学习提示")
+    expect(answer).to_contain_text("CSS 样式和 JavaScript 脚本")
+    expect(answer).to_contain_text("required")
+    expect(answer.locator(".answer-findings, .change-plan, .source-link")).to_have_count(0)
+    expect(panel.get_by_text("待确认修改提案", exact=False)).to_have_count(0)
+    assert not work.task_service.model.calls
+    assert work.current(p03_id)[2:] == (before, revision)
+    assert work.db.execute(
+        "SELECT COUNT(*) FROM proposals JOIN runs USING (run_id) WHERE project_id=?", (p03_id,)
+    ).fetchone()[0] == 0
+    new_chat()
+
+    work.task_service.model = FakeModel([{
+        "summary": "先看&amp;#x20;**标题**与普通&#32;段落，保留示例 `&#x20;`。",
+        "findings": [
+            {"code": "HEADING", "message": "一级标题", "path": "index.html", "evidence": "<h1>项目三 古诗词"},
+            {"code": "PLACEHOLDER", "message": "模板段落", "path": "index.html", "evidence": "项目三不存在"},
+            {"code": "TEMPLATE", "message": "起始说明", "path": "index.html", "evidence": "本文件为起始模板"},
+        ],
+    }])
+    ask("独立审查", "检查 index.html 的标题和占位段落")
+    lead = answer.locator(".answer-lead")
+    expect(lead).to_have_text("先看 标题与普通 段落，保留示例 &#x20;。")
+    expect(lead.locator("code")).to_have_text("&#x20;")
+    expect(answer.locator(".answer-evidence")).to_have_count(2)
+    expect(answer.locator(".answer-evidence pre code").nth(0)).to_be_visible()
+    expect(answer.locator(".answer-evidence pre code").nth(1)).to_have_text("本文件为起始模板")
+    expect(answer.locator(".answer-evidence pre code").nth(1)).to_be_visible()
+    expect(answer).to_contain_text("位置待核对")
+    new_chat()
+    recent_projects.select_option(previous_project)
+    expect(page.locator(".root-chip")).not_to_contain_text("P03")
     page.get_by_label("切换项目").select_option("P01")
     page.locator(".role-strip").first.get_by_role("button", name="环境助手").click()
 

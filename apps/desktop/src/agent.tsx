@@ -1777,9 +1777,10 @@ export default function AgentPanel({
                       Array.isArray(diagnostic.visual_notes);
                     const gitExample = typeof diagnostic.example_code === 'string'
                       ? diagnostic.example_code.split(/\r?\n/).find(line => /^\s*git\s+/i.test(line))?.trim() : '';
+                    const boundary = diagnostic.chapter_boundary === true;
                     const noChange = activeStatus.intent === 'generate' && !isExplain && !isDesign && !Array.isArray(diagnostic.findings);
                     const asset = activeStatus.role_id === 'asset';
-                    const title = noChange ? (streaming ? '修改提案' : '未生成修改')
+                    const title = boundary ? '章节学习提示' : noChange ? (streaming ? '修改提案' : '未生成修改')
                       : isExplain ? (asset ? '素材解读' : '教学答疑')
                       : isDesign ? '设计方案' : (asset ? '素材体检' : '代码与环境诊断');
                     return (
@@ -1789,10 +1790,10 @@ export default function AgentPanel({
                           <strong>{title}</strong>
                           {streaming ? <span className="stream-label"><i className="stream-dot" />
                             {activeStatus.status === 'validating' ? '校验中' : '生成中'}
-                          </span> : <span>{noChange ? '未写入' : '只读'}</span>}
+                          </span> : <span>{noChange && !boundary ? '未写入' : '只读'}</span>}
                         </header>
                         <StreamingAnswer.Provider value={streaming}>
-                          {noChange ? <div className="answer-lead"><Prose value={String(diagnostic.summary || '')} /></div> : (
+                          {boundary || noChange ? <div className="answer-lead"><Prose value={String(diagnostic.summary || '')} /></div> : (
                             <AnswerBody data={diagnostic} kind={isExplain ? 'explain' : isDesign ? 'design' : 'diagnose'}
                               onLocate={!streaming && !disabled && activeStatus.status === 'completed'
                                 ? source => onLocateSource(activeStatus.project_id, source) : undefined}
@@ -1802,7 +1803,7 @@ export default function AgentPanel({
                               )} />
                           )}
                         </StreamingAnswer.Provider>
-                        {!streaming && !isExplain && !noChange && activeStatus.role_id === 'environment' && (
+                        {!streaming && !boundary && !isExplain && !noChange && activeStatus.role_id === 'environment' && (
                           <div className="mini-actions">
                             <button type="button" className="mini-btn" disabled={disabled || !project}
                               onClick={() => void onDeployGit()}>一键部署 Git 环境</button>

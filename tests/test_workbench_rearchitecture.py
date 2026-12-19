@@ -1120,6 +1120,38 @@ def test_custom_sandbox_root_setting_and_overlap_guard(desk, tmp_path):
         assert (custom_sb / "P01" / rel).is_file(), rel
 
 
+@pytest.mark.parametrize("intent", ["diagnose", "design", "generate"])
+def test_ch02_out_of_scope_request_only_returns_a_learning_hint(desk, intent):
+    work, _, _ = desk
+    curr = _call(work, "curriculum.bootstrap")
+    project = _call(work, "curriculum.open_sandbox", {"assignment_id": "P03"})["project"]
+    pid = project["project_id"]
+    _, _, files_before, rev_before = work.current(pid)
+    model = FakeModel([])
+    service = TaskService(work, model=model)
+    work.task_service = service
+
+    started = service.start(pid, curr["installation_id"], "P03", "collaborate", intent, {
+        "preferred_role": "semantic",
+        "scene": "project",
+        "student_request": "帮我用 CSS 把标题居中并加交互脚本",
+    })
+    status = service.status(started["run_id"])
+    assert status["status"] == "completed"
+    assert status["role_id"] == "semantic"
+    assert status["proposal_id"] is None
+    assert status["change_plan"] is None
+    assert status["result"]["diagnostic"] == {
+        "chapter_boundary": True,
+        "summary": "第 2 章练习 HTML 语义结构与表单，暂不编写 CSS 样式和 JavaScript 脚本。"
+                   "可以先给一个必答控件加上 `required`，提交时观察浏览器的原生校验提示。",
+    }
+    assert not model.calls
+    assert work.db.execute("SELECT COUNT(*) FROM proposals").fetchone()[0] == 0
+    _, _, files_after, rev_after = work.current(pid)
+    assert (files_after, rev_after) == (files_before, rev_before)
+
+
 def test_asset_assistant_reads_images_and_text_materials_without_code_nitpicking(desk):
     from app.runtime.service import _inspect_image_header
 

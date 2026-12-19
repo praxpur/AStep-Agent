@@ -435,6 +435,29 @@ def test_unsupported_request_can_finish_without_a_proposal(desk):
     assert file_text(project, "styles.css") == before
 
 
+def test_model_boundary_reply_discards_unrelated_findings_and_plan(desk):
+    work, tmp_path = desk
+    project = create_project(work, tmp_path)
+    model = FakeModel([{
+        "chapter_boundary": True,
+        "summary": "本章先练习静态布局。可以用固定宽度对比排列效果。",
+        "findings": [{"code": "UNRELATED", "message": "无关诊断"}],
+        "suggestions": ["无关建议"],
+        "change_plan": {"kind": "code", "instructions": "编写媒体查询"},
+    }])
+    service = TaskService(work, model=model, policy=make_policy())
+    started = service.start(project["project_id"], "test", "P03", "collaborate", "diagnose",
+                            {"student_request": "帮我增加媒体查询"})
+    status = service.status(started["run_id"])
+    assert status["status"] == "completed"
+    assert status["change_plan"] is None
+    assert status["proposal_id"] is None
+    assert status["result"]["diagnostic"] == {
+        "chapter_boundary": True,
+        "summary": "本章先练习静态布局。可以用固定宽度对比排列效果。",
+    }
+
+
 def test_diagnostic_anchors_source_and_excludes_reference_answers(desk):
     from pathlib import Path
 
@@ -445,7 +468,9 @@ def test_diagnostic_anchors_source_and_excludes_reference_answers(desk):
     (root / "参考答案" / "index.html").write_text("<p>private solution</p>", encoding="utf-8")
     (root / "questionnaire.html").write_text("<main>\n<input type='email'>\n</main>", encoding="utf-8")
     findings = [
-        {"code": "FORM_LABEL", "path": "questionnaire.html", "line": 99, "message": "需要标签", "evidence": "<input type='email'>"},
+        {"code": "FORM_LABEL", "path": "questionnaire.html", "line": 99, "message": "需要标签",
+         "evidence": "<input&#x20;type='email'>"},
+        {"code": "UNKNOWN", "path": "questionnaire.html", "line": 3, "message": "证据缺失", "evidence": " "},
         {"code": "FORM_LABEL", "path": "invented.html", "line": 8, "message": "无法定位", "evidence": "<input type='email'>"},
     ]
     model = FakeModel([{"summary": "检查表单", "findings": findings}])
@@ -454,7 +479,9 @@ def test_diagnostic_anchors_source_and_excludes_reference_answers(desk):
                             {"student_request": "查看 questionnaire.html"})
     actual = service.status(started["run_id"])["result"]["diagnostic"]["findings"]
     assert actual[0]["line"] == 2 and actual[0]["location_verified"]
-    assert "line" not in actual[1] and not actual[1]["location_verified"]
+    assert actual[0]["evidence"] == "<input type='email'>"
+    for finding in actual[1:]:
+        assert "line" not in finding and not finding["location_verified"] and not finding["evidence"]
     sent = "\n".join(message["content"] for message in model.calls[0]["messages"])
     assert "private solution" not in sent and "参考答案/index.html" not in sent
     assert "2 | <input" in sent

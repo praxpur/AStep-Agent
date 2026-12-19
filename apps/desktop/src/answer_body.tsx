@@ -10,7 +10,19 @@ type Data = Record<string, unknown>;
 const text = (v: unknown) => typeof v === 'string' ? v : '';
 const strings = (v: unknown) => Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : [];
 const record = (v: unknown): v is Data => typeof v === 'object' && v !== null && !Array.isArray(v);
-const plugins = [remarkGfm];
+type MarkdownNode = { type: string; value?: string; children?: MarkdownNode[] };
+
+// Normalize space entities that survived Markdown decoding. Code nodes retain the original text.
+function normalizeProseSpaces() {
+  return function visit(node: MarkdownNode) {
+    if (node.type === 'text' && node.value) {
+      node.value = node.value.replace(/&(?:amp;)*#(?:x0*20|0*32);/gi, ' ');
+    }
+    node.children?.forEach(visit);
+  };
+}
+
+const plugins = [remarkGfm, normalizeProseSpaces];
 
 // Model output is read-only. Raw tags remain text, including HTML examples.
 // No model-supplied navigation, remote image loads or interactive controls.
@@ -68,13 +80,12 @@ function Findings({ values, onLocate }: { values: unknown; onLocate?: SourceHand
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 3h6v6M17 3l-9 9M8 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-4"/></svg>
             <code>{path}:{String(f.line)}</code>
           </button>
-          <details className="answer-evidence" open={i === 0}>
+          <details className="answer-evidence" open>
             <summary>源码证据 <span>已核对位置</span></summary>
             <AnswerCode language={path.split('.').pop()} source={evidence} />
           </details>
         </div>
-      ) : <small>{verified ? <><code>{path}:{String(f.line)}</code> · 已核对位置</>
-        : <>{path && <><code>{path}</code> · </>}位置待核对</>}</small>}
+      ) : <small>{path && <><code>{path}</code> · </>}位置待核对</small>}
       {text(f.hint).trim() && <Section title="排查方法"><Prose value={text(f.hint)} /></Section>}
     </li>;
   })}</ol>;

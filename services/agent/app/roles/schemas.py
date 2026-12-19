@@ -75,7 +75,14 @@ class PatchChange(StrictModel):
         return value
 
 
-class PatchProposal(StrictModel):
+class ChapterResponse(StrictModel):
+    chapter_boundary: bool = Field(
+        default=False,
+        description="学生要求使用当前章节未开放的能力时为 true。原因与一个本章可做的替代方案写在 summary。",
+    )
+
+
+class PatchProposal(ChapterResponse):
     summary: str = Field(min_length=1, max_length=2000)
     changes: list[PatchChange] = Field(max_length=20, description="无法合规完成请求时返回空列表，并在 summary 中说明原因")
     handoff: Handoff | None = None
@@ -86,7 +93,7 @@ class ModificationPlan(StrictModel):
     instructions: str = Field(min_length=1, max_length=1500)
 
 
-class DesignSpec(StrictModel):
+class DesignSpec(ChapterResponse):
     summary: str = Field(min_length=1, max_length=2000)
     knowledge_ids: list[str] = Field(default_factory=list, max_length=50)
     layout_notes: list[str] = Field(default_factory=list, max_length=30)
@@ -104,14 +111,14 @@ class Finding(StrictModel):
     evidence: str = Field(default="", max_length=400, description="从给出的文件摘录逐字复制一段同一行的源码；无法引用时留空")
 
 
-class DiagnosticReport(StrictModel):
+class DiagnosticReport(ChapterResponse):
     summary: str = Field(min_length=1, max_length=2000)
     findings: list[Finding] = Field(default_factory=list, max_length=50)
     suggestions: list[str] = Field(default_factory=list, max_length=30)
     change_plan: ModificationPlan | None = None
 
 
-class ExplainAnswer(StrictModel):
+class ExplainAnswer(ChapterResponse):
     summary: str = Field(min_length=1, max_length=2000)
     example_language: str = Field(
         default="", max_length=32,

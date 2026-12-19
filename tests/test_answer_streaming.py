@@ -55,6 +55,8 @@ def test_partial_json_never_exposes_locations_actions_or_patches():
         "suggestions": ["查看预览"],
     }
     assert reading_preview(raw[:raw.index("误")], "diagnostic_report")["findings"][0]["message"] == "颜色有"
+    boundary = json.dumps({"chapter_boundary": True, **obj}, ensure_ascii=False)
+    assert reading_preview(boundary, "diagnostic_report") == {"summary": "先看颜色", "chapter_boundary": True}
 
 
 @pytest.mark.parametrize("prefix", ["", "bad", '["test"]', '{"summary": false', '{"summary": "bad\\q'])
