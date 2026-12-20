@@ -19,7 +19,7 @@ course-package/
 └── assets/                # 课程媒体与固定本地资源（如图片、WOFF2、固定 Bootstrap CSS）
 ```
 
-详细字段与限制见 [archive/P2_COURSE_FORMAT.md](archive/P2_COURSE_FORMAT.md)（单文件 ≤ 25 MiB、包总大小 ≤ 64 MiB、总文件数 ≤ 2000、JSON 元数据总计 ≤ 1 MiB、编译元数据 ≤ 1.5 MiB）。
+单文件 ≤ 25 MiB、包总大小 ≤ 64 MiB、总文件数 ≤ 2000、JSON 元数据总计 ≤ 1 MiB、编译元数据 ≤ 1.5 MiB。
 
 ---
 

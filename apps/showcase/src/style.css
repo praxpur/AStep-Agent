@@ -229,6 +229,25 @@ h1, h2, h3, h4, p, figure { margin: 0; }
 .stage-button:disabled { opacity: .55; cursor: default; }
 .demo-review-progress { color: #e3d6f5; font-size: .78rem; }
 
+.button-with-icon, .header-github, .inline-icon { display: inline-flex; align-items: center; gap: .42rem; }
+.header-github svg, .button-with-icon svg, .inline-icon svg { flex: none; }
+
+.download-section { background: #fff; border-top: 1px solid var(--line); }
+.download-card { display: grid; grid-template-columns: minmax(15rem, .85fr) minmax(0, 1.15fr); gap: clamp(1.2rem, 3.5vw, 3rem); align-items: center; border: 1px solid var(--line); border-radius: 1rem; padding: clamp(1.35rem, 3vw, 2.4rem); background: linear-gradient(145deg, #faf7fe, #fff 70%); }
+.download-copy h2 { font-size: clamp(1.45rem, 2.8vw, 2.15rem); font-weight: 800; line-height: 1.25; letter-spacing: -.035em; }
+.download-copy p:last-child { color: var(--muted); margin-top: .7rem; line-height: 1.7; }
+.download-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+.download-item { display: grid; gap: .32rem; align-content: center; border: 1px solid var(--line); border-radius: .85rem; padding: .95rem 1.05rem; background: #fff; color: #362454; transition: border-color .18s, background .18s, box-shadow .18s; }
+.download-item strong { font-size: .92rem; line-height: 1.35; }
+.download-item span { font-size: .8rem; color: var(--muted); font-family: var(--mono); }
+.download-item:hover { border-color: #bda8ea; background: #f6f0ff; }
+.download-item-primary { background: #6538c9; border-color: #6538c9; color: #fff; box-shadow: 0 8px 20px #6234b72d; }
+.download-item-primary span { color: #e9ddff; }
+.download-item-primary:hover { background: #5023a7; border-color: #5023a7; color: #fff; }
+
+.footer-links { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: .5rem 1.35rem; font-weight: 600; }
+.footer-links a:hover { color: var(--purple); }
+
 .site-footer { border-top: 1px solid var(--line); background: #faf8fd; }
 .footer-inner { min-height: 6.5rem; color: var(--muted); font-size: .9rem; }
 .footer-inner > a:last-child { color: #554277; font-weight: 650; flex: none; }
@@ -247,6 +266,8 @@ h1, h2, h3, h4, p, figure { margin: 0; }
   .site-nav { order: 3; width: 100%; justify-content: flex-start; gap: .35rem 1.25rem; }
   .site-nav a { padding-block: .5rem .65rem; }
   .header-button { padding-inline: .6rem; min-height: 2.3rem; font-size: .8rem; }
+  .header-github span { display: none; }
+  .header-github { padding-inline: .52rem; }
   .hero { padding-top: 2.5rem; }
   .hero-grid, .course-panel, .role-atlas { grid-template-columns: 1fr; }
   .hero-grid { gap: 1.4rem; }
@@ -472,6 +493,7 @@ h1, h2, h3, h4, p, figure { margin: 0; }
 
 @media (max-width: 960px) {
   .arch-stats, .intent-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .download-card, .download-links { grid-template-columns: 1fr; }
   .arch-topology, .phase-grid, .detail-card-grid, .detail-card-grid-3 { grid-template-columns: 1fr; }
   .tx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .policy-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -536,3 +558,10 @@ h1, h2, h3, h4, p, figure { margin: 0; }
 [data-theme='dark'] .eng-tabs button[aria-selected='true'] { box-shadow: inset 0 -3px #c3a2ee; }
 [data-theme='dark'] .chapter-pill[aria-pressed='true'] { background: #7449c7; border-color: #a986ee; }
 [data-theme='dark'] .policy-metrics > div { background: var(--surface-alt); border-color: var(--line); }
+[data-theme='dark'] .download-section { background: var(--surface-alt); }
+[data-theme='dark'] .download-card { background: linear-gradient(145deg, #271d38, var(--surface) 75%); border-color: #503d6c; }
+[data-theme='dark'] .download-item { background: var(--surface); border-color: var(--line); color: #efe8fb; }
+[data-theme='dark'] .download-item:hover { background: #312347; border-color: #825ec4; }
+[data-theme='dark'] .download-item-primary { background: #c1a5f4; border-color: #c1a5f4; color: #231136; }
+[data-theme='dark'] .download-item-primary span { color: #3c225a; }
+[data-theme='dark'] .download-item-primary:hover { background: #d6bfff; border-color: #d6bfff; color: #231136; }

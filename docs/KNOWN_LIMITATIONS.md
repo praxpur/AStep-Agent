@@ -28,7 +28,7 @@
    - 第三批起，工作台运行时通过 `services/agent/app/curriculum.py`（`ensure_builtin_curriculum`）装配的 `frontend.builtin@0.3.1-workbench.<内容指纹>` 已为第 3–10 章的 `34` 个单元生成内置 AI 辅助教学提要（`sources/builtin.ch03.md` … `builtin.ch10.md`）并把单元升级为 `partial`，因此这些单元可被检索命中；但**提要仍不是教材正文**，教学表述以正式教材定稿为准，教研审阅前不得据此作为评分依据。
    - 内置包版本号带内容指纹（策略 JSON、教材原稿 `manifest.json` 与教学提要任一变化即换版），既有工作区 SQLite 库会自动安装新版本并重建策略与索引；旧版本安装记录会保留在课程列表中，不做静默覆盖。
 2. **保留未裁决的教材矛盾**：
-   - 第 1–2 章草稿中的 10 条教材矛盾（[../courses/frontend/REVIEW_NOTES.md](../courses/frontend/REVIEW_NOTES.md)）及第 3 章的 20 条矛盾（[archive/P3_CH03_CORPUS.md](archive/P3_CH03_CORPUS.md)，含示例脚手架 `display: flow-root` 矛盾 C17 等）均如实保留，待教研审阅拍板，未擅自放宽或篡改规则。
+   - 第 1–2 章草稿中的 10 条教材矛盾（[../courses/frontend/REVIEW_NOTES.md](../courses/frontend/REVIEW_NOTES.md)）及第 3 章的 20 条矛盾（含示例脚手架 `display: flow-root` 矛盾 C17 等）均如实保留，待教研审阅拍板，未擅自放宽或篡改规则。
 3. **教学效果评估边界**：
    - 本软件仅实现技术功能验收与本地公平归因证据记录；**不包含**自动化的学习成绩评定或统计显著性教学结论。
 
@@ -54,7 +54,7 @@
 6. **PDF / HTML 提取边界**：
    - PDF 仅提取纯文本层（不支持扫描件 OCR、加密 PDF 或无 Unicode 映射的 CID 字体）；HTML 提取无精确源码行号。
 7. **多版本课程索引与测试清理说明**：
-   - 第三批已修复同课程多版本并存时的 `unit_meta:<unit_id>` 主键冲突（主键改为 `unit_meta:<installation_id>:<unit_id>`，并新增多版本索引回归测试）；但检索命中仍暂返回纯文本片段摘要而无字符级高亮标签（见 [archive/P2_COMPATIBILITY.md](archive/P2_COMPATIBILITY.md)）。
+   - 第三批已修复同课程多版本并存时的 `unit_meta:<unit_id>` 主键冲突（主键改为 `unit_meta:<installation_id>:<unit_id>`，并新增多版本索引回归测试）；但检索命中仍暂返回纯文本片段摘要而无字符级高亮标签。
    - 在部分带 `safe-delete` 保护的沙箱终端中运行全量 pytest 删除大量临时文件时，需设置 `CODEBUDDY_SAFE_DELETE_ENABLED=0` 并指定工作区外 `--basetemp` 与 `cache_dir` 以避免沙箱误拦截或残留 `.pytest-*` 临时目录。
 8. **前端包体积**：Monaco 核心编辑器仍为单个约 `4 MB` 的 chunk（`monaco-*.js`，已与业务代码拆分且仅保留 html/css/js/ts/markdown 语言定义），`ts.worker` 约 `6.9 MB`，均随安装包本地加载；尚未对编辑器做按需动态加载。
 9. **起始沙盒的项目入口与第三方脚本边界（第三批新增）**：

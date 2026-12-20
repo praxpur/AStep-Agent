@@ -19,3 +19,22 @@ npm-audit.json
 coverage.xml
 apps/desktop/src-tauri/gen/
 ~$*.docx
+
+# Local installers, scratch scripts, audio and temporary documents
+/rustup-init.exe
+/vs_buildtools.exe
+/*.mp3
+/*.docx
+/test_*.py
+/add_voiceover.py
+/generate_*.py
+/scripts/video1/
+
+# Internal AI development plans, handoffs, audits and historical archives
+/docs/planning/
+/docs/archive/
+/docs/PHASE3_M4_HANDOFF.md
+/docs/AUDIT_AND_ROADMAP.md
+/docs/IMPLEMENTATION_STATUS.md
+/docs/IMAGE_GENERATION_PLAN.md
+/docs/ATTRIBUTION.md

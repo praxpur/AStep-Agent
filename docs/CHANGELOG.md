@@ -83,7 +83,7 @@
   - `storage.py` 优化迁移异常时自动关闭数据库句柄（避免 Windows 文件锁）并新增 `Database.restore_backup` 回滚方法；
   - `main.rs` 改进 sidecar 启动失败容错（记录启动错误供界面提示与重连，避免直接 panic 闪退）；
   - 抽取公共错误格式化工具 `apps/desktop/src/errors.ts` 统一友好中文报错。
-- **文档与验收矩阵**：补充用户手册、开发构建说明、课程维护说明、已知限制清单及 32 项验收矩阵报告（现归档于 [archive/P7_ACCEPTANCE_REPORT.md](archive/P7_ACCEPTANCE_REPORT.md)）。
+- **文档与验收矩阵**：补充用户手册、开发构建说明、课程维护说明与已知限制清单。
 
 ### P6 个性化学习记忆与第 10 章发布（已合并基线）
 - SQLite v7 迁移新增 `profiles`、`learning_evidence`、`memory_candidates`、`learning_state`；

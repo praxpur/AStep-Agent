@@ -26,6 +26,15 @@ npm run preview:showcase
 
 官网默认跟随系统浅色或深色外观，页眉可手动选择浅色或深色；选择仅保存在当前浏览器。服务器只需要提供静态文件。页面中的 AI 助教与 Diff 使用预设案例，交互状态在刷新后重置。
 
+## 开源与下载入口
+
+官网包含以下外链（均以新标签页打开，`rel="noopener noreferrer"`）：
+
+- GitHub 开源仓库：[`praxpur/AStep-Agent`](https://github.com/praxpur/AStep-Agent)
+- Windows 桌面版 `v0.3.0` 发布说明与 SHA256 校验：[`releases/tag/v0.3.0`](https://github.com/praxpur/AStep-Agent/releases/tag/v0.3.0)
+- Windows 桌面版 `v0.3.0` 安装包直链：[`FrontendLearningAgent-0.3.0-x64-setup.exe`](https://github.com/praxpur/AStep-Agent/releases/download/v0.3.0/FrontendLearningAgent-0.3.0-x64-setup.exe)
+- 在线网页工作台：`/workbench/`
+
 ## 演示插画来源
 
 [`lushan.webp`](src/assets/lushan.webp) 使用内置 ImageGen 生成，转为 WebP 随页面发布。
