@@ -943,6 +943,20 @@ button:disabled {
   flex-shrink: 0;
 }
 
+.loading-pill {
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.tree-row.loading {
+  opacity: 0.82;
+}
+
 .explorer-pager {
   height: 32px;
   flex: 0 0 32px;

@@ -27,6 +27,7 @@ type Props = {
   project: Project | null;
   projects: Project[];
   activePath: string | null;
+  loadingPath?: string | null;
   dirty: boolean;
   busy: boolean;
   ready: boolean;
@@ -127,6 +128,7 @@ export default function ProjectExplorer({
   project,
   projects,
   activePath,
+  loadingPath,
   dirty,
   busy,
   ready,
@@ -349,6 +351,7 @@ export default function ProjectExplorer({
                   const file = row.file!;
                   const badge = fileBadge(file.path);
                   const selected = activePath === file.path;
+                  const isLoading = loadingPath === file.path;
                   const isProtected = protectedFiles.includes(file.path);
                   return (
                     <button
@@ -356,9 +359,10 @@ export default function ProjectExplorer({
                       type="button"
                       role="treeitem"
                       aria-selected={selected}
+                      aria-busy={isLoading || undefined}
                       title={file.path}
                       disabled={busy}
-                      className={`tree-row file-row${selected ? ' selected' : ''}`}
+                      className={`tree-row file-row${selected ? ' selected' : ''}${isLoading ? ' loading' : ''}`}
                       style={{ paddingLeft: `${10 + row.depth * 14}px` }}
                       onClick={() => onSelectFile(file)}
                     >
@@ -367,6 +371,7 @@ export default function ProjectExplorer({
                         {row.name}
                         {selected && dirty ? ' ●' : ''}
                       </span>
+                      {isLoading && <span className="loading-pill">加载中…</span>}
                       {isProtected && <span className="lock-pill">只读</span>}
                       <span className="tree-size">{formatSize(file.size)}</span>
                     </button>

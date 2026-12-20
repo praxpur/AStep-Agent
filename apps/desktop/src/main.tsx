@@ -549,6 +549,7 @@ export default function Workbench() {
   const [file, setFile] = useState<FileData | null>(null);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState('正在连接本地智能体后台并装配知识库…');
   const [failure, setFailure] = useState(false);
@@ -809,17 +810,17 @@ export default function Workbench() {
     const old = editor.current?.getModel();
     editor.current?.setModel(null);
     old?.dispose();
-    const model = monaco.editor.createModel(
-      value,
-      language(path),
-      monaco.Uri.from({ scheme: 'inmemory', path: `/${id}/${path}` })
-    );
+    const uri = monaco.Uri.from({ scheme: 'inmemory', path: `/${id}/${path}` });
+    const existing = monaco.editor.getModel(uri);
+    if (existing && !existing.isDisposed()) existing.dispose();
+    const model = monaco.editor.createModel(value, language(path), uri);
     editor.current?.setModel(model);
     editor.current?.updateOptions({ readOnly: busyRef.current });
     setDirty(value !== base);
     if (/\.html?$/i.test(path) && projectRef.current) {
       void refreshLivePreview(projectRef.current.project_id, path);
     }
+    return changed;
   }
 
   async function refreshProject(id: string) {
@@ -943,13 +944,13 @@ export default function Workbench() {
     }
   }
 
-  async function operation(action: () => Promise<void>, allowCancel = false) {
+  async function operation(action: () => Promise<void>, allowCancel = false, skipSync = false) {
     if (busyRef.current) return;
     markBusy(true);
     setCancelable(allowCancel);
     try {
       await action();
-      await syncEvents();
+      if (!skipSync) await syncEvents();
     } catch (e) {
       const text = formatRpcError(e);
       if (text.includes('REVISION_CONFLICT')) setConflict(true);
@@ -1570,6 +1571,7 @@ export default function Workbench() {
       return;
     }
     await operation(async () => {
+      report(`正在切换项目 ${assignmentId}…`);
       let savedInfo: { projectName: string; path: string; warnings: string[] } | null = null;
       const curProj = projectRef.current;
       const curFile = fileRef.current;
@@ -1690,23 +1692,47 @@ export default function Workbench() {
   function handleSelectFile(f: FileItem) {
     if (!project) return;
     if (f.editable) {
+      if (
+        fileRef.current?.project_id === project.project_id &&
+        fileRef.current?.path === f.path &&
+        !previewImage
+      ) {
+        return;
+      }
       if (!canLeave()) return;
       if (viewMode === 'preview') setViewMode('split');
-      void operation(() => loadFile(project.project_id, f.path));
+      void operation(async () => {
+        setLoadingPath(f.path);
+        report(`正在加载 ${f.path}…`);
+        try {
+          const hasConflict = await loadFile(project.project_id, f.path);
+          if (!hasConflict) report('');
+        } finally {
+          setLoadingPath(null);
+        }
+      }, false, true);
     } else if (/\.(png|jpe?g|gif|webp|ico)$/i.test(f.path)) {
+      if (previewImage?.path === f.path) return;
       if (viewMode === 'preview') setViewMode('split');
       void operation(async () => {
-        const origin = livePreview?.origin || (await refreshLivePreview(project.project_id))?.origin;
-        if (!origin) {
-          report(`无法加载图片预览：${f.path}`, true);
-          return;
+        setLoadingPath(f.path);
+        report(`正在加载图片 ${f.path}…`);
+        try {
+          const origin = livePreview?.origin || (await refreshLivePreview(project.project_id))?.origin;
+          if (!origin) {
+            report(`无法加载图片预览：${f.path}`, true);
+            return;
+          }
+          const encoded = f.path.split('/').map(encodeURIComponent).join('/');
+          const pid = encodeURIComponent(project.project_id);
+          setPreviewImage({ path: f.path, url: `${origin}/p/${pid}/${encoded}?t=${Date.now()}`, size: f.size });
+          report('');
+        } finally {
+          setLoadingPath(null);
         }
-        const encoded = f.path.split('/').map(encodeURIComponent).join('/');
-        const pid = encodeURIComponent(project.project_id);
-        setPreviewImage({ path: f.path, url: `${origin}/p/${pid}/${encoded}?t=${Date.now()}`, size: f.size });
-      });
+      }, false, true);
     } else {
-      // 非代码且非图片资源：不弹窗也不在标题栏显示文件打开状态
+      report(`${f.path} 为二进制/媒体资源，不支持在代码编辑器中直接打开。`);
     }
   }
 
@@ -1940,6 +1966,7 @@ export default function Workbench() {
           project={project}
           projects={projects}
           activePath={previewImage?.path || file?.path || null}
+          loadingPath={loadingPath}
           dirty={dirty}
           busy={busy}
           ready={ready}
@@ -1995,6 +2022,7 @@ export default function Workbench() {
                 {!previewImage && dirty ? ' ●' : ''}
               </strong>
               <small>{previewImage ? '图片预览' : file?.encoding || 'UTF-8'}</small>
+              {loadingPath && <span className="loading-pill" role="status">加载中…</span>}
               {!previewImage && file && activeAssignmentMeta?.protected_files.includes(file.path) && (
                 <span className="lock-pill">受保护模板</span>
               )}

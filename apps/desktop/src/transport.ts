@@ -13,16 +13,41 @@ export function requestId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export async function webRequest<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(path, body === undefined ? undefined : {
-    method: 'POST',
-    ...(body instanceof FormData ? { body } : {
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    }),
-  });
-  const data = await response.json();
-  if (!response.ok || data.error) throw JSON.stringify(data.error || { code: 'HTTP_ERROR', message: `HTTP ${response.status}` });
-  return data as T;
+const LONG_RUNNING_METHODS = new Set([
+  'task.start',
+  'task.decide',
+  'image.generate',
+  'provider.probe',
+  'export.site',
+  'release.export',
+  'browser.check',
+]);
+
+export async function webRequest<T>(path: string, body?: unknown, timeoutMs?: number): Promise<T> {
+  const effectiveTimeout = timeoutMs ?? (body instanceof FormData ? 185_000 : 25_000);
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), effectiveTimeout);
+  try {
+    const response = await fetch(path, body === undefined
+      ? { signal: controller.signal }
+      : {
+          method: 'POST',
+          signal: controller.signal,
+          ...(body instanceof FormData ? { body } : {
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+          }),
+        });
+    const data = await response.json();
+    if (!response.ok || data.error) throw JSON.stringify(data.error || { code: 'HTTP_ERROR', message: `HTTP ${response.status}` });
+    return data as T;
+  } catch (err) {
+    if (typeof err === 'object' && err !== null && (err as { name?: string }).name === 'AbortError') {
+      throw 'REQUEST_TIMEOUT: 请求超时，请检查网络后重试。';
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 const extensions = /\.(html?|css|js|json|txt|md|png|jpe?g|gif|webp|ico|mp3|wav|mp4|woff2)$/i;
@@ -67,7 +92,8 @@ async function selectPath(kind: string) {
 }
 
 async function webRpc(method: string, params: object, id = requestId()) {
-  const { result } = await webRequest<{ result: any }>('api/rpc', { v: 1, id, method, params });
+  const timeoutMs = LONG_RUNNING_METHODS.has(method) ? 185_000 : 25_000;
+  const { result } = await webRequest<{ result: any }>('api/rpc', { v: 1, id, method, params }, timeoutMs);
   if (result?.download_url) {
     const link = document.createElement('a');
     link.href = result.download_url;
@@ -104,6 +130,9 @@ export async function invoke<T>(command: string, args: Record<string, unknown> =
 export async function listen<T>(event: string, handler: EventCallback<T>): Promise<() => void> {
   if (!isWeb) return tauriListen(event, handler);
   if (event !== 'agent-event') return () => {};
-  const timer = window.setInterval(() => handler({ event, id: 0, payload: undefined as T }), 1500);
+  const timer = window.setInterval(() => {
+    if (document.hidden) return;
+    handler({ event, id: 0, payload: undefined as T });
+  }, 4000);
   return () => window.clearInterval(timer);
 }
