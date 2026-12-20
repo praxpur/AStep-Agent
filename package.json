@@ -7,6 +7,7 @@
   ],
   "scripts": {
     "build": "npm run build -w apps/desktop",
+    "build:web": "npm run build:web -w apps/desktop",
     "build:showcase": "tsc -p apps/showcase && vite build apps/showcase",
     "desktop": "npm run tauri -w apps/desktop --",
     "dev": "npm run dev -w apps/desktop",

@@ -2,7 +2,7 @@
 
 版本：`0.3.0` · 状态：现行权威基线（整合并取代 [archive/P1_CONTRACTS.md](archive/P1_CONTRACTS.md) 与 [archive/P3_CONTRACTS.md](archive/P3_CONTRACTS.md)） · 更新：2026-11-18
 
-本文件汇总 astep-agent（分阶约束·渐进引导：多智能体协同的前端开发智能助学环境）`v0.3.0` 的进程与信任边界、11 项 Tauri 主进程 IPC、80 项 JSONL v1 后端受控方法（Rust `agent_request` 转发白名单 77 项）、SQLite v1–v9 存储契约、17 节点 LangGraph 编排内核、13 角色目录、AST 分章策略裁决与公平归因记忆系统。
+本文件汇总 astep-agent（分阶约束·渐进引导：多智能体协同的前端开发智能助学环境）`v0.3.0` 的进程与信任边界、11 项 Tauri 主进程 IPC、80 项 JSONL v1 后端受控方法（Rust `agent_request` 转发白名单 77 项）、SQLite v1–v10 存储契约、17 节点 LangGraph 编排内核、13 角色目录、AST 分章策略裁决与公平归因记忆系统。
 
 ---
 
@@ -27,7 +27,7 @@
 ┌──────────────────────────────────▼──────────────────────────────────────┐
 │ Python Sidecar（services/agent/main.py -> app/main.py）                 │
 │ - 强制关闭 LANGSMITH_TRACING / LANGCHAIN_TRACING_V2                     │
-│ - SQLite v9（app.sqlite）+ 内容寻址 blobs/ + course_store/ + sandboxes/ │
+│ - SQLite v10（app.sqlite）+ 内容寻址 blobs/ + course_store/ + sandboxes/ │
 │ - 17 节点 LangGraph TaskService + AST Policy + FTS5 + MemoryStore       │
 └──────────┬────────────────────────┬─────────────────────────┬───────────┘
            │ 嵌套 WindowsJob        │ 每项目独立 127.0.0.1    │ shell=False
@@ -109,16 +109,16 @@
 | `git.*` (3) | `git.detect`, `git.status`, `git.setup` | 只读 Git 状态探测（无 Git 降级 `local_snapshots`）及第 1 章 `git.setup` 一键部署（`init`/身份/`.gitignore`/`docs/learning-log.md`/首次提交） |
 | `terminal.exec` (1) | `terminal.exec` | 锁定在当前项目目录（或 `sandboxes/`）的非交互终端执行（命令 ≤2000 字符、30s 超时、输出截断 32000 字符、支持内建 `cd`/`pwd`/`cls`） |
 | `logic.run_cases` (1) | `logic.run_cases` | 在 `--p5-worker` 隔离 Chromium 页面执行第 6 章纯逻辑 JS 用例（1–50 条）与死循环进程树强杀 |
-| `memory.*` (10) | `memory.practice`, `memory.list`, `memory.toggle`, `memory.record`, `memory.confirm`, `memory.reject`, `memory.edit`, `memory.state.set`, `memory.delete`, `memory.reset` | MEM-01..03 学习证据、候选记忆审核编辑、掌握度状态与防复活彻底清除 |
+| `memory.*` (9) | `memory.list`, `memory.toggle`, `memory.record`, `memory.confirm`, `memory.reject`, `memory.edit`, `memory.state.set`, `memory.delete`, `memory.reset` | MEM-01..03 学习证据、候选记忆审核编辑、行为画像状态与防复活彻底清除 |
 | `release.*` (3) | `release.check`, `release.adapters`, `release.export`† | 第 10 章发布前全站检查、外部适配器真实状态（`not_configured`）与净静态发布导出 |
 
 > 标记说明：`†` 表示需消费 Rust `select_path` 签发的 5 分钟单次 `location_token` 并校验 `_host_nonce`；`‡` 表示仅由 Rust 主进程内部调用。
 
 ---
 
-## 4. SQLite 存储契约（v1–v9）与事务恢复
+## 4. SQLite 存储契约（v1–v10）与事务恢复
 
-`services/agent/app/storage.py` 锁定 `SCHEMA_VERSION = 9`，初始化时启用 `PRAGMA foreign_keys = ON`、`PRAGMA synchronous = FULL` 并切换 `PRAGMA journal_mode = WAL`：
+`services/agent/app/storage.py` 锁定 `SCHEMA_VERSION = 10`，初始化时启用 `PRAGMA foreign_keys = ON`、`PRAGMA synchronous = FULL` 并切换 `PRAGMA journal_mode = WAL`：
 
 - **向上兼容保护**：若检测到数据库 `PRAGMA user_version > 9`，立即关闭连接并抛出 `SCHEMA_TOO_NEW`，拒绝降级写入。
 - **自动备份与回滚**：非空库执行迁移前，通过 `sqlite3.Connection.backup` 自动生成同目录 `.before-v{version}.sqlite`；若任意迁移步失败，立即 `rollback()` 并关闭句柄避免 Windows 文件锁，抛出 `MIGRATION_FAILED`；`Database.restore_backup(db_path, backup_path)` 可用于显式回退。
@@ -134,6 +134,7 @@
 | `v7` | `profiles`, `learning_evidence` (`evidence_profile_knowledge`, `evidence_run`), `memory_candidates` (`candidate_profile`), `learning_state` | 个性化学习画像、证据归因、弱项候选与掌握状态 |
 | `v8` | `generated_asset_sources` | 生成素材的来源和哈希 |
 | `v9` | `learning_evidence` 增加结果、维度、课程项目与题号，候选附维度，掌握状态标明来源 | [四维形成性评价](LEARNING_PROFILE.md)，旧记录默认不计分 |
+| `v10` | `learning_evidence` 增加 `activity_type` 与 `score`，记录提问答疑、诊断、设计、AI 生成和 AI 结果审查行为 | [学习行为画像](LEARNING_PROFILE.md) |
 
 ### 4.1 原子写入与崩溃恢复（`Workspace.mutate` & `Workspace.recover`）
 
@@ -234,6 +235,6 @@ specialist ◀──────────────────────
 ### 6.3 公平归因学习记忆（`app/memory.py`）与第 10 章发布门禁（`app/p6_release.py`）
 
 - **MEM-01（错误归因）**：`TaskService._fail` 与 `MemoryStore.record_evidence` 严格区分 `actor`（`student`/`agent`/`template`/`environment`）；非学生错误绝不创建薄弱点候选，也不修改 `learning_state`。
-- **MEM-02（掌握证据）** 四维量化仅采纳 `memory.practice` 的本机判题。答疑、生成、自评和旧记录不进入实测得分。按题号去重，只有独立通过先修题再通过独立变式才能确认迁移。提示、错题与历史成绩不发给模型。
+- **MEM-02（学习行为画像）** 四维画像依据学生发起的学习行为记录。答疑、诊断、设计分别进入对应维度，AI 生成单独记录为工具使用行为并计 0 分，逐项审阅生成结果才计入 AI 协作与审查分。画像不再通过内置题目判分，也不把 AI 输出当作学生独立掌握。
 - **MEM-03（防复活删除与开关）**：`memory.delete` 与 `memory.reset` 调用 `_purge_run_memory_cache` 同步清除历史 `runs.result` 中缓存的 `context.memory_hints`，防止重启恢复后从 checkpoint 复活；关闭 `memory_enabled` 后停止新增跨任务画像（保留项目文件、快照、课程与密钥）。
 - **REL-01 / REL-02（发布预检与外部适配器）**：`release.check` 与 `release.export` 核查 `index.html`、相对断链、外链引用、敏感凭据扫描（`paths.sensitive_kinds`）、UTF-8 编码与素材许可（标 `unknown` 仍保留提醒），导出目录（含 `SOURCE_MANIFEST.json`）绝不含密钥或学习画像；`release.adapters` 如实返回 `AssetSearch.search`、`ImageGenerate.generate`、`Deployment.publish` 为 `not_configured`。

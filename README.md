@@ -29,6 +29,7 @@
 
 | 文档 | 说明 |
 |---|---|
+| [apps/web/README.md](apps/web/README.md) | 可实际学习和编辑项目的网页版，以及 Docker Compose 部署指南 |
 | [apps/showcase/README.md](apps/showcase/README.md) | 项目官网、工作台演示与静态服务器部署 |
 | [docs/README.md](docs/README.md) | 文档总索引（活跃文档、架构设计基线、第三方许可与阶段归档说明） |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | 终端用户手册：安装、三栏工作台、实时预览、终端与 Git、13 角色协作、红蓝 Diff、学习画像与发布 |

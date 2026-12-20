@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { invoke, listen, isWeb, requestId } from './transport';
 import * as monaco from 'monaco-editor';
 import editorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import htmlWorker from 'monaco-editor/language/html/html.worker.js?worker';
@@ -31,6 +30,7 @@ import {
   type ProviderCollection,
   type RestoreDiff,
   type Snapshot,
+  type TerminalExecResult,
 } from './types';
 
 type ThemeMode = 'system' | 'light' | 'dark';
@@ -558,7 +558,7 @@ export default function Workbench() {
   const [selectedRoleId, setSelectedRoleId] = useState('environment');
   const [roleSwitchSignal, setRoleSwitchSignal] = useState(0);
 
-  const [viewMode, setViewMode] = useState<'code' | 'split' | 'preview'>('code');
+  const [viewMode, setViewMode] = useState<'code' | 'split' | 'preview'>(isWeb ? 'split' : 'code');
   const [themeMode, setThemeMode] = useState<ThemeMode>(readThemeMode);
   const [systemDark, setSystemDark] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches)
@@ -627,10 +627,25 @@ export default function Workbench() {
     [curriculum, selectedAssignmentId]
   );
 
-  const currentSandboxId = useMemo(() => {
-    const match = /[\\/]sandboxes[\\/](P(?:0[1-9]|1[0-3]))$/i.exec(project?.root || '');
-    return match ? match[1].toUpperCase() : null;
-  }, [project?.root]);
+  function extractSandboxId(root?: string | null, sandboxBase?: string | null): string | null {
+    if (!root) return null;
+    const defaultMatch = /[\\/]sandboxes[\\/](P(?:0[1-9]|1[0-3]))$/i.exec(root);
+    if (defaultMatch) return defaultMatch[1].toUpperCase();
+    if (sandboxBase) {
+      const normBase = sandboxBase.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+      const normRoot = root.replace(/\\/g, '/').replace(/\/+$/, '');
+      if (normRoot.toLowerCase().startsWith(`${normBase}/`)) {
+        const tail = normRoot.slice(normBase.length + 1);
+        if (/^P(?:0[1-9]|1[0-3])$/i.test(tail)) return tail.toUpperCase();
+      }
+    }
+    return null;
+  }
+
+  const currentSandboxId = useMemo(
+    () => extractSandboxId(project?.root, toolsCfg.effective_sandbox_root || toolsCfg.sandbox_root),
+    [project?.root, toolsCfg.effective_sandbox_root, toolsCfg.sandbox_root]
+  );
 
   function report(text: string, error = false) {
     setNotice(text);
@@ -818,12 +833,21 @@ export default function Workbench() {
     return current;
   }
 
-  async function openRecent(id: string, path?: string, checkLeave = true, currOverride?: CurriculumInfo) {
+  async function openRecent(
+    id: string,
+    path?: string,
+    checkLeave = true,
+    currOverride?: CurriculumInfo,
+    sandboxBaseOverride?: string
+  ) {
     if (checkLeave && !canLeave()) return;
     const current = await refreshProject(id);
-    const sbMatch = /[\\/]sandboxes[\\/](P(?:0[1-9]|1[0-3]))$/i.exec(current.root || '');
-    if (sbMatch) {
-      syncAssignmentSelection(sbMatch[1].toUpperCase(), currOverride || curriculum);
+    const sbId = extractSandboxId(
+      current.root,
+      sandboxBaseOverride ?? (toolsCfg.effective_sandbox_root || toolsCfg.sandbox_root)
+    );
+    if (sbId) {
+      syncAssignmentSelection(sbId, currOverride || curriculum);
     }
     try {
       setGitInfo(await rpc('git.detect', { project_id: id }));
@@ -852,8 +876,16 @@ export default function Workbench() {
     }
   }
 
-  function syncAssignmentSelection(assignmentId: string, currData: CurriculumInfo | null) {
+  function syncAssignmentSelection(
+    assignmentId: string,
+    currData: CurriculumInfo | null,
+    preferredRoleId?: string
+  ) {
     setSelectedAssignmentId(assignmentId);
+    if (preferredRoleId) {
+      setSelectedRoleId(preferredRoleId);
+      return;
+    }
     const assign = currData?.assignments.find((a) => a.id === assignmentId);
     if (assign) {
       const ch = currData?.chapters.find((c) => c.chapter_id === assign.chapter_id);
@@ -892,12 +924,22 @@ export default function Workbench() {
 
     await syncEvents();
     if (initial.workspace && initial.projects.some((p) => p.project_id === initial.workspace!.project_id)) {
-      await openRecent(initial.workspace.project_id, initial.workspace.path, false, curr);
+      await openRecent(
+        initial.workspace.project_id,
+        initial.workspace.path,
+        false,
+        curr,
+        tCfg.effective_sandbox_root || tCfg.sandbox_root
+      );
     } else {
       try {
         setGitInfo(await rpc('git.detect', {}));
       } catch {}
-      report('独立项目沙盒与 13 位专业角色已就绪；可载入项目沙盒，或新建/打开本地目录。');
+      report(
+        isWeb
+          ? '独立项目沙盒与 13 位专业角色已就绪；可在右侧下拉框选择项目，或新建/上传目录。'
+          : '独立项目沙盒与 13 位专业角色已就绪；可在右侧下拉框选择项目，或新建/打开本地目录。'
+      );
     }
   }
 
@@ -947,29 +989,49 @@ export default function Workbench() {
     };
   }, []);
 
-  async function saveFile() {
+  async function persistCurrentFile(): Promise<{
+    projectName: string;
+    path: string;
+    warnings: string[];
+  } | null> {
     const f = fileRef.current;
     const p = projectRef.current;
-    if (!f || !p || !editor.current) return;
+    if (!f || !p || !editor.current) return null;
     const text = editor.current.getValue();
-    const result = await rpc<{ revision: string; warnings: string[] }>('file.save', {
+    if (text === baseRef.current) return null;
+    const result = await rpc<{ revision: string; hash: string; warnings: string[] }>('file.save', {
       project_id: p.project_id,
       path: f.path,
       text,
       base_hash: f.hash,
       expected_revision: f.revision,
       encoding: f.encoding,
-      operation_id: crypto.randomUUID(),
+      operation_id: requestId(),
     });
     localStorage.removeItem(draftKey(p.project_id, f.path));
+    baseRef.current = text;
+    if (fileRef.current?.project_id === p.project_id && fileRef.current?.path === f.path) {
+      const nextFile = { ...f, revision: result.revision, hash: result.hash };
+      fileRef.current = nextFile;
+      setFile(nextFile);
+    }
+    setDirty(false);
+    return { projectName: p.name, path: f.path, warnings: result.warnings };
+  }
+
+  async function saveFile() {
+    const p = projectRef.current;
+    if (!p) return;
+    const saved = await persistCurrentFile();
+    if (!saved) return;
     await refreshProject(p.project_id);
-    await loadFile(p.project_id, f.path, false);
+    await loadFile(p.project_id, saved.path, false);
     await refreshLivePreview(p.project_id);
     report(
-      result.warnings.length
+      saved.warnings.length
         ? '已保存；检测到疑似敏感信息，导出前请移除。'
         : '已保存并创建安全快照，实时预览已刷新。',
-      result.warnings.length > 0
+      saved.warnings.length > 0
     );
   }
 
@@ -1025,11 +1087,9 @@ export default function Workbench() {
     });
   }
 
-  async function handleOpenSandbox(assignmentId: string) {
-    if (!canLeave()) return;
-    const isReset = currentSandboxId === assignmentId;
+  async function handleResetSandbox(assignmentId: string) {
+    if (currentSandboxId !== assignmentId) return;
     if (
-      isReset &&
       !window.confirm(`确定将 ${assignmentId} 独立沙盒重置为初始模板吗？系统会在重置前自动保存安全快照。`)
     ) {
       return;
@@ -1043,9 +1103,9 @@ export default function Workbench() {
         project: Project;
       }>('curriculum.open_sandbox', {
         assignment_id: assignmentId,
-        reset: isReset,
+        reset: true,
       });
-      if (isReset && res.project?.project_id) {
+      if (res.project?.project_id) {
         const prefix = draftKey(res.project.project_id, '');
         for (const k of Object.keys(localStorage)) {
           if (k.startsWith(prefix)) localStorage.removeItem(k);
@@ -1053,17 +1113,18 @@ export default function Workbench() {
       }
       syncAssignmentSelection(assignmentId, curriculum);
       await openRecent(res.project.project_id, undefined, false);
-      if (isReset) {
-        report(`已重置 ${assignmentId} 独立沙盒（${res.paths.join('、')}），重置前安全快照已保存。`);
-      } else {
-        report('');
-      }
+      report(`已重置 ${assignmentId} 独立沙盒（${res.paths.join('、')}），重置前安全快照已保存。`);
     });
   }
 
   async function handleOpenExternal(target: 'editor' | 'explorer' | 'browser', relPath?: string) {
     const p = projectRef.current;
     if (!p) return;
+    if (isWeb && target === 'browser') {
+      if (livePreview) window.open(livePreview.url, '_blank', 'noopener,noreferrer');
+      else report('当前项目没有可预览的 HTML 页面。', true);
+      return;
+    }
     await operation(async () => {
       const res = await rpc<{ opened: boolean; target: string; executable?: string; url?: string }>(
         'workspace.open_external',
@@ -1101,7 +1162,8 @@ export default function Workbench() {
     const p = projectRef.current;
     if (!p) return;
     await operation(async () => {
-      await rpc('terminal.exec', { project_id: p.project_id, command: 'git add .', cwd_rel: '' });
+      const result = await rpc<TerminalExecResult>('terminal.exec', { project_id: p.project_id, command: 'git add .', cwd_rel: '' });
+      if (result.exit_code !== 0) throw result.stderr || 'Git 暂存失败';
       await handleRefreshGit();
       report('已暂存全部更改 (git add .)。');
     });
@@ -1112,12 +1174,14 @@ export default function Workbench() {
     if (!p) return;
     const safeMsg = message.replace(/"/g, '\\"');
     await operation(async () => {
-      await rpc('terminal.exec', { project_id: p.project_id, command: 'git add .', cwd_rel: '' });
-      await rpc('terminal.exec', {
+      const staged = await rpc<TerminalExecResult>('terminal.exec', { project_id: p.project_id, command: 'git add .', cwd_rel: '' });
+      if (staged.exit_code !== 0) throw staged.stderr || 'Git 暂存失败';
+      const committed = await rpc<TerminalExecResult>('terminal.exec', {
         project_id: p.project_id,
         command: `git commit -m "${safeMsg}"`,
         cwd_rel: '',
       });
+      if (committed.exit_code !== 0) throw committed.stderr || committed.stdout || 'Git 提交失败';
       await handleRefreshGit();
       await syncEvents();
       report(`已提交：${message}`);
@@ -1484,7 +1548,7 @@ export default function Workbench() {
       const imported = await rpc<{ path: string }>('asset.import', {
         project_id: p.project_id,
         expected_revision: p.revision,
-        operation_id: crypto.randomUUID(),
+        operation_id: requestId(),
         location_token: selected.token,
         author,
         license,
@@ -1498,8 +1562,65 @@ export default function Workbench() {
     return importedPath;
   }
 
-  function handleSelectAssignment(assignmentId: string) {
-    syncAssignmentSelection(assignmentId, curriculum);
+  async function handleSelectAssignment(assignmentId: string, preferredRoleId?: string) {
+    if (!assignmentId) return;
+    if (currentSandboxId === assignmentId) {
+      syncAssignmentSelection(assignmentId, curriculum, preferredRoleId);
+      if (preferredRoleId) setRoleSwitchSignal((n) => n + 1);
+      return;
+    }
+    await operation(async () => {
+      let savedInfo: { projectName: string; path: string; warnings: string[] } | null = null;
+      const curProj = projectRef.current;
+      const curFile = fileRef.current;
+      if (curProj && curFile && editor.current && editor.current.getValue() !== baseRef.current) {
+        rememberDraft();
+        if (curProj.blocked) {
+          throw new Error('当前项目因未知外部修改已暂停写入，请先处理或恢复后再切换（草稿已保留）。');
+        }
+        savedInfo = await persistCurrentFile();
+      }
+      let res: {
+        status: string;
+        assignment_id: string;
+        paths: string[];
+        title: string;
+        project: Project;
+      };
+      try {
+        res = await rpc<{
+          status: string;
+          assignment_id: string;
+          paths: string[];
+          title: string;
+          project: Project;
+        }>('curriculum.open_sandbox', {
+          assignment_id: assignmentId,
+          reset: false,
+        });
+      } catch (err) {
+        if (savedInfo && curProj) {
+          await refreshProject(curProj.project_id).catch(() => {});
+          throw new Error(
+            `原项目「${savedInfo.projectName} / ${savedInfo.path}」已自动保存，但打开 ${assignmentId} 沙盒失败：${formatRpcError(err)}`
+          );
+        }
+        throw err;
+      }
+      await openRecent(res.project.project_id, undefined, false);
+      syncAssignmentSelection(assignmentId, curriculum, preferredRoleId);
+      if (preferredRoleId) setRoleSwitchSignal((n) => n + 1);
+      const savedNote = savedInfo
+        ? savedInfo.warnings.length
+          ? `已自动保存「${savedInfo.projectName} / ${savedInfo.path}」（检测到疑似敏感信息，导出前请移除），`
+          : `已自动保存「${savedInfo.projectName} / ${savedInfo.path}」，`
+        : '';
+      const loadedNote =
+        res.status === 'created'
+          ? `已创建并载入 ${assignmentId} 独立沙盒（${res.paths.length} 个初始文件）。`
+          : `已切换至 ${assignmentId} 独立沙盒（保留原有修改）。`;
+      report(savedNote + loadedNote, Boolean(savedInfo?.warnings.length));
+    });
   }
 
   // A full-screen preview hides Monaco with display:none. Reveal only after React
@@ -1630,19 +1751,19 @@ export default function Workbench() {
 
   return (
     <div
-      className={`workbench-shell${
+      className={`workbench-shell${isWeb ? ' web-workbench' : ''}${
         resizing ? ` is-resizing ${resizing === 'terminal' ? 'is-resizing-row' : 'is-resizing-col'}` : ''
       }`}
     >
       <header
         className="topbar"
         onMouseDown={(e) => {
-          if (e.button !== 0) return;
+          if (isWeb || e.button !== 0) return;
           if ((e.target as HTMLElement).closest('button, input, select, a, .no-drag')) return;
           void invoke<boolean>('window_control', { action: 'drag' }).catch(() => {});
         }}
         onDoubleClick={(e) => {
-          if ((e.target as HTMLElement).closest('button, input, select, a, .no-drag')) return;
+          if (isWeb || (e.target as HTMLElement).closest('button, input, select, a, .no-drag')) return;
           void invoke<boolean>('window_control', { action: 'toggle_maximize' })
             .then((v) => setIsMaximized(Boolean(v)))
             .catch(() => {});
@@ -1650,7 +1771,7 @@ export default function Workbench() {
       >
         <div className="brand" title={PRODUCT_TITLE}>
           <span className="logo" role="img" aria-label={PRODUCT_TITLE}>
-            <img src={effectiveTheme === 'dark' ? '/logo-dark.svg' : '/logo-light.svg'} width={26} height={26} alt="" />
+            <img src={effectiveTheme === 'dark' ? './logo-dark.svg' : './logo-light.svg'} width={26} height={26} alt="" />
           </span>
           <h1>astep-agent</h1>
         </div>
@@ -1755,7 +1876,7 @@ export default function Workbench() {
           </div>
         </nav>
 
-        <div className="win-controls" aria-label="窗口控制">
+        {!isWeb && <div className="win-controls" aria-label="窗口控制">
           <button
             type="button"
             className="win-btn"
@@ -1802,7 +1923,7 @@ export default function Workbench() {
               <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" strokeWidth="1.2" />
             </svg>
           </button>
-        </div>
+        </div>}
       </header>
 
       <div
@@ -1847,7 +1968,7 @@ export default function Workbench() {
             if (canLeave()) setDialog('file');
           }}
           onImportAsset={() => void handleImportLocalAsset()}
-          onInitStarter={() => void handleOpenSandbox(selectedAssignmentId)}
+          onResetSandbox={() => void handleResetSandbox(selectedAssignmentId)}
           onOpenExternal={(t, rel) => void handleOpenExternal(t, rel)}
           onRefreshGit={handleRefreshGit}
           onStageAllGit={handleStageAllGit}
@@ -1903,7 +2024,7 @@ export default function Workbench() {
                   全屏预览
                 </button>
               </div>
-              <button
+              {!isWeb && <button
                 type="button"
                 className="mini-btn"
                 disabled={busy || !project}
@@ -1911,7 +2032,7 @@ export default function Workbench() {
                 onClick={() => void handleOpenExternal('editor', file?.path)}
               >
                 外置编辑器
-              </button>
+              </button>}
               <button
                 type="button"
                 className="mini-btn"
@@ -1919,7 +2040,7 @@ export default function Workbench() {
                 title="在外置浏览器打开实时预览"
                 onClick={() => void handleOpenExternal('browser')}
               >
-                外置预览
+                {isWeb ? '新标签页预览' : '外置预览'}
               </button>
               <button
                 type="button"
@@ -2029,7 +2150,7 @@ export default function Workbench() {
                               project_id: p.project_id,
                               snapshot_id: restore.snapshot_id,
                               confirm_token: restore.confirm_token,
-                              operation_id: crypto.randomUUID(),
+                              operation_id: requestId(),
                             });
                             setRestore(null);
                             await refreshProject(p.project_id);
@@ -2179,7 +2300,7 @@ export default function Workbench() {
                       disabled={!project}
                       onClick={() => void handleOpenExternal('browser')}
                     >
-                      外置打开
+                      {isWeb ? '新标签页' : '外置打开'}
                     </button>
                   </div>
                 </div>
@@ -2191,6 +2312,7 @@ export default function Workbench() {
                       src={livePreview.url}
                       title="实时本地预览"
                       className="live-iframe"
+                      sandbox={isWeb ? 'allow-scripts' : undefined}
                       style={vpWidth > 0 ? { width: `${vpWidth}px`, maxWidth: '100%' } : { width: '100%' }}
                     />
                   ) : (
@@ -2242,7 +2364,7 @@ export default function Workbench() {
 
           <div className="center-footer">
             <span>{dirty ? '未保存修改已暂存为本地草稿' : ''}</span>
-            <span>{livePreview ? `实时预览 ${livePreview.origin}` : '实时预览待机'}</span>
+            <span>{livePreview ? (isWeb ? '实时预览已连接' : `实时预览 ${livePreview.origin}`) : '实时预览待机'}</span>
           </div>
         </main>
 
@@ -2267,13 +2389,13 @@ export default function Workbench() {
           selectedRoleId={selectedRoleId}
           roleSwitchSignal={roleSwitchSignal}
           currentSandboxId={currentSandboxId}
-          onSelectAssignment={handleSelectAssignment}
+          onSelectAssignment={(aid) => void handleSelectAssignment(aid)}
           onSelectRole={setSelectedRoleId}
           onOpenRoleMap={() => {
             setRoleFilter('all');
             setDialog('roles');
           }}
-          onInitStarter={(aid) => void handleOpenSandbox(aid)}
+          onResetSandbox={(aid) => void handleResetSandbox(aid)}
           onImportAsset={handleImportLocalAsset}
           onSelectProjectFile={handleSelectFile}
           onLocateSource={locateSource}
@@ -2360,7 +2482,7 @@ export default function Workbench() {
                       disabled={busy}
                       onClick={() => void operation(async () => setParent(await select('project_parent')))}
                     >
-                      选择目录
+                      {isWeb ? '使用工作区' : '选择目录'}
                     </button>
                   </div>
                 </div>
@@ -2404,7 +2526,7 @@ export default function Workbench() {
                       disabled={busy}
                       onClick={() => void operation(async () => setParent(await select('project_derive')))}
                     >
-                      选择派生目录
+                      {isWeb ? '使用工作区' : '选择派生目录'}
                     </button>
                   </div>
                 </div>
@@ -2456,7 +2578,7 @@ export default function Workbench() {
                         text: '',
                         base_hash: null,
                         expected_revision: p.revision,
-                        operation_id: crypto.randomUUID(),
+                        operation_id: requestId(),
                         encoding: 'utf-8',
                       });
                       setDialog(null);
@@ -2481,13 +2603,13 @@ export default function Workbench() {
                   >
                     模型 API 设置
                   </button>
-                  <button
+                  {!isWeb && <button
                     type="button"
                     className={settingsTab === 'tools' ? 'active' : ''}
                     onClick={() => setSettingsTab('tools')}
                   >
                     自定义编辑器与预览浏览器
-                  </button>
+                  </button>}
                   <button
                     type="button"
                     className={settingsTab === 'appearance' ? 'active' : ''}
@@ -2976,10 +3098,8 @@ export default function Workbench() {
                                   className="role-switch-btn"
                                   title={`切换到 ${targetAssignmentId} 并使用「${r.short_title}」`}
                                   onClick={() => {
-                                    setSelectedAssignmentId(targetAssignmentId);
-                                    setSelectedRoleId(r.id);
-                                    setRoleSwitchSignal((n) => n + 1);
                                     setDialog(null);
+                                    void handleSelectAssignment(targetAssignmentId, r.id);
                                   }}
                                 >
                                   切至 {targetAssignmentId} 并使用

@@ -1,8 +1,8 @@
-.lp-stack, .lp-exercise, .lp-options, .lp-rows { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lp-stack, .lp-rows { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .lp-profile { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 2px 5px 12px 1px; }
-.lp-profile, .lp-coach { font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; color: var(--text-primary); }
-.lp-profile p, .lp-coach p { margin: 3px 0; white-space: pre-wrap; }
-.lp-profile small, .lp-coach small { color: var(--text-secondary); font-size: 11px; }
+.lp-profile { font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; color: var(--text-primary); }
+.lp-profile p { margin: 3px 0; white-space: pre-wrap; }
+.lp-profile small { color: var(--text-secondary); font-size: 11px; }
 .lp-label, .lp-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .lp-label { justify-content: space-between; }
 .lp-label span { color: var(--text-secondary); font-size: 11px; }
@@ -19,15 +19,11 @@
 .response-extras .answer-log:not([open]) { flex: 0 0 auto; margin-left: auto; }
 .response-extras > details[open] { flex-basis: 100%; }
 .response-extras:has(.lp-coach:not([open])) .answer-log:not([open]) { padding-block: 11px; }
-.lp-coach, .lp-course, .lp-exercise { padding: 8px 0; border-top: 1px solid var(--border-subtle); }
-.lp-coach summary, .lp-profile summary { cursor: pointer; color: var(--accent-text); padding-block: 3px; }
-.lp-options button { padding: 7px; white-space: normal; text-align: left; font-size: 12px; overflow-wrap: anywhere; }
+.lp-course { padding: 8px 0; border-top: 1px solid var(--border-subtle); }
+.lp-profile summary { cursor: pointer; color: var(--accent-text); padding-block: 3px; }
 .lp-stack button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
-.lp-exercise textarea, .lp-exercise input:not([type="checkbox"]) { width: 100%; box-sizing: border-box; padding: 7px; min-width: 0;
-  background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: 5px; }
-.lp-exercise textarea { font: 12px/1.55 Consolas, monospace; resize: vertical; }
-.lp-feedback { color: var(--accent-text); }
-.lp-feedback[data-outcome="success"] { color: var(--ok-text); }
-.lp-feedback[data-outcome="error"] { color: var(--warn-text); }
+.lp-behavior-note { color: var(--text-secondary); }
+.lp-activity-detail { border-top: 1px solid var(--border-subtle); padding-top: 8px; }
+.lp-activity { padding: 7px 0; border-top: 1px solid var(--border-subtle); }
 .records-pane .tiny-tabs, .records-pane .sub-head { flex-wrap: wrap; }
 .records-pane .mem-item-head code { overflow-wrap: anywhere; min-width: 0; }

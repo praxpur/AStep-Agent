@@ -19,6 +19,9 @@ from .practice_bank import DIMENSIONS, Item
 
 ACTORS = frozenset({"student", "agent", "template", "environment"})
 ASSISTANCE_LEVELS = frozenset({"independent", "hint", "partial_generation", "full_generation"})
+ACTIVITY_TYPES = frozenset({
+    "question_answering", "diagnosis", "design", "ai_generation", "ai_review", "legacy_practice",
+})
 STATE_VALUES = frozenset({"unobserved", "needs_practice", "with_hint", "independent", "transfer_verified"})
 CANDIDATE_STATUSES = frozenset({"pending", "confirmed", "rejected"})
 DEFAULT_PROFILE = "default"
@@ -79,6 +82,9 @@ class MemoryStore:
         assignment_id: str = "",
         item: Item | None = None,
         profile_id: str = DEFAULT_PROFILE,
+        activity_type: str = "",
+        score: int = 0,
+        dimension: str = "",
     ) -> dict[str, Any]:
         """记录一条结构化学习证据，并按 MEM-01 / MEM-02 规则更新候选与状态。"""
         if actor not in ACTORS:
@@ -89,21 +95,27 @@ class MemoryStore:
             raise Fault("INVALID_PARAMS", "knowledge_id 必须是限长文本")
         if not isinstance(observation, str) or not observation:
             raise Fault("INVALID_PARAMS", "observation 不能为空")
+        if activity_type and activity_type not in ACTIVITY_TYPES:
+            raise Fault("INVALID_PARAMS", f"不支持的 activity_type: {activity_type}")
+        if type(score) is not int or score < 0 or score > 2:
+            raise Fault("INVALID_PARAMS", "score 必须是 0-2 的整数")
 
         if outcome not in {"observed", "success", "error"}:
             raise Fault("INVALID_PARAMS", "无效的学习结果")
         if not self.is_enabled(profile_id):
             return {"evidence_id": None, "memory_enabled": False, "candidate_created": False}
         evidence_id = uuid.uuid4().hex
-        dimension = item.dimension if item else ""
+        dimension = dimension or (item.dimension if item else "")
+        if dimension and dimension not in DIMENSIONS:
+            raise Fault("INVALID_PARAMS", f"不支持的 dimension: {dimension}")
         with self.db:
             self.db.execute(
                 "INSERT INTO learning_evidence(id,profile_id,project_id,run_id,knowledge_id,actor,"
-                "assistance_level,observation,source_ref,created_at,outcome,dimension,assignment_id,item_id) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "assistance_level,observation,source_ref,created_at,outcome,dimension,assignment_id,item_id,"
+                "activity_type,score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (evidence_id, profile_id, project_id, run_id, knowledge_id, actor, assistance_level,
                  observation[:1000], source_ref[:500], time.time(), outcome, dimension, assignment_id,
-                 item.id if item else ""),
+                 item.id if item else "", activity_type, score),
             )
             created = False
             if actor == "student" and outcome != "observed":

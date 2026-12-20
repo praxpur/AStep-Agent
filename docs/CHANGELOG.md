@@ -87,6 +87,7 @@
 
 ### P6 个性化学习记忆与第 10 章发布（已合并基线）
 - SQLite v7 迁移新增 `profiles`、`learning_evidence`、`memory_candidates`、`learning_state`；
+- SQLite v10 迁移新增学习行为证据的 `activity_type` 与 `score` 字段，画像评分改为依据学生学习行为，不再依赖内置做题；
 - 落地 `MEM-01`（AI/环境错误不归因给学生）、`MEM-02`（AI 完整生成最高只记 `with_hint`）、`MEM-03`（删除/清空同步抹除 `runs.result` 提示缓存防复活）；
 - 实现第 10 章全站链接/外链/敏感信息/素材许可检查、静态发布导出及未配置外部适配器诚实状态（`REL-01`/`REL-02`）；
 - 新增前端「学习记忆与发布」视图模块（`apps/desktop/src/memory.tsx`）。

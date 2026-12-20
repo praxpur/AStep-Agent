@@ -91,7 +91,7 @@ export function Workbench() {
         <div className="workbench-titlebar">
           <div className="window-dots" aria-hidden="true"><i /><i /><i /></div>
           <span>唐代诗人专题站</span>
-          <span className="demo-label">交互演示</span>
+          <a className="demo-launch" href="/workbench/">打开在线工作台 →</a>
         </div>
         <Tabs name="demo" label="工作台演示模式" tabs={demoTabs} active={tab} onChange={setTab} />
 
@@ -236,7 +236,7 @@ export function Workbench() {
           <span>HTML <span aria-hidden="true">·</span> CSS <span aria-hidden="true">·</span> JS</span>
         </div>
       </div>
-      <p className="demo-caption">工作台交互示例 · 内置演示数据</p>
+      <p className="demo-caption">工作台交互示例 · 内置演示数据 · <a href="/workbench/">进入完整工作台 →</a></p>
     </>
   );
 }

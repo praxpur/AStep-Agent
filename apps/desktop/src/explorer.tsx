@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { isWeb } from './transport';
 import type { FileItem, GitInfo, Project } from './types';
 
 type TreeNode = {
@@ -41,7 +42,7 @@ type Props = {
   onSelectFile: (file: FileItem) => void;
   onNewFile: () => void;
   onImportAsset: () => void;
-  onInitStarter: () => void;
+  onResetSandbox: () => void;
   onOpenExternal: (target: 'editor' | 'explorer', relPath?: string) => void;
   onRefreshGit: () => Promise<void>;
   onStageAllGit: () => Promise<void>;
@@ -141,7 +142,7 @@ export default function ProjectExplorer({
   onSelectFile,
   onNewFile,
   onImportAsset,
-  onInitStarter,
+  onResetSandbox,
   onOpenExternal,
   onRefreshGit,
   onStageAllGit,
@@ -238,8 +239,8 @@ export default function ProjectExplorer({
               <button type="button" className="mini-btn" title="新建本地项目" disabled={busy || !ready} onClick={onCreateProject}>
                 ＋新建
               </button>
-              <button type="button" className="mini-btn" title="打开本地项目目录" disabled={busy || !ready} onClick={onOpenProject}>
-                打开
+              <button type="button" className="mini-btn" title={isWeb ? '选择并上传项目目录' : '打开本地项目目录'} disabled={busy || !ready} onClick={onOpenProject}>
+                {isWeb ? '上传' : '打开'}
               </button>
               {project && (
                 <button type="button" className="mini-btn" title="从当前项目派生独立副本（P11/P12）" disabled={busy || !ready} onClick={onDeriveProject}>
@@ -288,26 +289,18 @@ export default function ProjectExplorer({
               <button type="button" className="tool-chip" disabled={busy || !project} title="导入本地图片、音视频或字体素材" onClick={onImportAsset}>
                 ＋素材
               </button>
-              <button
-                type="button"
-                className="tool-chip accent"
-                disabled={busy || !ready || !activeAssignmentId}
-                title={
-                  activeAssignmentId && currentSandboxId === activeAssignmentId
-                    ? `重置 ${activeAssignmentId} 独立沙盒为初始模板（修改前自动保留快照）`
-                    : activeAssignmentId
-                    ? `打开 ${activeAssignmentId} 独立项目沙盒`
-                    : '选择课程项目'
-                }
-                onClick={onInitStarter}
-              >
-                {activeAssignmentId && currentSandboxId === activeAssignmentId
-                  ? `重置${activeAssignmentId}`
-                  : activeAssignmentId
-                  ? `${activeAssignmentId}沙盒`
-                  : '项目沙盒'}
-              </button>
-              <button
+              {activeAssignmentId && currentSandboxId === activeAssignmentId && (
+                <button
+                  type="button"
+                  className="tool-chip accent"
+                  disabled={busy || !ready}
+                  title={`重置 ${activeAssignmentId} 独立沙盒为初始模板（修改前自动保留快照）`}
+                  onClick={onResetSandbox}
+                >
+                  {`重置${activeAssignmentId}`}
+                </button>
+              )}
+              {!isWeb && <button
                 type="button"
                 className="tool-chip"
                 disabled={busy || !project}
@@ -315,7 +308,7 @@ export default function ProjectExplorer({
                 onClick={() => onOpenExternal('explorer', activePath || undefined)}
               >
                 目录
-              </button>
+              </button>}
             </div>
 
             <div className="explorer-tree-head">

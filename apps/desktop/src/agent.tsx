@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, requestId } from './transport';
 import { AnswerBody, Inline, Prose, type SourceLocation } from './answer_body';
 import { StreamingAnswer } from './answer_code';
 import { promptsForIntent } from './quick_prompts';
 import { formatRpcError } from './errors';
-import { LocalCoach } from './learning_profile';
 import RecordsMemoryRelease, { type TaskRunSummary } from './memory';
 import { RoleAvatar, RoleIcon, getRoleTheme } from './role_icons';
 import type { ReviewDecision, ReviewUnit } from './proposal_review';
@@ -129,7 +128,7 @@ type Props = {
   onSelectAssignment: (assignmentId: string) => void;
   onSelectRole: (roleId: string) => void;
   onOpenRoleMap: () => void;
-  onInitStarter: (assignmentId: string) => void;
+  onResetSandbox: (assignmentId: string) => void;
   onImportAsset?: (opts?: { author?: string; license?: string }) => Promise<string | null>;
   onSelectProjectFile?: (file: FileItem) => void;
   onLocateSource: (projectId: string, source: SourceLocation) => void;
@@ -396,7 +395,7 @@ export default function AgentPanel({
   onSelectAssignment,
   onSelectRole,
   onOpenRoleMap,
-  onInitStarter,
+  onResetSandbox,
   onImportAsset,
   onSelectProjectFile,
   onLocateSource,
@@ -727,7 +726,7 @@ export default function AgentPanel({
       const result = await rpc<{path: string}>('image.import', {
         project_id: project.project_id,
         draft_id: imageDraft.id,
-        operation_id: crypto.randomUUID(),
+        operation_id: requestId(),
         author: assetAuthor.trim() || 'AI生成',
         license: assetLicense.trim() || 'unknown',
       });
@@ -1064,10 +1063,15 @@ export default function AgentPanel({
         <div className="context-row">
           <select
             aria-label="切换项目"
-            disabled={!curriculum}
-            value={activeAssignment?.id || selectedAssignmentId}
+            disabled={!curriculum || !ready || busy}
+            value={currentSandboxId || ''}
             onChange={(e) => onSelectAssignment(e.target.value)}
           >
+            {!currentSandboxId && (
+              <option value="" disabled>
+                选择并载入课程项目…
+              </option>
+            )}
             {(curriculum?.assignments || []).map((a) => (
               <option key={a.id} value={a.id}>
                 {a.id} · {a.title}
@@ -1083,21 +1087,17 @@ export default function AgentPanel({
           <div className="scene-brief">
             <div className="brief-title">
               <strong>{activeAssignment.title}</strong>
-              <button
-                type="button"
-                className="mini-btn primary"
-                disabled={disabled}
-                title={
-                  currentSandboxId === activeAssignment.id
-                    ? `重置 ${activeAssignment.id} 独立沙盒为初始模板（修改前自动保留快照）`
-                    : `载入 ${activeAssignment.id} 独立项目沙盒`
-                }
-                onClick={() => onInitStarter(activeAssignment.id)}
-              >
-                {currentSandboxId === activeAssignment.id
-                  ? `重置 ${activeAssignment.id} 沙盒`
-                  : `载入 ${activeAssignment.id} 沙盒`}
-              </button>
+              {currentSandboxId === activeAssignment.id && (
+                <button
+                  type="button"
+                  className="mini-btn"
+                  disabled={disabled}
+                  title={`重置 ${activeAssignment.id} 独立沙盒为初始模板（修改前自动保留快照）`}
+                  onClick={() => onResetSandbox(activeAssignment.id)}
+                >
+                  重置 {activeAssignment.id} 沙盒
+                </button>
+              )}
             </div>
             <small className="muted">
               独立沙盒 · {chapter?.title || activeAssignment.chapter_id} · 关键决策 {activeAssignment.required_decisions.length} 项
@@ -1508,7 +1508,7 @@ export default function AgentPanel({
                     {taskBusy
                       ? '角色协作执行中…'
                       : !project
-                      ? '请先载入项目沙盒或打开本地项目'
+                      ? '请先选择课程项目或打开本地项目'
                       : activeRole?.id === 'tutor'
                       ? '向答疑导师提问'
                       : `由「${activeRole?.short_title || '智能体'}」执行${intentLabelForRole(activeRole?.id, intent)}`}
@@ -1840,11 +1840,6 @@ export default function AgentPanel({
                   )}
 
                   <div className="response-extras">
-                  {activeStatus.status === 'completed' && activeStatus.assignment_id === activeAssignment?.id &&
-                    activeStatus.project_id === project?.project_id && activeStatus.role_id !== 'asset' && (
-                      <LocalCoach key={'coach-' + activeStatus.run_id} assignment={activeStatus.assignment_id}
-                        projectId={activeStatus.project_id} disabled={disabled} />
-                    )}
                   {(traceNodes.length > 0 || activeStatus.budget?.used) && (
                     <details className="answer-log" key={'log-' + activeStatus.run_id}>
                       <summary>执行详情</summary>

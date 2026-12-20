@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './transport';
 import { LearningProfile, type Portrait } from './learning_profile';
 import { formatRpcError } from './errors';
 import { RoleAvatar, getRoleTheme } from './role_icons';
@@ -30,6 +30,8 @@ type EvidenceItem = {
   observation: string;
   item_id?: string;
   outcome?: string;
+  activity_type?: string;
+  score?: number;
   created_at: number;
 };
 
@@ -104,6 +106,14 @@ const ASSIST_LABEL: Record<string, string> = {
   hint: '提示辅助',
   partial_generation: '局部生成',
   full_generation: '完整生成',
+};
+
+const ACTIVITY_LABEL: Record<string, string> = {
+  question_answering: '提问答疑',
+  diagnosis: '问题诊断',
+  design: '方案设计',
+  ai_generation: 'AI 生成',
+  ai_review: 'AI 结果审查',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -385,7 +395,7 @@ export default function RecordsMemoryRelease({
           <div className="sub-head">
             <div className="tiny-tabs">
               <button type="button" className={memSection === 'profile' ? 'active' : ''}
-                onClick={() => setMemSection('profile')}>四维评价</button>
+                onClick={() => setMemSection('profile')}>学习行为</button>
               <button
                 type="button"
                 className={memSection === 'candidates' ? 'active' : ''}
@@ -566,7 +576,9 @@ export default function RecordsMemoryRelease({
                   <div key={ev.id} className="mem-item">
                     <div className="mem-item-head">
                       <span className="badge">{ACTOR_LABEL[ev.actor] || ev.actor}</span>
+                      {ev.activity_type && <span className="badge">{ACTIVITY_LABEL[ev.activity_type] || ev.activity_type}</span>}
                       <span className="badge kind">{ASSIST_LABEL[ev.assistance_level] || ev.assistance_level}</span>
+                      {ev.activity_type && <span className="badge kind">{ev.score ?? 0} 分</span>}
                       <code>{ev.knowledge_id}</code>
                       <button
                         type="button"

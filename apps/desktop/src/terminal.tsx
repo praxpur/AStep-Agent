@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { invoke, listen, requestId, isWeb } from './transport';
 import { formatRpcError } from './errors';
 import { rpc, type GitInfo, type Project, type TerminalExecResult } from './types';
 
@@ -255,9 +254,9 @@ export default function TerminalDrawer({
   async function spawnTerminal(shell: ShellKind) {
     shellCountersRef.current[shell] += 1;
     const num = shellCountersRef.current[shell];
-    const title = shell === 'cmd' ? `CMD ${num}` : `PowerShell ${num}`;
+    const title = isWeb ? `项目终端 ${num}` : shell === 'cmd' ? `CMD ${num}` : `PowerShell ${num}`;
     const cwd = project?.root || '';
-    const tabId = crypto.randomUUID();
+    const tabId = requestId();
 
     if (tauriMode) {
       try {
@@ -487,7 +486,7 @@ export default function TerminalDrawer({
                 fallbackEntries: [
                   ...t.fallbackEntries.slice(-79),
                   {
-                    id: crypto.randomUUID(),
+                    id: requestId(),
                     command: raw,
                     stdout: res.stdout,
                     stderr: res.stderr,
@@ -512,7 +511,7 @@ export default function TerminalDrawer({
                 fallbackEntries: [
                   ...t.fallbackEntries.slice(-79),
                   {
-                    id: crypto.randomUUID(),
+                    id: requestId(),
                     command: raw,
                     stdout: '',
                     stderr: msg,
@@ -633,7 +632,7 @@ export default function TerminalDrawer({
                     }}
                   >
                     <span className={`shell-tag ${tab.shell}`}>
-                      {tab.shell === 'cmd' ? 'CMD' : 'PS'}
+                      {isWeb ? 'WEB' : tab.shell === 'cmd' ? 'CMD' : 'PS'}
                     </span>
                     <span>{tab.title}</span>
                   </button>
@@ -651,7 +650,7 @@ export default function TerminalDrawer({
             })}
           </div>
           <div className="terminal-new-group">
-            <select
+            {!isWeb && <select
               aria-label="选择终端类型"
               className="terminal-shell-select"
               value={newShell}
@@ -659,11 +658,11 @@ export default function TerminalDrawer({
             >
               <option value="powershell">PowerShell</option>
               <option value="cmd">CMD</option>
-            </select>
+            </select>}
             <button
               type="button"
               className="mini-btn"
-              title={`新建 ${newShell === 'cmd' ? 'CMD' : 'PowerShell'} 终端`}
+              title={isWeb ? '新建项目终端' : `新建 ${newShell === 'cmd' ? 'CMD' : 'PowerShell'} 终端`}
               onClick={() => void spawnTerminal(newShell)}
             >
               ＋新建终端
@@ -672,8 +671,8 @@ export default function TerminalDrawer({
           <span className="terminal-cwd" title={activeTab?.cwd || project?.root || '默认目录'}>
             {activeTab?.cwd || project?.root || '默认目录'}
           </span>
-          <span className="terminal-hint" title="这是你本机的系统终端，由你自己操作；智能体不会在此执行命令，其文件修改必须经 Diff 确认。">
-            系统终端 · AI 不会在此执行命令
+          <span className="terminal-hint" title={isWeb ? '支持项目目录浏览和常用本地 Git 命令。' : '这是你本机的系统终端，由你自己操作；智能体不会在此执行命令，其文件修改必须经 Diff 确认。'}>
+            {isWeb ? '项目终端 · 支持常用 Git 指令' : '系统终端 · AI 不会在此执行命令'}
           </span>
         </div>
 
@@ -791,7 +790,7 @@ export default function TerminalDrawer({
                 <div key={entry.id} className="terminal-entry">
                   <div className="terminal-cmd-line">
                     <span className="terminal-prompt">
-                      {activeTab.shell === 'cmd' ? 'CMD>' : 'PS>'}
+                      {isWeb ? 'WEB>' : activeTab.shell === 'cmd' ? 'CMD>' : 'PS>'}
                     </span>
                     <code>{entry.command}</code>
                     <span className={`terminal-rc ${entry.exitCode === 0 ? 'ok' : 'err'}`}>
@@ -807,7 +806,7 @@ export default function TerminalDrawer({
           </div>
           <div className="terminal-input-row">
             <span className="terminal-prompt">
-              {activeTab?.shell === 'cmd'
+              {isWeb ? `${activeTab?.cwdRel || 'WEB'}>` : activeTab?.shell === 'cmd'
                 ? `${activeTab.cwdRel || 'CMD'}>`
                 : activeTab?.cwdRel
                 ? `PS ${activeTab.cwdRel}>`

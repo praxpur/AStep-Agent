@@ -20,6 +20,8 @@ if (-not (Get-Command cargo.exe -ErrorAction SilentlyContinue) -and (Test-Path -
   if (-not $env:RUSTUP_TOOLCHAIN -and (Test-Path -LiteralPath (Join-Path $rustup "toolchains/$stable/bin/rustc.exe"))) {
     $env:RUSTUP_TOOLCHAIN = $stable
   }
+} elseif (-not (Get-Command cargo.exe -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath "C:\Users\ritno\.cargo\bin\cargo.exe")) {
+  $env:PATH = "C:\Users\ritno\.cargo\bin;$env:PATH"
 }
 if (-not (Get-Command cargo.exe -ErrorAction SilentlyContinue)) {
   throw "Cargo is unavailable. Install the project's Rust MSVC toolchain or supply -BuildTools."
@@ -30,6 +32,7 @@ if (-not $env:CARGO_HOME -and (Test-Path -LiteralPath (Join-Path $cargoCache "re
 }
 
 $vcvars = Join-Path $BuildTools "VC/Auxiliary/Build/vcvars64.bat"
+if (-not (Test-Path -LiteralPath $vcvars)) { $vcvars = "C:/BuildTools/VC/Auxiliary/Build/vcvars64.bat" }
 if (Test-Path -LiteralPath $vcvars -PathType Leaf) {
   cmd.exe /c ('"{0}" >nul && set' -f $vcvars) | ForEach-Object {
     if ($_ -match '^([^=]+)=(.*)$') {
@@ -43,3 +46,4 @@ Set-Location -LiteralPath $repo
 $config = Join-Path $repo "apps/desktop/src-tauri/tauri.dev.conf.json"
 npm.cmd run desktop -- dev --config "$config"
 exit $LASTEXITCODE
+

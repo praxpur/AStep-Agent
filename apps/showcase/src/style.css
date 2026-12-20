@@ -137,6 +137,9 @@ h1, h2, h3, h4, p, figure { margin: 0; }
 .window-dots i:nth-child(2) { background: #e0a294; }
 .window-dots i:nth-child(3) { background: #b9a4ec; }
 .demo-label { color: #d9c9ff; font-size: .76rem; }
+.demo-launch { display: inline-flex; align-items: center; padding: .24rem .62rem; border-radius: .42rem; background: #6538c9; color: #fff; font-size: .75rem; font-weight: 600; text-decoration: none; white-space: nowrap; transition: background .15s; }
+.demo-launch:hover { background: #7b4ee0; color: #fff; }
+.demo-section-cta { margin-top: 1rem; }
 .demo-tabs { display: flex; padding-inline: .48rem; border-bottom: 1px solid #453b51; }
 .demo-tabs button { padding: .63rem .75rem; color: #c7badb; font-size: .85rem; white-space: nowrap; }
 .demo-tabs button[aria-selected='true'], .demo-tabs button:hover { color: #efe6ff; background: #282038; }
@@ -172,6 +175,8 @@ h1, h2, h3, h4, p, figure { margin: 0; }
 .workbench-status { background: #2b2240; padding: .5rem .75rem; color: #e3d6f5; font: .76rem var(--mono); }
 .workbench-status i { display: inline-block; width: .42rem; height: .42rem; border-radius: 50%; background: #a6e7b9; margin-inline-end: .25rem; }
 .demo-caption { text-align: center; margin-top: .75rem; color: #675779; font-size: .83rem; }
+.demo-caption a { color: #6538c9; font-weight: 600; text-decoration: none; }
+.demo-caption a:hover { text-decoration: underline; }
 
 .assistant-stage, .diff-stage { padding: .92rem; }
 .assistant-person { display: flex; align-items: center; gap: .55rem; }
@@ -341,6 +346,7 @@ h1, h2, h3, h4, p, figure { margin: 0; }
 [data-theme='dark'] .hero-workbench, [data-theme='dark'] .hero-assistance { border-color: #5c496d; }
 [data-theme='dark'] .hero-assistance { background: #2c213e; color: #e7d6fc; }
 [data-theme='dark'] .hero-visual figcaption, [data-theme='dark'] .demo-caption { color: var(--muted); }
+[data-theme='dark'] .demo-caption a { color: #d6bfff; }
 [data-theme='dark'] .scope, [data-theme='dark'] .scope > div + div { border-color: var(--line); }
 [data-theme='dark'] .scope strong, [data-theme='dark'] .workflow-note strong { color: #d2b5fd; }
 [data-theme='dark'] .scope span, [data-theme='dark'] .role-buttons button { color: #ede4f6; }

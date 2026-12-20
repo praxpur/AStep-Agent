@@ -308,7 +308,7 @@ flowchart TD
 
 - `MemoryStore` 通过三条硬规则约束学习画像更新：
   1. **MEM-01（错误不冤枉学生）**：`actor` 为 `agent`、`environment` 或 `template` 的失败事件绝不记入学生薄弱点候选；
-  2. **MEM-02（掌握证据）** [四维评价与本地助教](LEARNING_PROFILE.md)只使用内置题库的本机判题结果。生成、人工记录和学生自评不计入实测分。个性化练习在回答下方显示，画像和已确认提醒不送入模型。
+  2. **MEM-02（学习行为画像）** [学习行为画像](LEARNING_PROFILE.md)依据学生发起的答疑、诊断、设计、AI 生成和 AI 结果审查记录。AI 生成记为 0 分并单独标识工具使用，逐项审阅生成结果才计入 AI 协作与审查分。画像不再提供内置题目判分，画像和已确认提醒不送入模型。
   3. **MEM-03（彻底遗忘与关闭生效）**：删除学习证据、候选或掌握状态时同步清理摘要及历史 `runs` 中的 `context.memory_hints` 缓存，防止记忆从运行检查点中复活。
 
 ---
@@ -317,5 +317,5 @@ flowchart TD
 
 对照 [AUDIT_AND_ROADMAP.md](AUDIT_AND_ROADMAP.md) 与 [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)，当前已完成第 1、2、3 批全部整改，仍存在以下明确边界待第 4、5 批继续完善：
 
-1. **教学评测与归因闭环（第 4 批）**：除 `P09` 外其余项目尚缺自动 DOM/交互功能评分量规；`TaskService.record_evidence` 只记活动，四维量化由 `memory.practice` 触发；`release_preflight_check` 待补充 CSS `url(...)` 本地断链检查。
+1. **教学评测与归因闭环（第 4 批）**：学生画像已经改为学习行为分，仍需要课堂试点校准行为分与教学成效的关系；`release_preflight_check` 待补充 CSS `url(...)` 本地断链检查。
 2. **桌面端工程化（第 5 批）**：Monaco 编辑器尚未接入基于 `CompiledPolicy` 的实时波浪线诊断标记（`setModelMarkers`）；前端巨石文件拆包与跨平台非 Windows 终端/凭据适配待推进。

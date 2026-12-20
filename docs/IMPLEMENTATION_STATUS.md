@@ -133,13 +133,13 @@ Rust `agent_request`白名单与`packages/contracts/request.schema.json`已补�
 - **SQLite v7 与学习记忆引擎**（`services/agent/app/storage.py`、`services/agent/app/memory.py`）：
   - 迁移 v7 新增 `profiles`、`learning_evidence`、`memory_candidates`、`learning_state`（含 `.before-v6.sqlite` 自动备份）。
   - **MEM-01（错误归因）**：`TaskService` 在 `_fail`/`record_evidence` 中严格区分 `actor`（`student`/`agent`/`template`/`environment`），AI 或环境失败绝不生成学生薄弱点候选。
-  - **MEM-02（掌握证据）**：`assistance_level == "full_generation"`（AI 完整生成成功）最高只记 `with_hint`，绝不自动标为 `independent`；只有同一知识点在至少两次独立任务中出现学生自身错误才形成薄弱点候选。
+  - **MEM-02（学习行为画像）**：画像依据学生发起的答疑、诊断、设计、AI 生成与 AI 结果审查行为。AI 完整生成记为 0 分，逐项审阅生成结果才计入 AI 协作与审查分，绝不把 AI 输出标为学生独立掌握。
   - **MEM-03（删除与禁用）**：支持确认/编辑/拒绝/单条删除与一键清空记忆，并同步抹除历史 `runs.result` 中的 `context.memory_hints` 缓存，防止从 checkpoint 复活；关闭 `memory_enabled` 后停止新增跨任务画像。
 - **第 10 章综合发布与外部适配器**（`services/agent/app/p6_release.py`、`roles/p6_roles.py`）：
   - 注册 `release`、`review` 角色与第 10 章综合策略 `p6_policy_for("ch10")`（以及 10 章 13 项目试行包构建器 `build_p6_course_package`）。
   - `release_preflight_check` 与 `export_release_bundle` 执行导出前站内相对链接、外链、编码、敏感信息与素材许可扫描，导出产物绝不含密钥与个人画像。
   - `external_adapters_status` 如实返回 `AssetSearch.search`、`ImageGenerate.generate`、`Deployment.publish` 为 `not_configured`（REL-02）并附手工静态发布指引。
-- **主干与界面接入**：新增 `memory.*` 与 `release.*` 12 项受控 RPC（Python、Rust `METHODS`/`select_path`、`request.schema.json`）；前端新增第 3 个主视图标签「学习记忆与发布」（`apps/desktop/src/memory.tsx`）。
+- **主干与界面接入**：提供学习证据、行为画像和发布检查受控 RPC（Python、Rust `METHODS`/`select_path`）；前端新增第 3 个主视图标签「学习记忆与发布」（`apps/desktop/src/memory.tsx`）。画像页已移除内置做题和本地助教练习入口。
 
 ### P6 整合后全量实测结果（P6 阶段实测）
 

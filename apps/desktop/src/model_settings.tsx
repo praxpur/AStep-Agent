@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, isWeb, requestId } from './transport';
 import { rpc, type Provider, type ProviderCollection } from './types';
 
 type Props = {
@@ -66,12 +66,12 @@ export default function ModelSettings({ collection, onCollection, busy, operatio
           </select>
         </label>
         <div className="actions">
-          <button type="button" disabled={busy} onClick={() => edit(adding ? collection.active : blank(crypto.randomUUID()))}>
+          <button type="button" disabled={busy} onClick={() => edit(adding ? collection.active : blank(requestId()))}>
             {adding ? '取消添加' : '添加模型'}
           </button>
         </div>
       </>}
-      <p className="muted">{adding ? '正在添加新模型，保存后启用。' : '每个模型单独保存地址、模型 ID 和 Windows 凭据。'} 切换模型不会清空项目或沙盒。</p>
+      <p className="muted">{adding ? '正在添加新模型，保存后启用。' : isWeb ? '每个模型单独保存地址、模型 ID 和 API 密钥，仅保存在你当前的独立工作区中。' : '每个模型单独保存地址、模型 ID 和 Windows 凭据。'} 切换模型不会清空项目或沙盒。</p>
       <label>API 地址
         <input aria-label="API地址" placeholder="https://example.com/v1 或 http://127.0.0.1:8045/v1"
           value={draft.base_url} disabled={busy} onChange={e => setDraft({ ...draft, base_url: e.target.value })} />
@@ -100,7 +100,7 @@ export default function ModelSettings({ collection, onCollection, busy, operatio
           })}>{adding ? '保存并启用' : '保存模型设置'}</button>
         <button type="button" disabled={busy || !valid} onClick={() => void operation(async () => {
           const saved = await save();
-          const id = crypto.randomUUID();
+          const id = requestId();
           setPendingId(id);
           const probe = await rpc<{ status?: string; latency_ms?: number; result?: { message?: string } }>('provider.probe', { id: saved.id }, id);
           setResult(`状态: ${probe.status || ''} · 延迟: ${probe.latency_ms ?? '-'}ms${probe.result?.message ? ' · 响应: ' + probe.result.message : ''}`);

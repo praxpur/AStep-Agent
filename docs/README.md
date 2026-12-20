@@ -8,7 +8,7 @@
 
 | 文档 | 适用读者 | 内容摘要 |
 |---|---|---|
-| [LEARNING_PROFILE.md](LEARNING_PROFILE.md) | 教师、学生、开发者 | 四维评价、题库覆盖、证据采集、量化与本地助教选题规则 |
+| [LEARNING_PROFILE.md](LEARNING_PROFILE.md) | 教师、学生、开发者 | 基于提问、诊断、设计、AI 生成与审查行为的四维画像评分规则 |
 | [USER_GUIDE.md](USER_GUIDE.md) | 学生、教师、体验用户 | 安装与升级保留机制、三栏 IDE 工作台、项目资源管理器与独立沙盒、实时回环预览与外部编辑器联动、内置终端与第 1 章 Git 部署、13 角色图谱与多轮协同、红蓝双栏 Diff、学习画像与第 10 章静态发布检查/导出 |
 | [BUILD_AND_DEV.md](BUILD_AND_DEV.md) | 开发者、构建与测试人员 | 锁定工具链版本、仓库目录树、前端/Rust/Python 分层测试命令、无窗口 UI 验证（`verify-workbench-ui.py`）、`build-windows.ps1` 可复现打包与 RPC 白名单维护红线 |
 | [ARCHITECTURE_AND_CONTRACTS.md](ARCHITECTURE_AND_CONTRACTS.md) | 架构师、核心研发、安全审计 | 进程与信任边界、6 项 Tauri IPC 命令、80 项 JSONL v1 后端方法目录、SQLite `v1`–`v9` 表结构与恢复机制、17 节点 LangGraph 编排与 AST/记忆契约 |

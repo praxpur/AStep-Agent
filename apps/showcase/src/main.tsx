@@ -127,7 +127,7 @@ function App() {
           </nav>
           <div className="header-actions">
             <ThemePicker />
-            <a className="button header-button" href="#demo">工作台演示</a>
+            <a className="button header-button" href="/workbench/">进入工作台</a>
           </div>
         </div>
       </header>
@@ -146,7 +146,7 @@ function App() {
                 <div className="hero-actions">
                   <a className="button button-primary" href="#features">了解项目</a>
                   <a className="button button-secondary" href="#architecture">技术架构</a>
-                  <a className="button button-secondary" href="#demo">查看操作演示</a>
+                  <a className="button button-secondary" href="/workbench/">进入网页工作台</a>
                 </div>
               </div>
               <figure className="hero-visual">
@@ -198,6 +198,7 @@ function App() {
               <p className="section-label">功能演示</p>
               <h2 id="demo-heading">看看 AI 建议如何变成代码改动</h2>
               <p>用一个唐诗网页做示例。先向助教提问、查看方案，再决定是否生成。生成后，分别审阅每行或每组关联改动。</p>
+              <p className="demo-section-cta"><a className="button button-primary" href="/workbench/">打开在线工作台 →</a></p>
             </div>
             <div className="workbench-wrap"><Workbench /></div>
           </div>
@@ -208,7 +209,7 @@ function App() {
       <footer className="site-footer">
         <div className="container footer-inner">
           <Brand />
-          <p>项目展示 · 完整工作台现提供 Windows 桌面版</p>
+          <p>项目展示 · 提供 Windows 桌面版与<a href="/workbench/">在线网页工作台</a></p>
           <a href="#top">返回顶部</a>
         </div>
       </footer>

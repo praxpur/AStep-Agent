@@ -25,7 +25,7 @@ WORKSPACE_METHODS={"knowledge.extract","knowledge.source","knowledge.chunks","kn
 # P3–P6 任务编排与章节工具：模型密钥仍只由主进程临时注入，UI 不能自带凭据。
 TASK_PARAMS={"task.start":{"project_id","installation_id","assignment_id","mode","intent","decisions","source_run_id","_api_key","_host_nonce","_provider"},"task.status":{"run_id"},"task.cancel":{"run_id"},"task.decide":{"run_id","decision_id","value","_api_key","_host_nonce","_provider"},"task.proposal":{"run_id"},"task.apply":{"run_id","proposal_id","confirm_token","review_decisions"},"task.runs":{"project_id"},"task.run":{"run_id"}}
 P4_P5_METHODS={"git.detect","git.status","project.derive","preview.responsive","preview.storage_verify","logic.run_cases"}
-P6_METHODS={"memory.list","memory.practice","memory.toggle","memory.record","memory.confirm","memory.reject","memory.edit","memory.state.set","memory.delete","memory.reset","release.check","release.adapters","release.export"}
+P6_METHODS={"memory.list","memory.toggle","memory.record","memory.confirm","memory.reject","memory.edit","memory.state.set","memory.delete","memory.reset","release.check","release.adapters","release.export"}
 WORKBENCH_METHODS={"curriculum.bootstrap","curriculum.init_starter","curriculum.open_sandbox","preview.live","workspace.tools.get","workspace.tools.save","workspace.open_external","git.setup","terminal.exec"}
 TASK_METHODS=set(TASK_PARAMS)
 IMAGE_METHODS={"image.generate","image.chunk","image.discard","image.import"}
@@ -180,18 +180,12 @@ async def dispatch(req,tasks,work):
             return {"portrait":data, "hints":work.memory.hints_for_context([data["knowledge_id"]],profile)}
         return work.memory.list_all(text_param(p,"profile_id",default="default",limit=64) or "default",
                                     text_param(p,"assignment_id",limit=32))
-    if m=="memory.practice":
-        from .assessment import practice
-        params_only(p,["project_id","item_id","action","answer","external_help","profile_id"])
-        return await practice(work, text_param(p,"project_id",limit=128), text_param(p,"item_id",limit=80),
-                              text_param(p,"action",limit=16), text_param(p,"answer",limit=6000),
-                              p.get("external_help",False), text_param(p,"profile_id",default="default",limit=64) or "default")
     if m=="memory.toggle":
         params_only(p,["enabled","profile_id"])
         if "enabled" not in p or type(p["enabled"]) is not bool:raise Fault("INVALID_PARAMS","enabled 必须是布尔值")
         return work.memory.set_enabled(p["enabled"],text_param(p,"profile_id",default="default",limit=64) or "default")
     if m=="memory.record":
-        params_only(p,["project_id","knowledge_id","actor","assistance_level","observation","outcome","run_id","source_ref","profile_id"])
+        params_only(p,["project_id","knowledge_id","actor","assistance_level","observation","outcome","run_id","source_ref","profile_id","activity_type","score","dimension","assignment_id"])
         return work.memory.record_evidence(
             project_id=text_param(p,"project_id",limit=128),
             knowledge_id=text_param(p,"knowledge_id",limit=128),
@@ -202,6 +196,10 @@ async def dispatch(req,tasks,work):
             run_id=p.get("run_id") if p.get("run_id") is None else text_param(p,"run_id",limit=128),
             source_ref=text_param(p,"source_ref",default="",limit=500),
             profile_id=text_param(p,"profile_id",default="default",limit=64) or "default",
+            activity_type=text_param(p,"activity_type",default="",limit=40),
+            score=p.get("score", 0),
+            dimension=text_param(p,"dimension",default="",limit=32),
+            assignment_id=text_param(p,"assignment_id",default="",limit=32),
         )
     if m=="memory.confirm":
         params_only(p,["candidate_id","profile_id"])

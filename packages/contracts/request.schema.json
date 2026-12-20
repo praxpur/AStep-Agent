@@ -77,7 +77,6 @@
         "preview.storage_verify",
         "logic.run_cases",
         "memory.list",
-        "memory.practice",
         "memory.toggle",
         "memory.record",
         "memory.confirm",

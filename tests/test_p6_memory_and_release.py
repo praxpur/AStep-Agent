@@ -61,7 +61,7 @@ def test_sqlite_v6_migrates_cleanly_to_current_with_backup(tmp_path):
     conn.close()
     work = Workspace(tmp_path, "host-mig")
     try:
-        assert work.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 9
+        assert work.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 10
         assert db_path.with_suffix(".before-v6.sqlite").exists()
         assert work.memory.is_enabled() is True
     finally:

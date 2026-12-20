@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, requestId } from './transport';
 
 export type FileItem = {
   path: string;
@@ -212,7 +212,7 @@ export type TerminalExecResult = {
 export async function rpc<T>(
   method: string,
   params: Record<string, unknown> = {},
-  id: string = crypto.randomUUID()
+  id: string = requestId()
 ): Promise<T> {
   return invoke<T>('agent_request', { request: { v: 1, id, method, params } });
 }

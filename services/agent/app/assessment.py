@@ -1,4 +1,4 @@
-"""四维形成性评价。所有分数由题库和可撤销的本地证据重建。"""
+"""基于学生学习行为的四维画像。题库练习接口仅保留兼容性，不参与画像评分。"""
 from __future__ import annotations
 
 import asyncio
@@ -15,6 +15,21 @@ ACTIONS = {
 LEVELS = {None: "尚无证据", 0: "待练习", 1: "提示后达成", 2: "独立达成"}
 FORMS = {"base": "基础", "parallel": "同类新题", "transfer": "换题复测"}
 
+ACTIVITY_DIMENSIONS = {
+    "question_answering": "concept",
+    "diagnosis": "debug",
+    "design": "implementation",
+    "ai_generation": "review",
+    "ai_review": "review",
+}
+ACTIVITY_LABELS = {
+    "question_answering": "提问答疑",
+    "diagnosis": "问题诊断",
+    "design": "方案设计",
+    "ai_generation": "AI 生成",
+    "ai_review": "AI 结果审查",
+}
+
 
 def topic_for(assignment, allowed, prerequisites):
     # 任务完成仅是活动记录。课程策略列表的顺序没有教学含义。
@@ -23,6 +38,78 @@ def topic_for(assignment, allowed, prerequisites):
         return target
     matches = [value for value in prerequisites if value in allowed]
     return matches[0] if len(matches) == 1 else assignment or "general"
+
+
+def activity_for_intent(intent: str) -> str:
+    return {
+        "explain": "question_answering",
+        "diagnose": "diagnosis",
+        "design": "design",
+        "generate": "ai_generation",
+    }.get(intent, "")
+
+
+def dimension_for_activity(activity_type: str) -> str:
+    return ACTIVITY_DIMENSIONS.get(activity_type, "")
+
+
+def _behavior_status(score: int | None, activity_type: str = "") -> str:
+    if score is None:
+        return "暂无学习行为"
+    if activity_type == "ai_generation" or score == 0:
+        return "使用过 AI 生成"
+    if activity_type == "question_answering":
+        return "主动提问答疑"
+    if activity_type == "ai_review":
+        return "完成 AI 结果审查"
+    return "主动学习行为"
+
+
+def _behavior_rows(db, profile: str, assignment: str | None = None):
+    sql = ("SELECT id,assignment_id,dimension,activity_type,score,assistance_level,observation,"
+           "created_at,run_id FROM learning_evidence WHERE profile_id=? AND actor='student' "
+           "AND activity_type!=''")
+    args = [profile]
+    if assignment:
+        sql += " AND assignment_id=?"
+        args.append(assignment)
+    return db.execute(sql + " ORDER BY created_at", args).fetchall()
+
+
+def _behavior_dimension(rows, dim: str):
+    selected = [row for row in rows if row["dimension"] == dim]
+    latest = selected[-1] if selected else None
+    score = sum(int(row["score"]) for row in selected)
+    max_score = len(selected) * 2
+    activity_counts = {}
+    for row in selected:
+        activity_counts[row["activity_type"]] = activity_counts.get(row["activity_type"], 0) + 1
+    return {
+        "id": dim,
+        "name": DIMENSIONS[dim],
+        "score": score,
+        "max_score": max_score,
+        "points": score,
+        "attempted": len(selected),
+        "available": len(selected),
+        "independent": sum(row["score"] == 2 for row in selected),
+        "assisted": sum(row["score"] == 1 for row in selected),
+        "ai_generated": activity_counts.get("ai_generation", 0),
+        "questions": activity_counts.get("question_answering", 0),
+        "activity_counts": activity_counts,
+        "latest": int(latest["score"]) if latest else None,
+        "status": _behavior_status(int(latest["score"]) if latest else None,
+                                   latest["activity_type"] if latest else ""),
+        "latest_activity": ACTIVITY_LABELS.get(latest["activity_type"], latest["activity_type"])
+        if latest else "",
+        "activities": [
+            {"id": row["id"], "activity_type": row["activity_type"],
+             "label": ACTIVITY_LABELS.get(row["activity_type"], row["activity_type"]),
+             "score": row["score"], "observation": row["observation"],
+             "created_at": row["created_at"], "run_id": row["run_id"]}
+            for row in reversed(selected[-20:])
+        ],
+    }
 
 
 def _points(row):
@@ -132,13 +219,26 @@ def _strategy(rows):
 def portrait(db, profile, assignment):
     if assignment not in TOPICS:
         raise Fault("INVALID_PARAMS", "未找到该课程项目的评价量规")
-    history = _history(db, profile)
-    rows = [_dimension(assignment, dim, history) for dim in DIMENSIONS]
-    course = [dict(name=name, id=dim, **_summary([i for i in BANK.values() if i.dimension == dim], history))
-              for dim, name in DIMENSIONS.items()]
+    rows = _behavior_rows(db, profile, assignment)
+    dimensions = [_behavior_dimension(rows, dim) for dim in DIMENSIONS]
+    course_rows = _behavior_rows(db, profile)
+    course = [_behavior_dimension(course_rows, dim) for dim in DIMENSIONS]
     knowledge, title = TOPICS[assignment]
-    return dict(assignment=assignment, knowledge_id=knowledge, title=title, dimensions=rows,
-                strategy=_strategy(rows), course=course)
+    latest = max(rows, key=lambda row: row["created_at"], default=None)
+    return dict(
+        assignment=assignment,
+        knowledge_id=knowledge,
+        title=title,
+        dimensions=dimensions,
+        course=course,
+        strategy={
+            "phase": "学习行为",
+            "action": "继续记录真实学习行为，系统会区分提问答疑、诊断、设计、AI 生成和 AI 结果审查。",
+            "focus": latest["dimension"] if latest else "concept",
+            "reason": "画像依据学生学习行为累计",
+            "item_id": None,
+        },
+    )
 
 
 async def practice(work, project, item_id, action, answer, external_help, profile="default"):

@@ -26,7 +26,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ..assessment import topic_for
+from ..assessment import activity_for_intent, dimension_for_activity, topic_for
 from ..curriculum import allowed_roles_for_chapter
 from ..git_assist import git_status_summary
 from ..paths import MEDIA_EXT, inside, is_reference_answer, sensitive_kinds
@@ -1341,6 +1341,8 @@ class TaskService:
             target_k = topic_for(assignment, k_ids, prereqs)
             is_gen = state.get("intent") == "generate"
             is_explain = state.get("intent") == "explain"
+            activity_type = activity_for_intent(state.get("intent", ""))
+            activity_dimension = dimension_for_activity(activity_type)
             wrote_code = is_gen and bool(output.get('paths'))
             try:
                 memory.record_evidence(
@@ -1358,6 +1360,41 @@ class TaskService:
                     ),
                     outcome="success" if wrote_code else "observed",
                 )
+                # 画像只记录学生实际采取的学习行为。AI 生成本身记为 0 分，
+                # 逐项审阅生成结果才形成可计入的审查行为，避免把模型产出冒充学生掌握。
+                if activity_type:
+                    memory.record_evidence(
+                        project_id=state["project_id"],
+                        run_id=state["run_id"],
+                        knowledge_id=target_k,
+                        assignment_id=assignment,
+                        actor="student",
+                        assistance_level="full_generation" if is_gen else "hint",
+                        observation=(
+                            "学生发起 AI 生成请求" if is_gen else
+                            "学生发起提问答疑" if is_explain else
+                            f"学生发起{activity_type}学习任务"
+                        ),
+                        outcome="observed",
+                        dimension=activity_dimension,
+                        activity_type=activity_type,
+                        score=0 if is_gen else 1,
+                    )
+                    review_decisions = state.get("review_decisions")
+                    if is_gen and isinstance(review_decisions, dict) and review_decisions:
+                        memory.record_evidence(
+                            project_id=state["project_id"],
+                            run_id=state["run_id"],
+                            knowledge_id=target_k,
+                            assignment_id=assignment,
+                            actor="student",
+                            assistance_level="independent",
+                            observation="学生逐项审阅 AI 生成结果并作出接受或拒绝决定",
+                            outcome="observed",
+                            dimension="review",
+                            activity_type="ai_review",
+                            score=2,
+                        )
             except Exception:
                 pass
         state["status"] = "running"
