@@ -68,8 +68,8 @@
   - 顶栏集成无边框窗口拖拽/最小化/最大化/关闭（`window_control`）与系统/亮色/暗色三态主题切换；
   - `tauri.conf.json` 默认窗口设为 `1200×700`（最小 `900×600`、`center: true`），`main.rs` 新增 `fit_main_window` / `compute_work_area_bounds` 按显示器 `work_area` 与 DPI 缩放钳位防任务栏遮挡，并补齐多尺寸亮色应用图标与 NSIS 安装器图标（`32x32.png`、`128x128.png`、`128x128@2x.png`、`icon.ico`）。
 - **端到端验证与全仓目录治理**：
-  - 新增统一无窗口三栏工作台 E2E 脚本 `scripts/verify-workbench-ui.py`（取代预重构阶段脚本 `scripts/archive/verify-*.py`）；
-  - 新增 [ARCHITECTURE_AND_CONTRACTS.md](ARCHITECTURE_AND_CONTRACTS.md) 与 ADR-003/ADR-004（[DECISIONS.md](DECISIONS.md)），12 份历史阶段文档归档至 `docs/archive/`，`artifacts/` 分区整理为根目录发行工件与 `releases/archive/`、`reports/`、`screenshots/`。
+  - 新增统一无窗口三栏工作台 E2E 脚本 `scripts/verify-workbench-ui.py`（取代预重构阶段旧 UI 脚本）；
+  - 新增 [ARCHITECTURE_AND_CONTRACTS.md](ARCHITECTURE_AND_CONTRACTS.md) 与 ADR-003/ADR-004（[DECISIONS.md](DECISIONS.md)），并清理/分区整理历史阶段文档与发行工件。
 
 ### P7 Windows 交付与验收加固（2026-11-17 基线）
 - **版本对齐与安装配置**：统一根 `package.json`、`apps/desktop/package.json`、`Cargo.toml`、`tauri.conf.json`、`pyproject.toml` 与 `system.health` 版本号为 `0.3.0`；更新桌面窗口标题与 NSIS `currentUser` 配置确认（卸载默认保留用户项目与应用数据）。
@@ -83,7 +83,7 @@
   - `storage.py` 优化迁移异常时自动关闭数据库句柄（避免 Windows 文件锁）并新增 `Database.restore_backup` 回滚方法；
   - `main.rs` 改进 sidecar 启动失败容错（记录启动错误供界面提示与重连，避免直接 panic 闪退）；
   - 抽取公共错误格式化工具 `apps/desktop/src/errors.ts` 统一友好中文报错。
-- **文档与验收矩阵**：补充用户手册、开发构建说明、课程维护说明、已知限制清单及 32 项验收矩阵报告（现归档于 [archive/P7_ACCEPTANCE_REPORT.md](archive/P7_ACCEPTANCE_REPORT.md)）。
+- **文档与验收矩阵**：补充用户手册、开发构建说明、课程维护说明与已知限制清单。
 
 ### P6 个性化学习记忆与第 10 章发布（已合并基线）
 - SQLite v7 迁移新增 `profiles`、`learning_evidence`、`memory_candidates`、`learning_state`；

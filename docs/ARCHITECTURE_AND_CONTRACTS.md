@@ -1,6 +1,6 @@
 # 系统架构与接口契约（v0.3.0）
 
-版本：`0.3.0` · 状态：现行权威基线（整合并取代 [archive/P1_CONTRACTS.md](archive/P1_CONTRACTS.md) 与 [archive/P3_CONTRACTS.md](archive/P3_CONTRACTS.md)） · 更新：2026-11-18
+版本：`0.3.0` · 状态：现行权威基线 · 更新：2026-11-18
 
 本文件汇总 astep-agent（分阶约束·渐进引导：多智能体协同的前端开发智能助学环境）`v0.3.0` 的进程与信任边界、11 项 Tauri 主进程 IPC、80 项 JSONL v1 后端受控方法（Rust `agent_request` 转发白名单 77 项）、SQLite v1–v10 存储契约、17 节点 LangGraph 编排内核、13 角色目录、AST 分章策略裁决与公平归因记忆系统。
 
@@ -222,11 +222,11 @@ specialist ◀──────────────────────
   - `css.py`（`tinycss2 1.5.1`）：空白 `properties` 返回 `POLICY_EMPTY_RULE`；拦截 `var()`、`env()`、`attr()`、`if()`、`random()`、`toggle()` 与外部 `url()`（标记 `CSS_UNKNOWN` 同等阻断）；`@` 规则按白名单递归裁决内部声明；忽略 `!important` 放行企图。
   - `js.py`（`esprima 4.0.1` + `POL-03` 反绕过）：保留大小写匹配；空 `node_types` 返回 `POLICY_EMPTY_RULE`；永久禁止 `WithStatement`/`DebuggerStatement`/`Import*` 与 `eval`/`Function`/`fetch`/`XMLHttpRequest`/`WebSocket`/`Worker`/`sessionStorage`/`indexedDB`/`window`/`globalThis`/`__proto__`/`constructor` 等 27 个硬禁标识；对 Ch07/08 受控全局 `document`、`localStorage` 阻断别名转存、解构、传参、计算属性及多轮字符串污点拼接绕过。
   - `patch.py`：路径规范化拦截盘符/UNC/`..`/隐藏文件，先判 `protected_files`（返回 `PATCH_PROTECTED`）与 `write_scopes`（返回 `PATCH_SCOPE_DENIED`），再按后缀分发 AST 裁决。
-- **第 3 章教材矛盾 C17 裁决**：第 3 章 13 个教材示例共用脚手架 `.sample { min-height: 32px; display: flow-root; }`，而正文 3.8 仅讲授 `display` 四值（`none`/`block`/`inline`/`inline-block`）。策略严格保持四值且不开放 `min-height`，剥离脚手架的教学正例 18/18 通过，原样文件 fail 固化为回归基线（见 [archive/P3_CH03_CORPUS.md](archive/P3_CH03_CORPUS.md)）。
+- **第 3 章教材矛盾 C17 裁决**：第 3 章 13 个教材示例共用脚手架 `.sample { min-height: 32px; display: flow-root; }`，而正文 3.8 仅讲授 `display` 四值（`none`/`block`/`inline`/`inline-block`）。策略严格保持四值且不开放 `min-height`，剥离脚手架的教学正例 18/18 通过，原样文件 fail 固化为回归基线。
 
 ### 6.2 课程包契约与内置装配
 
-课程包格式与双重来源机制详见 [COURSE_MAINTENANCE.md](COURSE_MAINTENANCE.md) 及 [archive/P2_COURSE_FORMAT.md](archive/P2_COURSE_FORMAT.md)。简要契约：
+课程包格式与双重来源机制详见 [COURSE_MAINTENANCE.md](COURSE_MAINTENANCE.md)。简要契约：
 
 - 原始课程包 `courses/frontend/package/`（`frontend.textbook@0.1.1-draft`）保持只读数据目录形态，导入后数据库 `policy_approval` 默认为 `not_approved`。
 - 独立项目初始文件夹目录 `courses/starters/P01..P13/`（打包后位于 `resources/agent/starters/`）支持直接放入或调整各项目初始文件（HTML/CSS/JS/图片/文档等），`curriculum.py`（`resolve_starters_root` / `_scan_starter_dir`）在装配与每次 `curriculum.open_sandbox` / `curriculum.init_starter` 时实时递归扫描目录热生效，免改 JSON 清单；媒体素材与第三方 `.min.` 压缩库按只读 `protected_files` 处理，`P08`/`P10`/`P12` 的只读模板自动兜底，`P01`/`P02`/`P04`/`P05`/`P06`/`P07` 缺入口时自动合成 `index.html`。

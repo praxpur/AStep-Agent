@@ -114,7 +114,7 @@
       "format": "docx",
       "path": "sources/ch01-body.docx",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第一章/第1章 -第一稿 - 11-4.docx",
+      "origin": "教材原稿/第一章/第1章 -第一稿 - 11-4.docx",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -123,7 +123,7 @@
       "format": "docx",
       "path": "sources/ch02-body.docx",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第2章  HTML标签 - 1026.docx",
+      "origin": "教材原稿/第二章/第2章  HTML标签 - 1026.docx",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -132,17 +132,8 @@
       "format": "docx",
       "path": "sources/toc.docx",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/本科目录+ai.docx",
+      "origin": "教材原稿/本科目录+ai.docx",
       "license_note": "用户提供教材，仅限本机学习使用"
-    },
-    {
-      "id": "gemini.draft",
-      "title": "第1-2章课程整理草稿（AI生成，待审阅）",
-      "format": "markdown",
-      "path": "sources/gemini-ch01-ch02-draft.md",
-      "material_state": "partial",
-      "origin": "AI（Gemini）整理草稿：D:/Codes/Projects/FrontendLearningAgent/docs/planning/前端学习智能体开发方案/外部草稿/ch01_ch02_curriculum_draft.json",
-      "license_note": "AI整理草稿，未经教材作者审阅，仅限本机学习使用"
     },
     {
       "id": "ch02.example01",
@@ -150,7 +141,7 @@
       "format": "html",
       "path": "sources/ch02-examples/01-structure.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/01-structure.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/01-structure.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -159,7 +150,7 @@
       "format": "html",
       "path": "sources/ch02-examples/02-syntax.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/02-syntax.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/02-syntax.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -168,7 +159,7 @@
       "format": "html",
       "path": "sources/ch02-examples/03-description.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/03-description.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/03-description.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -177,7 +168,7 @@
       "format": "html",
       "path": "sources/ch02-examples/04-containers.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/04-containers.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/04-containers.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -186,7 +177,7 @@
       "format": "html",
       "path": "sources/ch02-examples/05-text.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/05-text.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/05-text.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -195,7 +186,7 @@
       "format": "html",
       "path": "sources/ch02-examples/06-inline-text.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/06-inline-text.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/06-inline-text.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -204,7 +195,7 @@
       "format": "html",
       "path": "sources/ch02-examples/07-semantics.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/07-semantics.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/07-semantics.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -213,7 +204,7 @@
       "format": "html",
       "path": "sources/ch02-examples/08-images.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/08-images.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/08-images.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -222,7 +213,7 @@
       "format": "html",
       "path": "sources/ch02-examples/09-media.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/09-media.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/09-media.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -231,7 +222,7 @@
       "format": "html",
       "path": "sources/ch02-examples/10-iframe.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/10-iframe.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/10-iframe.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -240,7 +231,7 @@
       "format": "html",
       "path": "sources/ch02-examples/11-link-attributes.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/11-link-attributes.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/11-link-attributes.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -249,7 +240,7 @@
       "format": "html",
       "path": "sources/ch02-examples/12-link-types.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/12-link-types.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/12-link-types.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -258,7 +249,7 @@
       "format": "html",
       "path": "sources/ch02-examples/13-bookmarks.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/13-bookmarks.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/13-bookmarks.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -267,7 +258,7 @@
       "format": "html",
       "path": "sources/ch02-examples/14-table-basic.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/14-table-basic.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/14-table-basic.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -276,7 +267,7 @@
       "format": "html",
       "path": "sources/ch02-examples/15-table-merge.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/15-table-merge.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/15-table-merge.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -285,7 +276,7 @@
       "format": "html",
       "path": "sources/ch02-examples/16-table-accessibility.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/16-table-accessibility.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/16-table-accessibility.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -294,7 +285,7 @@
       "format": "html",
       "path": "sources/ch02-examples/17-form-submit.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/17-form-submit.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/17-form-submit.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -303,7 +294,7 @@
       "format": "html",
       "path": "sources/ch02-examples/18-input-controls.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/18-input-controls.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/18-input-controls.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -312,7 +303,7 @@
       "format": "html",
       "path": "sources/ch02-examples/19-form-validation.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/19-form-validation.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/19-form-validation.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     },
     {
@@ -321,7 +312,7 @@
       "format": "html",
       "path": "sources/ch02-examples/20-form-controls.html",
       "material_state": "available",
-      "origin": "D:/学习/前端教材/New/第二章/第二章配套/示例/20-form-controls.html",
+      "origin": "教材原稿/第二章/第二章配套/示例/20-form-controls.html",
       "license_note": "用户提供教材，仅限本机学习使用"
     }
   ],
@@ -445,7 +436,6 @@
     "sources/ch01-body.docx": "2fab629b7535a909aaf23602bcba984f5536ffc8dac2ef16abb4ccbf26cb7f05",
     "sources/ch02-body.docx": "c3f9aa55778716ebfd225b904e5653c938f34b87ab5b73cf6290a7be866b1072",
     "sources/toc.docx": "779a8e032c226842167cf1f619872b8a11670a94894303fdfc85c6cbf4455c3d",
-    "sources/gemini-ch01-ch02-draft.md": "9c7892c3b7d827098638edcf2dfb42f830917ec1774fb1207a5326599aae2b33",
     "sources/ch02-examples/01-structure.html": "13820d21b422f057ada22be4e5c6a20c8e40a81fb79caa73b854ab8dbdd529ac",
     "sources/ch02-examples/02-syntax.html": "087612a2d9a9f35fda06740a21c24f2fc94e04449b6dc34973465025c27d1b17",
     "sources/ch02-examples/03-description.html": "967d41daba43167f03bca6df6ddc1e99e7b09784e7b022c9cc6d09eb3bc28999",

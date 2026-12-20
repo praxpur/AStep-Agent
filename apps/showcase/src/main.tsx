@@ -12,6 +12,18 @@ import { Workbench } from './workbench';
 import './style.css';
 
 const projectName = '分阶约束·渐进引导：多智能体协同的前端开发智能助学环境';
+const GITHUB_REPO_URL = 'https://github.com/praxpur/AStep-Agent';
+const RELEASE_PAGE_URL = 'https://github.com/praxpur/AStep-Agent/releases/tag/v0.3.0';
+const WINDOWS_INSTALLER_URL =
+  'https://github.com/praxpur/AStep-Agent/releases/download/v0.3.0/FrontendLearningAgent-0.3.0-x64-setup.exe';
+
+function GitHubIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+    </svg>
+  );
+}
 
 const workflow = [
   { icon: 'environment', title: '领取项目', description: '载入当章实训，在项目模板里明确这次要做出什么。' },
@@ -126,6 +138,16 @@ function App() {
             <a href="#engineering">核心细节</a>
           </nav>
           <div className="header-actions">
+            <a
+              className="button header-button header-github"
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="访问 GitHub 开源仓库"
+            >
+              <GitHubIcon />
+              <span>GitHub</span>
+            </a>
             <ThemePicker />
             <a className="button header-button" href="/workbench/">进入工作台</a>
           </div>
@@ -144,9 +166,25 @@ function App() {
                 </h1>
                 <p className="hero-description">面向前端课程与自学的 AI 助学工作台。从写下第一行 HTML 到发布完整网站，在项目实训中练习编码、即时预览，并获得分章助教指导。</p>
                 <div className="hero-actions">
-                  <a className="button button-primary" href="#features">了解项目</a>
-                  <a className="button button-secondary" href="#architecture">技术架构</a>
-                  <a className="button button-secondary" href="/workbench/">进入网页工作台</a>
+                  <a className="button button-primary" href="/workbench/">打开在线工作台</a>
+                  <a
+                    className="button button-secondary"
+                    href={WINDOWS_INSTALLER_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Windows 桌面版 (v0.3.0)
+                  </a>
+                  <a
+                    className="button button-secondary button-with-icon"
+                    href={GITHUB_REPO_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <GitHubIcon />
+                    <span>GitHub 仓库</span>
+                  </a>
+                  <a className="button button-secondary" href="#features">了解项目</a>
                 </div>
               </div>
               <figure className="hero-visual">
@@ -205,11 +243,55 @@ function App() {
         </section>
         <ArchitectureSection />
         <EngineeringSection />
+        <section id="download" className="section download-section" aria-labelledby="download-heading">
+          <div className="container">
+            <div className="download-card">
+              <div className="download-copy">
+                <p className="section-label">下载与开源</p>
+                <h2 id="download-heading">本地桌面版与开源仓库</h2>
+                <p>支持离线优先的 Windows 桌面安装版，也可以直接在浏览器中打开在线工作台体验。</p>
+              </div>
+              <div className="download-links">
+                <a
+                  className="download-item download-item-primary"
+                  href={WINDOWS_INSTALLER_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <strong>下载 Windows 安装包 (.exe)</strong>
+                  <span>v0.3.0 · 约 334 MB · x64</span>
+                </a>
+                <a
+                  className="download-item"
+                  href={RELEASE_PAGE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <strong>Release 说明与 SHA256 校验</strong>
+                  <span>查看 v0.3.0 更新内容与校验摘要</span>
+                </a>
+                <a
+                  className="download-item"
+                  href={GITHUB_REPO_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <strong className="inline-icon"><GitHubIcon /><span>GitHub 开源仓库</span></strong>
+                  <span>praxpur/AStep-Agent</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
       <footer className="site-footer">
         <div className="container footer-inner">
           <Brand />
-          <p>项目展示 · 提供 Windows 桌面版与<a href="/workbench/">在线网页工作台</a></p>
+          <div className="footer-links">
+            <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+            <a href={WINDOWS_INSTALLER_URL} target="_blank" rel="noopener noreferrer">桌面版下载 (v0.3.0)</a>
+            <a href="/workbench/">在线网页工作台</a>
+          </div>
           <a href="#top">返回顶部</a>
         </div>
       </footer>

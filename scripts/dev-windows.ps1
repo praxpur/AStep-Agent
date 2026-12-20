@@ -1,4 +1,4 @@
-param([string]$BuildTools = "D:/appdata/BuildTools")
+param([string]$BuildTools = $env:VS_BUILDTOOLS)
 
 $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -10,18 +10,22 @@ if (-not (Test-Path -LiteralPath (Join-Path $repo "node_modules/@tauri-apps/cli"
   throw "Missing desktop dependencies. Run 'npm.cmd ci --ignore-scripts' first."
 }
 
-$rustRoot = Join-Path $BuildTools "Rust"
-$rustBin = Join-Path $rustRoot "cargo/bin"
-$rustup = Join-Path $rustRoot "rustup"
-$stable = "stable-x86_64-pc-windows-msvc"
-if (-not (Get-Command cargo.exe -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath (Join-Path $rustBin "cargo.exe"))) {
-  $env:PATH = "$rustBin;$env:PATH"
-  if (-not $env:RUSTUP_HOME) { $env:RUSTUP_HOME = $rustup }
-  if (-not $env:RUSTUP_TOOLCHAIN -and (Test-Path -LiteralPath (Join-Path $rustup "toolchains/$stable/bin/rustc.exe"))) {
-    $env:RUSTUP_TOOLCHAIN = $stable
+$userCargo = if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".cargo/bin" } else { "" }
+if ($BuildTools) {
+  $rustRoot = Join-Path $BuildTools "Rust"
+  $rustBin = Join-Path $rustRoot "cargo/bin"
+  $rustup = Join-Path $rustRoot "rustup"
+  $stable = "stable-x86_64-pc-windows-msvc"
+  if (-not (Get-Command cargo.exe -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath (Join-Path $rustBin "cargo.exe"))) {
+    $env:PATH = "$rustBin;$env:PATH"
+    if (-not $env:RUSTUP_HOME) { $env:RUSTUP_HOME = $rustup }
+    if (-not $env:RUSTUP_TOOLCHAIN -and (Test-Path -LiteralPath (Join-Path $rustup "toolchains/$stable/bin/rustc.exe"))) {
+      $env:RUSTUP_TOOLCHAIN = $stable
+    }
   }
-} elseif (-not (Get-Command cargo.exe -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath "C:\Users\ritno\.cargo\bin\cargo.exe")) {
-  $env:PATH = "C:\Users\ritno\.cargo\bin;$env:PATH"
+}
+if (-not (Get-Command cargo.exe -ErrorAction SilentlyContinue) -and $userCargo -and (Test-Path -LiteralPath (Join-Path $userCargo "cargo.exe"))) {
+  $env:PATH = "$userCargo;$env:PATH"
 }
 if (-not (Get-Command cargo.exe -ErrorAction SilentlyContinue)) {
   throw "Cargo is unavailable. Install the project's Rust MSVC toolchain or supply -BuildTools."
@@ -31,7 +35,7 @@ if (-not $env:CARGO_HOME -and (Test-Path -LiteralPath (Join-Path $cargoCache "re
   $env:CARGO_HOME = $cargoCache
 }
 
-$vcvars = Join-Path $BuildTools "VC/Auxiliary/Build/vcvars64.bat"
+$vcvars = if ($BuildTools) { Join-Path $BuildTools "VC/Auxiliary/Build/vcvars64.bat" } else { "C:/BuildTools/VC/Auxiliary/Build/vcvars64.bat" }
 if (-not (Test-Path -LiteralPath $vcvars)) { $vcvars = "C:/BuildTools/VC/Auxiliary/Build/vcvars64.bat" }
 if (Test-Path -LiteralPath $vcvars -PathType Leaf) {
   cmd.exe /c ('"{0}" >nul && set' -f $vcvars) | ForEach-Object {

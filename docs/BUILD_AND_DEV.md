@@ -115,15 +115,14 @@ Rust 单元测包含 3 项测试用例：
 2. `tests::work_area_centers_and_fits_above_taskbar_on_1280x800_hidpi`（`apps/desktop/src-tauri/src/main.rs`：1280×800 200% HiDPI 工作区居中与防任务栏遮挡测试）；
 3. `tests::work_area_clamps_tall_window_on_1080p_150pct`（`apps/desktop/src-tauri/src/main.rs`：1080p 150% 缩放超高窗口自动钳制测试）。
 
-若本机未将 Rust 或 MSVC 工具链加入全局 `PATH`（例如复用本机 `D:/Codes/Projects/readest/.build-tools` 中的 Rust `1.99.1` 编译器），需同时设置 `$env:PATH`、`$env:RUSTUP_HOME`、`$env:RUSTUP_TOOLCHAIN`（因仓库 `rust-toolchain.toml` 指定 `1.99.1`，而 `.build-tools/rustup` 内完整编译器位于 `stable-x86_64-pc-windows-msvc`）并导入 VS Build Tools 的 `vcvars64.bat`：
+若本机未将 Rust 或 MSVC 工具链加入全局 `PATH`，需先设置 `$env:PATH`、`$env:RUSTUP_HOME`、`$env:RUSTUP_TOOLCHAIN` 并导入 VS Build Tools 的 `vcvars64.bat`：
 
 ```powershell
-$ReadestTools = "D:\Codes\Projects\readest\.build-tools"
-$env:RUSTUP_HOME = "$ReadestTools\rustup"
+$env:RUSTUP_HOME = "<path-to-rustup>"
 $env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-msvc"
 $env:CARGO_HOME = "$PWD\.tools\cargo"
-$env:PATH = "$ReadestTools\rustup\toolchains\stable-x86_64-pc-windows-msvc\bin;$ReadestTools\cargo\bin;$env:PATH"
-$VcVars = "D:/appdata/BuildTools/VC/Auxiliary/Build/vcvars64.bat"
+$env:PATH = "<path-to-rust-bin>;$env:PATH"
+$VcVars = "<path-to-buildtools>/VC/Auxiliary/Build/vcvars64.bat"
 if (Test-Path -LiteralPath $VcVars) {
   cmd /c "`"$VcVars`" >nul && set" | ForEach-Object {
     if ($_ -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1], $matches[2], "Process") }
@@ -157,7 +156,7 @@ cargo.exe test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline
   ```
 
 ### 3.4 三栏 IDE 工作台无窗口端到端 UI 验证
-重构后的三栏 IDE 工作台由 `scripts/verify-workbench-ui.py` 负责端到端无窗口验收（历史 `P0–P7` 阶段 UI 验证脚本已归档至 `scripts/archive/`）。在完成 `npm.cmd run build` 后执行：
+重构后的三栏 IDE 工作台由 `scripts/verify-workbench-ui.py` 负责端到端无窗口验收。在完成 `npm.cmd run build` 后执行：
 
 ```powershell
 $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\.tools\browsers"
@@ -177,13 +176,13 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\.tools\browsers"
 ## 4. 可复现 Windows 完整打包流程
 
 ### 4.1 构建前置要求
-- Visual Studio Build Tools（含 MSVC x64 C++ 工具链，默认路径 `D:/appdata/BuildTools`）
+- Visual Studio Build Tools（含 MSVC x64 C++ 工具链，可通过 `-BuildTools` 或环境变量 `VS_BUILDTOOLS` 指定）
 - Rust `1.99.1` MSVC 与本仓库离线 Cargo 缓存（`.tools/cargo`）
 - Node.js `24.22.1`、项目 `.venv`（含 `PyInstaller 6.22.3`）以及 `.tools/browsers/chromium-1255`
 - 联网环境首次需准备 Tauri NSIS 与 WebView2 bootstrapper 缓存（默认位于 `%LOCALAPPDATA%\tauri`）
 
 ### 4.2 一键构建脚本
-`scripts/build-windows.ps1` 支持直接运行（若本机默认 `PATH` 缺少可用 `rustc`/`cargo`/`npm`，脚本会自动探测并只读复用 `D:/Codes/Projects/readest/.build-tools` 与本仓库 `.tools/cargo`），也可显式传入路径参数：
+`scripts/build-windows.ps1` 支持直接使用系统 `PATH` 中的工具链，也可显式传入路径参数：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 `
@@ -191,7 +190,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 `
   -RustBin "<path-to-rust-bin>" `
   -RustupHome "<path-to-rustup>" `
   -CargoHome "$PWD\.tools\cargo" `
-  -BuildTools "D:/appdata/BuildTools"
+  -BuildTools "<path-to-buildtools>"
 ```
 
 该脚本依次执行：

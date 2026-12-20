@@ -40,7 +40,13 @@ def test_web_http_workspaces_and_file_exchange(tmp_path, monkeypatch):
                     assert client.post("/api/login", json={"access_code": "test-access-code"}).status_code == 200
                 profile = rpc(first, "provider.list")["active"]
                 assert profile["secret_configured"] and "test-server-only-key" not in str(profile)
-                assert request(first, "provider.config.save").json()["error"]["code"] == "METHOD_DENIED"
+                # Per-workspace custom provider configuration is allowed and isolated between sessions.
+                saved_provider = rpc(first, "provider.config.save", id="primary",
+                                     base_url="https://custom.example/v1", model="first-model",
+                                     native_schema=True, secret="first-only-key", clear_secret=False)
+                assert saved_provider["secret_configured"] and "first-only-key" not in str(saved_provider)
+                assert rpc(first, "provider.list")["active"]["model"] == "first-model"
+                assert rpc(second, "provider.list")["active"]["model"] == "test-model"
                 assert request(first, "project.open", {"_authorized_path": str(tmp_path)}).json()["error"]["code"] == "METHOD_DENIED"
                 bad_upload = first.post("/api/grant/project_open", files={"files": ("demo/../escape.html", b"bad")})
                 assert bad_upload.status_code == 400

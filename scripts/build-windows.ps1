@@ -3,49 +3,22 @@ param(
   [string]$RustBin,
   [string]$RustupHome,
   [string]$CargoHome,
-  [string]$BuildTools = "D:/appdata/BuildTools"
+  [string]$BuildTools = $env:VS_BUILDTOOLS
 )
 $ErrorActionPreference = "Stop"
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if (-not $CargoHome -and (Test-Path -LiteralPath "$Repo/.tools/cargo")) {
   $CargoHome = "$Repo/.tools/cargo"
 }
-$ReadestTools = "D:/Codes/Projects/readest/.build-tools"
-$ReadestStableBin = "$ReadestTools/rustup/toolchains/stable-x86_64-pc-windows-msvc/bin"
-$rustcCmd = Get-Command rustc.exe -ErrorAction SilentlyContinue
-$rustcOk = $false
-if ($rustcCmd) {
-  Push-Location -LiteralPath $Repo
-  try {
-    & $rustcCmd.Source -V *> $null
-    if ($LASTEXITCODE -eq 0) { $rustcOk = $true }
-  } catch {} finally { Pop-Location }
-}
-if (-not $RustupHome -and -not $rustcOk -and (Test-Path -LiteralPath "$ReadestTools/rustup")) {
-  $RustupHome = "$ReadestTools/rustup"
-}
-if (-not $RustBin -and -not $rustcOk) {
-  if (Test-Path -LiteralPath "$ReadestStableBin/rustc.exe") {
-    $RustBin = "$ReadestStableBin;$ReadestTools/cargo/bin"
-  } elseif (Test-Path -LiteralPath "$ReadestTools/cargo/bin/cargo.exe") {
-    $RustBin = "$ReadestTools/cargo/bin"
-  }
-}
-if (-not $NodeDir -and -not (Get-Command npm.cmd -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath "$ReadestTools/node-v24.22.1-win-x64")) {
-  $NodeDir = "$ReadestTools/node-v24.22.1-win-x64"
-}
 if ($NodeDir) { $env:PATH = "$NodeDir;$env:PATH" }
 if ($RustBin) { $env:PATH = "$RustBin;$env:PATH" }
-if ($RustupHome) {
-  $env:RUSTUP_HOME = $RustupHome
-  if (($RustupHome -eq "$ReadestTools/rustup") -and -not $env:RUSTUP_TOOLCHAIN -and (Test-Path -LiteralPath "$ReadestStableBin/rustc.exe")) {
-    $env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-msvc"
-  }
-}
+if ($RustupHome) { $env:RUSTUP_HOME = $RustupHome }
 if ($CargoHome) { $env:CARGO_HOME = $CargoHome }
 # VS installation is reused; this process imports only compiler environment variables.
-$VcVars = Join-Path $BuildTools "VC/Auxiliary/Build/vcvars64.bat"
-if (Test-Path -LiteralPath $VcVars) { cmd /c "`"$VcVars`" >nul && set" | ForEach-Object { if ($_ -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1],$matches[2],"Process") } } }
+if ($BuildTools) {
+  $VcVars = Join-Path $BuildTools "VC/Auxiliary/Build/vcvars64.bat"
+  if (Test-Path -LiteralPath $VcVars) { cmd /c "`"$VcVars`" >nul && set" | ForEach-Object { if ($_ -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1],$matches[2],"Process") } } }
+}
 Set-Location -LiteralPath $Repo
 & npm.cmd ci --ignore-scripts
 if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }

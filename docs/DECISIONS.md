@@ -92,7 +92,7 @@ API密钥由Rust使用Windows Credential Manager保存；没有从UI读回密钥
    - 强制硬预算（单 run 至多 `12` 次模型调用、`30` 次工具调用、`2` 轮自修复、`64` 步、活跃时长 `900s`，等待学生选择/应用时冻结计时）、提案先入 `proposals` staging 经 HMAC `confirm_token` 二次确认再走 `Workspace.mutate` 幂等写入，进程崩溃后 `checkpoint.recover` 仅收敛状态而不重放未提交副作用（SQLite v6）。
 3. **AST 分章裁决、C17 矛盾裁决与 POL-03 反绕过（P3–P5）**：
    - 策略经 `compile_policy` 编译为不可变 `CompiledPolicy` 与 `canonical_hash`，`html5lib`/`tinycss2`/`esprima` 执行严格语法树裁决：空规则与 `unknown` 状态均等效阻断（fail-closed）；`judge_html` 显式传入 `css_rules`，不使用全局策略登记表以避免并发串策略。
-   - 裁决第 3 章教材矛盾 C17（13 个示例的 `.sample { min-height: 32px; display: flow-root; }` 与正文 3.8 四值冲突）：严格保留 `display` 四值且不放宽策略，剥离脚手架正例 18/18 通过，原样文件固化为回归测试（详见 [archive/P3_CH03_CORPUS.md](archive/P3_CH03_CORPUS.md)）。
+   - 裁决第 3 章教材矛盾 C17（13 个示例的 `.sample { min-height: 32px; display: flow-root; }` 与正文 3.8 四值冲突）：严格保留 `display` 四值且不放宽策略，剥离脚手架正例 18/18 通过，原样文件固化为回归测试。
    - 第 6–9 章升级 `policy/js.py` 保留标识符大小写并落实 `POL-03` 硬黑名单与别名/计算属性污点反绕过；所有生成 JS 用例（`logic.run_cases`）、三档视口检查（`preview.responsive`）与存储隔离验证（`preview.storage_verify`）均在嵌套 `WindowsJob` 包裹的独立 Chromium `--p5-worker` 中执行，绝不交由 Node 运行。
 4. **公平归因学习记忆与第 10 章发布边界（P6）**：
    - SQLite v7 引入 `profiles`、`learning_evidence`、`memory_candidates` 与 `learning_state`（`app/memory.py`）：`MEM-01` 禁止将 `agent`/`environment`/`template` 错误归因给学生；`MEM-02` 规定 `full_generation` 成功最高记为 `with_hint`；`MEM-03` 在删除/清空时同步抹除 `runs.result` 中的 `context.memory_hints` 缓存防复活。
