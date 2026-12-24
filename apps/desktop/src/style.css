@@ -1046,6 +1046,31 @@ button:disabled {
   white-space: nowrap;
 }
 
+.auto-save-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.auto-save-toggle.active {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-text);
+}
+
+.auto-save-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.auto-save-toggle.active .auto-save-dot {
+  background: var(--ok-dot);
+}
+
 .conflict-bar {
   height: 32px;
   flex: 0 0 32px;
@@ -1239,8 +1264,23 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   font-size: 11px;
   color: var(--text-muted);
+}
+
+.save-status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.save-status-text.is-saving {
+  color: var(--accent-text);
+}
+
+.save-status-text.is-error {
+  color: var(--err-text);
 }
 
 /* ====================================================================== 右栏：多角色 AI 协同面板（无滚动） */

@@ -1,5 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke, listen, isWeb, requestId } from './transport';
+import {
+  AUTO_SAVE_DELAY_MS,
+  AUTO_SAVE_KEY,
+  createAutoSaveController,
+  type AutoSaveController,
+  type AutoSavePersistResult,
+  type AutoSaveStatus,
+} from './auto_save';
 import * as monaco from 'monaco-editor';
 import editorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import htmlWorker from 'monaco-editor/language/html/html.worker.js?worker';
@@ -548,6 +556,12 @@ export default function Workbench() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [file, setFile] = useState<FileData | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [autoSave, setAutoSave] = useState<boolean>(() => readStoredBool(AUTO_SAVE_KEY, true));
+  const [autoSaveStatus, setAutoSaveStatus] = useState<AutoSaveStatus>('idle');
+  const [lastAutoSavedAt, setLastAutoSavedAt] = useState<string>('');
+  const conflictRef = useRef(false);
+  const autoSaveCtrlRef = useRef<AutoSaveController | null>(null);
+  const persistAutoSaveFn = useRef<() => Promise<AutoSavePersistResult>>(async () => ({ saved: false }));
   const [busy, setBusy] = useState(false);
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -685,10 +699,30 @@ export default function Workbench() {
     }
   }
 
+  function updateConflict(value: boolean) {
+    conflictRef.current = value;
+    setConflict(value);
+  }
+
   function canLeave() {
     if (!fileRef.current || editor.current?.getValue() === baseRef.current) return true;
     rememberDraft();
     return window.confirm('当前文件有未保存修改。继续切换时会保留本地草稿，稍后打开此文件可恢复。');
+  }
+
+  async function prepareLeave(): Promise<boolean> {
+    autoSaveCtrlRef.current?.cancel();
+    await autoSaveCtrlRef.current?.waitForIdle();
+    if (!fileRef.current || editor.current?.getValue() === baseRef.current) return true;
+    if (autoSaveCtrlRef.current?.isEnabled() && !conflictRef.current && !projectRef.current?.blocked) {
+      const res = await persistAutoSaveFn.current();
+      if (res.saved && !res.stillDirty) {
+        autoSaveCtrlRef.current?.markClean();
+        setAutoSaveStatus('saved');
+        return true;
+      }
+    }
+    return canLeave();
   }
 
   const modalOpen = Boolean(dialog);
@@ -806,7 +840,10 @@ export default function Workbench() {
     fileRef.current = active;
     baseRef.current = base;
     setFile(active);
-    setConflict(changed);
+    updateConflict(changed);
+    autoSaveCtrlRef.current?.markClean();
+    setAutoSaveStatus('idle');
+    setLastAutoSavedAt('');
     const old = editor.current?.getModel();
     editor.current?.setModel(null);
     old?.dispose();
@@ -841,7 +878,7 @@ export default function Workbench() {
     currOverride?: CurriculumInfo,
     sandboxBaseOverride?: string
   ) {
-    if (checkLeave && !canLeave()) return;
+    if (checkLeave && !(await prepareLeave())) return;
     const current = await refreshProject(id);
     const sbId = extractSandboxId(
       current.root,
@@ -946,14 +983,16 @@ export default function Workbench() {
 
   async function operation(action: () => Promise<void>, allowCancel = false, skipSync = false) {
     if (busyRef.current) return;
+    autoSaveCtrlRef.current?.cancel();
     markBusy(true);
     setCancelable(allowCancel);
     try {
+      await autoSaveCtrlRef.current?.waitForIdle();
       await action();
       if (!skipSync) await syncEvents();
     } catch (e) {
       const text = formatRpcError(e);
-      if (text.includes('REVISION_CONFLICT')) setConflict(true);
+      if (text.includes('REVISION_CONFLICT')) updateConflict(true);
       report(text, true);
     } finally {
       pending.current = '';
@@ -994,39 +1033,104 @@ export default function Workbench() {
     projectName: string;
     path: string;
     warnings: string[];
+    stillDirty: boolean;
   } | null> {
     const f = fileRef.current;
     const p = projectRef.current;
-    if (!f || !p || !editor.current) return null;
-    const text = editor.current.getValue();
-    if (text === baseRef.current) return null;
+    const ed = editor.current;
+    if (!f || !p || !ed) return null;
+    const savedText = ed.getValue();
+    if (savedText === baseRef.current) return null;
     const result = await rpc<{ revision: string; hash: string; warnings: string[] }>('file.save', {
       project_id: p.project_id,
       path: f.path,
-      text,
+      text: savedText,
       base_hash: f.hash,
       expected_revision: f.revision,
       encoding: f.encoding,
       operation_id: requestId(),
     });
-    localStorage.removeItem(draftKey(p.project_id, f.path));
-    baseRef.current = text;
-    if (fileRef.current?.project_id === p.project_id && fileRef.current?.path === f.path) {
-      const nextFile = { ...f, revision: result.revision, hash: result.hash };
+    if (projectRef.current?.project_id === p.project_id) {
+      const byteSize = new TextEncoder().encode(savedText).length;
+      const updatedProj: Project = {
+        ...projectRef.current,
+        revision: result.revision,
+        files: projectRef.current.files.map((item) =>
+          item.path === f.path ? { ...item, hash: result.hash, size: byteSize } : item
+        ),
+      };
+      projectRef.current = updatedProj;
+      setProject(updatedProj);
+    }
+    const sameFile = fileRef.current?.project_id === p.project_id && fileRef.current?.path === f.path;
+    if (sameFile) {
+      baseRef.current = savedText;
+      const nextFile = { ...fileRef.current!, revision: result.revision, hash: result.hash };
       fileRef.current = nextFile;
       setFile(nextFile);
+      const currentText = editor.current?.getValue() ?? savedText;
+      const stillDirty = currentText !== savedText;
+      if (stillDirty) {
+        rememberDraft();
+        setDirty(true);
+      } else {
+        localStorage.removeItem(draftKey(p.project_id, f.path));
+        setDirty(false);
+      }
+      return { projectName: p.name, path: f.path, warnings: result.warnings, stillDirty };
     }
-    setDirty(false);
-    return { projectName: p.name, path: f.path, warnings: result.warnings };
+    localStorage.removeItem(draftKey(p.project_id, f.path));
+    return { projectName: p.name, path: f.path, warnings: result.warnings, stillDirty: false };
   }
+
+  persistAutoSaveFn.current = async (): Promise<AutoSavePersistResult> => {
+    const p = projectRef.current;
+    if (!p) return { saved: false };
+    try {
+      const saved = await persistCurrentFile();
+      if (!saved) {
+        return {
+          saved: false,
+          stillDirty: Boolean(editor.current && editor.current.getValue() !== baseRef.current),
+        };
+      }
+      setLastAutoSavedAt(
+        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      );
+      if (saved.warnings.length) {
+        report('已自动保存；检测到疑似敏感信息，导出前请移除。', true);
+      }
+      void refreshLivePreview(p.project_id);
+      void syncEvents();
+      return { saved: true, stillDirty: saved.stillDirty, warnings: saved.warnings };
+    } catch (e) {
+      const text = formatRpcError(e);
+      if (text.includes('REVISION_CONFLICT')) {
+        updateConflict(true);
+        report('检测到外部修改，自动保存已暂停；请对比差异或重新载入。', true);
+        return { saved: false, conflict: true, error: text };
+      }
+      report(`自动保存失败（草稿已保留）：${text}`, true);
+      return { saved: false, error: text };
+    }
+  };
 
   async function saveFile() {
     const p = projectRef.current;
     if (!p) return;
     const saved = await persistCurrentFile();
     if (!saved) return;
+    updateConflict(false);
+    if (!saved.stillDirty) {
+      autoSaveCtrlRef.current?.markClean();
+      setAutoSaveStatus('saved');
+      setLastAutoSavedAt(
+        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      );
+    } else {
+      autoSaveCtrlRef.current?.schedule();
+    }
     await refreshProject(p.project_id);
-    await loadFile(p.project_id, saved.path, false);
     await refreshLivePreview(p.project_id);
     report(
       saved.warnings.length
@@ -1041,7 +1145,7 @@ export default function Workbench() {
   }
 
   async function chooseOpen() {
-    if (!canLeave()) return;
+    if (!(await prepareLeave())) return;
     const chosen = await select('project_open');
     if (!chosen) return;
     const current = await rpc<Project>('project.open', { location_token: chosen.token });
@@ -1060,7 +1164,7 @@ export default function Workbench() {
   }
 
   async function closeProject() {
-    if (!projectRef.current || !canLeave()) return;
+    if (!projectRef.current || !(await prepareLeave())) return;
     await operation(async () => {
       await rpc('project.close', {});
       projectRef.current = null;
@@ -1072,7 +1176,10 @@ export default function Workbench() {
       editor.current?.setModel(null);
       old?.dispose();
       setDirty(false);
-      setConflict(false);
+      updateConflict(false);
+      autoSaveCtrlRef.current?.markClean();
+      setAutoSaveStatus('idle');
+      setLastAutoSavedAt('');
       setSnapshots([]);
       setLivePreview(null);
       setPreviewImage(null);
@@ -1212,12 +1319,12 @@ export default function Workbench() {
   }
 
   async function checkExternal() {
-    if (busyRef.current || !fileRef.current || !projectRef.current) return;
+    if (busyRef.current || autoSaveCtrlRef.current?.isSaving() || !fileRef.current || !projectRef.current) return;
     const f = fileRef.current;
     const p = projectRef.current;
     try {
       const disk = await rpc<FileData>('file.read', { project_id: f.project_id, path: f.path });
-      if (fileRef.current !== f) return;
+      if (fileRef.current !== f || autoSaveCtrlRef.current?.isSaving()) return;
       if (disk.hash !== f.hash) {
         const hasLocalEdits = editor.current?.getValue() !== baseRef.current;
         if (!hasLocalEdits) {
@@ -1226,7 +1333,7 @@ export default function Workbench() {
           await refreshLivePreview(p.project_id);
           report('检测到外部编辑器保存的修改，已自动同步最新内容与预览。');
         } else {
-          setConflict(true);
+          updateConflict(true);
           report('检测到外部编辑且当前有未保存草稿；请对比差异或重新载入。', true);
         }
       } else {
@@ -1256,6 +1363,11 @@ export default function Workbench() {
       localStorage.setItem(THEME_KEY, themeMode);
     } catch {}
   }, [themeMode]);
+
+  useEffect(() => {
+    writeStoredBool(AUTO_SAVE_KEY, autoSave);
+    autoSaveCtrlRef.current?.setEnabled(autoSave);
+  }, [autoSave]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', effectiveTheme);
@@ -1304,10 +1416,33 @@ export default function Workbench() {
       readOnly: true,
     });
     sourceMark.current = editor.current.createDecorationsCollection();
+    const autoSaveCtrl = createAutoSaveController({
+      delayMs: AUTO_SAVE_DELAY_MS,
+      initialEnabled: readStoredBool(AUTO_SAVE_KEY, true),
+      canSave: () =>
+        Boolean(
+          fileRef.current &&
+          projectRef.current &&
+          editor.current &&
+          !projectRef.current.blocked &&
+          !conflictRef.current &&
+          !busyRef.current &&
+          editor.current.getValue() !== baseRef.current
+        ),
+      isBusy: () => busyRef.current,
+      isDirty: () => Boolean(fileRef.current && editor.current && editor.current.getValue() !== baseRef.current),
+      persist: () => persistAutoSaveFn.current(),
+      onStatusChange: setAutoSaveStatus,
+    });
+    autoSaveCtrlRef.current = autoSaveCtrl;
+    const blurAutoSave = editor.current.onDidBlurEditorText(() => {
+      autoSaveCtrl.scheduleOnBlur();
+    });
     const change = editor.current.onDidChangeModelContent((e) => {
       sourceMark.current?.clear();
       setDirty(editor.current!.getValue() !== baseRef.current);
       rememberDraft();
+      if (!e.isFlush) autoSaveCtrl.schedule();
       if (e.isFlush || e.isUndoing || e.isRedoing || e.changes.length !== 1 || e.changes[0].text !== '>') return;
       const ed = editor.current;
       const model = ed?.getModel();
@@ -1335,7 +1470,20 @@ export default function Workbench() {
     void operation(initialize);
     const timer = setInterval(() => void checkExternal(), 3000);
     const focus = () => void checkExternal();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') void autoSaveCtrl.flush();
+    };
+    const onWindowBlur = () => {
+      void autoSaveCtrl.flush();
+    };
+    const onPageHide = () => {
+      rememberDraft();
+      void autoSaveCtrl.flush();
+    };
     window.addEventListener('focus', focus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('pagehide', onPageHide);
     let dispose: (() => void) | undefined;
     void listen('agent-event', () => void syncFn.current())
       .then((fn) => {
@@ -1345,8 +1493,14 @@ export default function Workbench() {
     return () => {
       clearInterval(timer);
       window.removeEventListener('focus', focus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('pagehide', onPageHide);
       dispose?.();
+      blurAutoSave.dispose();
       change.dispose();
+      autoSaveCtrl.dispose();
+      autoSaveCtrlRef.current = null;
       editor.current?.getModel()?.dispose();
       editor.current?.dispose();
     };
@@ -1652,41 +1806,43 @@ export default function Workbench() {
       return;
     }
     const sameFile = fileRef.current?.project_id === projectId && fileRef.current.path === path;
-    if (!sameFile && !canLeave()) return;
-    void operation(async () => {
-      // Keep a live draft and its undo stack intact. For a clean file, also check
-      // the disk hash in case an external edit beat the periodic refresh.
-      if (!sameFile) await loadFile(projectId, path);
-      if (sameFile || editor.current?.getValue() !== baseRef.current) {
-        const disk = await rpc<FileData>('file.read', { project_id: projectId, path });
-        if (disk.hash !== fileRef.current?.hash) {
-          if (editor.current?.getValue() !== baseRef.current) {
-            setConflict(true);
-            report('磁盘和草稿均已变化，请先处理冲突再定位。', true);
-            return;
+    void (async () => {
+      if (!sameFile && !(await prepareLeave())) return;
+      void operation(async () => {
+        // Keep a live draft and its undo stack intact. For a clean file, also check
+        // the disk hash in case an external edit beat the periodic refresh.
+        if (!sameFile) await loadFile(projectId, path);
+        if (sameFile || editor.current?.getValue() !== baseRef.current) {
+          const disk = await rpc<FileData>('file.read', { project_id: projectId, path });
+          if (disk.hash !== fileRef.current?.hash) {
+            if (editor.current?.getValue() !== baseRef.current) {
+              updateConflict(true);
+              report('磁盘和草稿均已变化，请先处理冲突再定位。', true);
+              return;
+            }
+            await loadFile(projectId, path, false);
           }
-          await loadFile(projectId, path, false);
         }
-      }
-      const ed = editor.current;
-      const model = ed?.getModel();
-      if (!model || !ed || projectRef.current?.project_id !== projectId || fileRef.current?.path !== path) return;
-      setPreviewImage(null);
-      setViewMode(mode => mode === 'preview' ? 'split' : mode);
-      sourceMark.current?.clear();
-      const matches = model.findMatches(needle, false, false, true, null, false, 2);
-      if (matches.length !== 1) {
-        report(matches.length ? '这段源码在当前文件中出现多次，请重新诊断。' : '这段源码已发生变化，请重新诊断。', true);
-        return;
-      }
-      const range = matches[0].range;
-      sourceMark.current?.set([{
-        range,
-        options: { isWholeLine: true, className: 'source-target-line', linesDecorationsClassName: 'source-target-gutter' },
-      }, { range, options: { inlineClassName: 'source-target-text' } }]);
-      setPendingReveal({ model, range });
-      report(`已定位 ${path}:${range.startLineNumber}${range.startLineNumber === line ? '' : `（原第 ${line} 行，已按源码重新定位）`}`);
-    });
+        const ed = editor.current;
+        const model = ed?.getModel();
+        if (!model || !ed || projectRef.current?.project_id !== projectId || fileRef.current?.path !== path) return;
+        setPreviewImage(null);
+        setViewMode(mode => mode === 'preview' ? 'split' : mode);
+        sourceMark.current?.clear();
+        const matches = model.findMatches(needle, false, false, true, null, false, 2);
+        if (matches.length !== 1) {
+          report(matches.length ? '这段源码在当前文件中出现多次，请重新诊断。' : '这段源码已发生变化，请重新诊断。', true);
+          return;
+        }
+        const range = matches[0].range;
+        sourceMark.current?.set([{
+          range,
+          options: { isWholeLine: true, className: 'source-target-line', linesDecorationsClassName: 'source-target-gutter' },
+        }, { range, options: { inlineClassName: 'source-target-text' } }]);
+        setPendingReveal({ model, range });
+        report(`已定位 ${path}:${range.startLineNumber}${range.startLineNumber === line ? '' : `（原第 ${line} 行，已按源码重新定位）`}`);
+      });
+    })();
   }
 
   function handleSelectFile(f: FileItem) {
@@ -1699,18 +1855,20 @@ export default function Workbench() {
       ) {
         return;
       }
-      if (!canLeave()) return;
-      if (viewMode === 'preview') setViewMode('split');
-      void operation(async () => {
-        setLoadingPath(f.path);
-        report(`正在加载 ${f.path}…`);
-        try {
-          const hasConflict = await loadFile(project.project_id, f.path);
-          if (!hasConflict) report('');
-        } finally {
-          setLoadingPath(null);
-        }
-      }, false, true);
+      void (async () => {
+        if (!(await prepareLeave())) return;
+        if (viewMode === 'preview') setViewMode('split');
+        void operation(async () => {
+          setLoadingPath(f.path);
+          report(`正在加载 ${f.path}…`);
+          try {
+            const hasConflict = await loadFile(project.project_id, f.path);
+            if (!hasConflict) report('');
+          } finally {
+            setLoadingPath(null);
+          }
+        }, false, true);
+      })();
     } else if (/\.(png|jpe?g|gif|webp|ico)$/i.test(f.path)) {
       if (previewImage?.path === f.path) return;
       if (viewMode === 'preview') setViewMode('split');
@@ -1941,8 +2099,10 @@ export default function Workbench() {
             aria-label="关闭窗口"
             title="关闭"
             onClick={() => {
-              if (!canLeave()) return;
-              void invoke<boolean>('window_control', { action: 'close' }).catch(() => {});
+              void (async () => {
+                if (!(await prepareLeave())) return;
+                void invoke<boolean>('window_control', { action: 'close' }).catch(() => {});
+              })();
             }}
           >
             <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
@@ -1976,23 +2136,29 @@ export default function Workbench() {
           currentSandboxId={currentSandboxId}
           onSelectProject={(id) => void operation(() => openRecent(id))}
           onCreateProject={() => {
-            if (canLeave()) {
-              setParent(null);
-              setDialog('create');
-            }
+            void (async () => {
+              if (await prepareLeave()) {
+                setParent(null);
+                setDialog('create');
+              }
+            })();
           }}
           onOpenProject={() => void operation(chooseOpen)}
           onDeriveProject={() => {
-            if (project && canLeave()) {
-              setParent(null);
-              setDeriveName(`${project.name}-${deriveTarget}`);
-              setDialog('derive');
-            }
+            void (async () => {
+              if (project && (await prepareLeave())) {
+                setParent(null);
+                setDeriveName(`${project.name}-${deriveTarget}`);
+                setDialog('derive');
+              }
+            })();
           }}
           onCloseProject={() => void closeProject()}
           onSelectFile={handleSelectFile}
           onNewFile={() => {
-            if (canLeave()) setDialog('file');
+            void (async () => {
+              if (await prepareLeave()) setDialog('file');
+            })();
           }}
           onImportAsset={() => void handleImportLocalAsset()}
           onResetSandbox={() => void handleResetSandbox(selectedAssignmentId)}
@@ -2072,9 +2238,26 @@ export default function Workbench() {
               </button>
               <button
                 type="button"
+                id="auto-save-toggle"
+                className={`mini-btn auto-save-toggle${autoSave ? ' active' : ''}`}
+                aria-pressed={autoSave}
+                title={
+                  autoSave
+                    ? '已开启代码自动保存（停顿约 1.2 秒、切换文件或切出窗口时自动保存并刷新预览），点击关闭'
+                    : '代码自动保存已关闭，点击开启'
+                }
+                onMouseDown={() => autoSaveCtrlRef.current?.cancel()}
+                onClick={() => setAutoSave((v) => !v)}
+              >
+                <span className="auto-save-dot" aria-hidden="true" />
+                自动保存{autoSave ? '：开' : '：关'}
+              </button>
+              <button
+                type="button"
                 id="save-file"
                 className="primary mini-save"
                 disabled={busy || !file || !dirty || project?.blocked}
+                onMouseDown={() => autoSaveCtrlRef.current?.cancel()}
                 onClick={() => void operation(saveFile)}
               >
                 保存 Ctrl+S
@@ -2317,7 +2500,13 @@ export default function Workbench() {
                       className="mini-btn"
                       disabled={!project}
                       onClick={() => {
-                        if (project) void refreshLivePreview(project.project_id, previewEntry);
+                        if (!project) return;
+                        void (async () => {
+                          if (autoSaveCtrlRef.current?.isEnabled() && dirty && !conflictRef.current && !project.blocked) {
+                            await autoSaveCtrlRef.current.flush();
+                          }
+                          await refreshLivePreview(project.project_id, previewEntry);
+                        })();
                       }}
                     >
                       刷新
@@ -2391,7 +2580,31 @@ export default function Workbench() {
           )}
 
           <div className="center-footer">
-            <span>{dirty ? '未保存修改已暂存为本地草稿' : ''}</span>
+            <span
+              className={`save-status-text${
+                autoSaveStatus === 'error' ? ' is-error' : autoSaveStatus === 'saving' ? ' is-saving' : ''
+              }`}
+            >
+              {!file
+                ? autoSave
+                  ? '代码自动保存已开启'
+                  : '代码自动保存已关闭'
+                : conflict
+                ? '检测到外部修改，自动保存已暂停'
+                : autoSaveStatus === 'saving'
+                ? '正在自动保存…'
+                : autoSaveStatus === 'error'
+                ? '自动保存失败，修改已暂存本地草稿（可按 Ctrl+S 重试）'
+                : dirty
+                ? autoSave
+                  ? '有未保存修改，停顿后将自动保存（草稿已暂存）'
+                  : '未保存修改已暂存为本地草稿'
+                : lastAutoSavedAt
+                ? `已保存 · ${lastAutoSavedAt}`
+                : autoSave
+                ? '自动保存已开启'
+                : '手动保存模式（Ctrl+S）'}
+            </span>
             <span>{livePreview ? (isWeb ? '实时预览已连接' : `实时预览 ${livePreview.origin}`) : '实时预览待机'}</span>
           </div>
         </main>
@@ -2874,6 +3087,16 @@ export default function Workbench() {
                       disabled={busy || !project}
                       onClick={() =>
                         void operation(async () => {
+                          if (
+                            autoSaveCtrlRef.current?.isEnabled() &&
+                            editor.current &&
+                            fileRef.current &&
+                            editor.current.getValue() !== baseRef.current &&
+                            !conflictRef.current &&
+                            !projectRef.current?.blocked
+                          ) {
+                            await persistAutoSaveFn.current();
+                          }
                           const id = projectRef.current!.project_id;
                           await rpc('snapshot.create', { project_id: id, label: '手动快照' });
                           await refreshProject(id);
@@ -2889,7 +3112,18 @@ export default function Workbench() {
                       disabled={busy || !project}
                       onClick={() =>
                         void operation(async () => {
-                          if (dirty) {
+                          if (
+                            autoSaveCtrlRef.current?.isEnabled() &&
+                            editor.current &&
+                            fileRef.current &&
+                            editor.current.getValue() !== baseRef.current &&
+                            !conflictRef.current &&
+                            !projectRef.current?.blocked
+                          ) {
+                            const res = await persistAutoSaveFn.current();
+                            if (res.saved) await refreshProject(projectRef.current!.project_id);
+                          }
+                          if (editor.current && fileRef.current && editor.current.getValue() !== baseRef.current) {
                             report('先保存当前修改，再导出项目。', true);
                             return;
                           }
