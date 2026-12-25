@@ -116,6 +116,9 @@ def test_rpc_requires_plan_and_reviews_each_independent_change(desk, accept_head
     plan_id = completed_code_plan(service, project)
     started = task_dispatch('task.start', {**request, 'source_run_id': plan_id}, work)
     assert started['status'] == 'waiting_apply'
+    profile = work.memory.list_all(assignment_id='P04')['portrait']['metrics']
+    assert profile['review_completion_rate'] == 0
+    assert profile['counts']['ai_generation'] == profile['counts']['ai_proposal'] == 1
     proposal = task_dispatch('task.proposal', {'run_id': started['run_id']}, work)
     grouped, independent = proposal['review']
     assert [edit['before_line'] for edit in grouped['edits']] == [1, 4]
@@ -144,6 +147,15 @@ def test_rpc_requires_plan_and_reviews_each_independent_change(desk, accept_head
     assert reapplied['idempotent']
     assert work.db.execute("SELECT COUNT(*) FROM operations").fetchone()[0] == operations_before + int(accept_heading)
     assert index.read_bytes() == expected
+    profile = work.memory.list_all(assignment_id='P04')['portrait']['metrics']
+    assert profile['review_completion_rate'] == 1
+    assert profile['accepted_units'] == int(accept_heading)
+    assert profile['rejected_units'] == 2 - int(accept_heading)
+    assert profile['counts']['ai_review'] == 1
+    submitted = [event for event in service.run(started['run_id'])['events'] if event['kind'] == 'review.submitted']
+    assert len(submitted) == 1 and submitted[0]['data']['decisions'] == decisions
+    assert len(submitted[0]['data']['units']) == 2
+    assert profile['ai_chars'] > 0 if accept_heading else profile['ai_chars'] == 0
 
 def test_policy_denied_leaves_project_untouched(desk):
     work, tmp_path = desk

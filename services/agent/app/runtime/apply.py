@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from difflib import SequenceMatcher
 import hashlib
 import hmac
 import json
@@ -107,6 +108,24 @@ def _verify_written(work, project_id: str, changes: dict[str, bytes | None], rev
         )
 
 
+def inserted_characters(before: str, after: str) -> int:
+    # Line matching limits work on large files. Within changed blocks exclude identical edges.
+    old_lines, new_lines = before.splitlines(keepends=True), after.splitlines(keepends=True)
+    total = 0
+    for tag, a, b, c, d in SequenceMatcher(None, old_lines, new_lines).get_opcodes():
+        if tag in {"equal", "delete"}:
+            continue
+        old, new = "".join(old_lines[a:b]), "".join(new_lines[c:d])
+        prefix = 0
+        while prefix < min(len(old), len(new)) and old[prefix] == new[prefix]:
+            prefix += 1
+        suffix = 0
+        while suffix < min(len(old), len(new)) - prefix and old[-1-suffix] == new[-1-suffix]:
+            suffix += 1
+        total += len(new) - prefix - suffix
+    return total
+
+
 def perform_apply(service, state: dict[str, Any]) -> dict[str, Any]:
     """执行应用节点。返回结果字典；拒绝时抛 ApplyDenied。"""
     work = service.work
@@ -158,7 +177,7 @@ def perform_apply(service, state: dict[str, Any]) -> dict[str, Any]:
         )
 
     try:
-        _, _, _, current_revision = work.current(state["project_id"])
+        _, _, before_manifest, current_revision = work.current(state["project_id"])
     except Fault as exc:
         raise ApplyDenied("scope_denied", exc.message, {"code": exc.code}) from None
     if current_revision != proposal.base_revision:
@@ -222,6 +241,11 @@ def perform_apply(service, state: dict[str, Any]) -> dict[str, Any]:
         "revision": revision,
         "safety_snapshot_id": result.get("safety_snapshot_id"),
         "paths": sorted(changes),
+        "ai_inserted_chars": sum(
+            inserted_characters(work.blob(before_manifest[path]).decode("utf-8-sig", errors="replace") if path in before_manifest else "",
+                                data.decode("utf-8-sig", errors="replace"))
+            for path, data in changes.items() if data is not None and path.lower().endswith((".html", ".htm", ".css", ".js"))
+        ),
         'file_hashes': {path: digest(data) if data is not None else None for path, data in changes.items()},
         "idempotent": False,
     }

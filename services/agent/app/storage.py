@@ -1,7 +1,7 @@
 import json,sqlite3,time
 from pathlib import Path
 from .protocol import Fault
-SCHEMA_VERSION=10
+SCHEMA_VERSION=11
 MIGRATIONS={1:"""
 CREATE TABLE projects(id TEXT PRIMARY KEY,root TEXT NOT NULL UNIQUE,name TEXT NOT NULL,created_at REAL NOT NULL,revision TEXT NOT NULL DEFAULT '',browser_state TEXT NOT NULL DEFAULT '{}',blocked INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -60,6 +60,9 @@ UPDATE memory_candidates SET confidence='attenuated' WHERE status='pending';
 ALTER TABLE learning_evidence ADD COLUMN activity_type TEXT NOT NULL DEFAULT '';
 ALTER TABLE learning_evidence ADD COLUMN score INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX evidence_activity ON learning_evidence(profile_id,assignment_id,activity_type,created_at);
+""",11:"""
+ALTER TABLE learning_evidence ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}';
+CREATE INDEX evidence_source ON learning_evidence(profile_id,activity_type,source_ref);
 """}
 class Database:
  def __init__(self,path):

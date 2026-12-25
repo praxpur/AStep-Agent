@@ -184,6 +184,29 @@ async def dispatch(req,tasks,work):
         params_only(p,["enabled","profile_id"])
         if "enabled" not in p or type(p["enabled"]) is not bool:raise Fault("INVALID_PARAMS","enabled 必须是布尔值")
         return work.memory.set_enabled(p["enabled"],text_param(p,"profile_id",default="default",limit=64) or "default")
+    if m=="memory.record" and p.get("activity_type") == "coding_session":
+        params_only(p,["project_id","assignment_id","activity_type","source_ref","metadata"])
+        pid=text_param(p,"project_id",limit=128)
+        assignment=text_param(p,"assignment_id",limit=32)
+        source=text_param(p,"source_ref",limit=128)
+        details=p.get("metadata")
+        required={"active_ms","editor_chars","pasted_chars"}
+        extra={"path","first_edit_ms","last_edit_ms"}
+        if not source or not isinstance(details,dict) or not required <= set(details) <= required | extra or any(
+            type(details[key]) is not int or not 0 <= details[key] <= (300000 if key=="active_ms" else 1000000)
+            for key in required
+        ):raise Fault("INVALID_PARAMS","编码活动记录格式无效")
+        if "path" in details and (not isinstance(details["path"],str) or len(details["path"])>240):
+            raise Fault("INVALID_PARAMS","编码活动文件路径无效")
+        if "first_edit_ms" in details or "last_edit_ms" in details:
+            first, last=details.get("first_edit_ms"),details.get("last_edit_ms")
+            if type(first) is not int or type(last) is not int or not 0 <= first <= last:
+                raise Fault("INVALID_PARAMS","编码活动时间无效")
+        work.project(pid)
+        if not work.memory.is_enabled():return {"recorded":False,"disabled":True}
+        if not work.memory.record_activity(pid,assignment,"coding_session",source_ref=source,metadata=details):
+            raise Fault("EVIDENCE_WRITE_FAILED","编码活动尚未保存，请稍后重试")
+        return {"recorded":True}
     if m=="memory.record":
         params_only(p,["project_id","knowledge_id","actor","assistance_level","observation","outcome","run_id","source_ref","profile_id","activity_type","score","dimension","assignment_id"])
         return work.memory.record_evidence(
@@ -220,10 +243,13 @@ async def dispatch(req,tasks,work):
         params_only(p,["profile_id"])
         return work.memory.reset_all(text_param(p,"profile_id",default="default",limit=64) or "default")
     if m=="release.check":
-        params_only(p,["project_id"])
+        params_only(p,["project_id","assignment_id"])
         pid=text_param(p,"project_id",limit=128)
         if not pid:raise Fault("INVALID_PARAMS","project_id 不能为空")
-        return release_preflight_check(work,pid)
+        result=release_preflight_check(work,pid)
+        work.memory.record_activity(pid,text_param(p,"assignment_id",limit=32),"release_check",
+                                   metadata={"status":result["status"],"broken_links":len(result["broken_links"])})
+        return result
     if m=="release.adapters":
         params_only(p,[])
         return external_adapters_status(work)
@@ -253,11 +279,14 @@ async def dispatch(req,tasks,work):
         if not aid:raise Fault("INVALID_PARAMS","assignment_id 不能为空")
         return open_assignment_sandbox(work,aid,reset=reset)
     if m=="preview.live":
-        params_only(p,["project_id","entry"])
+        params_only(p,["project_id","entry","assignment_id","student_refresh"])
         pid=text_param(p,"project_id",limit=128)
         entry=text_param(p,"entry",default="index.html",limit=240)
         if not pid:raise Fault("INVALID_PARAMS","project_id 不能为空")
-        return live_preview_info(work,pid,entry or "index.html")
+        result=live_preview_info(work,pid,entry or "index.html")
+        if p.get("student_refresh") is True:
+            work.memory.record_activity(pid,text_param(p,"assignment_id",limit=32),"preview_refresh")
+        return result
     if m=="workspace.tools.get":
         params_only(p,[])
         return get_external_tools(work)

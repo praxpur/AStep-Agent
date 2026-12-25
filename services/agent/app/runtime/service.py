@@ -26,7 +26,11 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ..assessment import activity_for_intent, dimension_for_activity, topic_for
+from ..assessment import activity_for_intent, topic_for
+try:
+    from .. import classroom_process
+except ImportError:
+    classroom_process = None
 from ..curriculum import allowed_roles_for_chapter
 from ..git_assist import git_status_summary
 from ..paths import MEDIA_EXT, inside, is_reference_answer, sensitive_kinds
@@ -341,6 +345,12 @@ class TaskService:
             "verified": False,
         }
         self._persist(state, "queued")
+        memory = getattr(self.work, "memory", None)
+        if memory is not None:
+            memory.record_activity(project_id, assignment_id, activity_for_intent(intent),
+                                   source_ref=run_id, run_id=run_id,
+                                   metadata={"phase": "requested", "model_id": getattr(self.model, "model", ""),
+                                             "role_id": initial_role, "base_revision": revision})
         if policy is None:
             error = self._policy_errors.get((installation_id, assignment_id)) or {
                 "code": "POLICY_NOT_CONFIGURED",
@@ -538,8 +548,13 @@ class TaskService:
         state = self._state_from_row(row)
         if review_decisions is not None:
             policy = self._policy_for(state)
-            selected = build_review(self.work, row['project_id'], proposal, policy).select(review_decisions)
+            review = build_review(self.work, row['project_id'], proposal, policy)
+            selected = review.select(review_decisions)
             verdict = policy.judge_change_set(selected)
+            self._event(state, 'review.submitted', {
+                'proposal_id': proposal_id, 'units': review.public(),
+                'decisions': review_decisions, 'verdict': verdict.status,
+            })
             if verdict.blocked:
                 raise Fault('REVIEW_VALIDATION_FAILED', '所选改动组合未通过章节校验，请调整审阅决定', {'verdict': verdict.as_dict()})
             state['review_decisions'] = review_decisions
@@ -593,6 +608,28 @@ class TaskService:
         assignment_ctx = self._assignment_context(
             state.get("installation_id", ""), state.get("assignment_id", "")
         )
+        experiment = self.work.setting("classroom_experiment") or {}
+        if (experiment.get("stage") == "started" and experiment.get("project_id") == state["project_id"]
+                and state.get("assignment_id") == experiment.get("assignment_id")):
+            try:
+                from ..classroom_bank import DEFAULT, spec
+                from ..classroom_quick import assist_form
+            except ImportError:
+                pass
+            else:
+                # Keep each chapter policy and omit sandbox-specific decision prompts.
+                form = assist_form(experiment)
+                task_set = experiment.get("task_set", DEFAULT)
+                task = spec(task_set, form, experiment.get("task_revision", 1))
+                assignment_ctx["title"] = f"{form} {task['title']}页面调试"
+                assignment_ctx["required_decisions"] = []
+                assignment_ctx["starter_files"] = sorted(manifest)
+                assignment_ctx["prerequisites"] = []
+                context["classroom_task"] = {
+                    "checks": list(task["checks"]),
+                    "sample": task["sample"],
+                    "preview_injects_assets": bool(getattr(self.work, "background_task_dispatch", False)),
+                }
         context["project_files"] = sorted(rel for rel in manifest if not is_reference_answer(rel))
         context["project_assets"] = self._collect_project_assets(
             state["project_id"], root, manifest, assignment=assignment_ctx
@@ -653,6 +690,15 @@ class TaskService:
         state["context"] = context
         self._persist(state)
         self._event(state, "context.loaded", {"files": len(manifest), "revision": revision})
+        if getattr(self.work, "background_task_dispatch", False):
+            record = self.work.setting("classroom_experiment") or {}
+            if (classroom_process is not None and classroom_process.enabled(record) and record.get("stage") == "started"
+                    and state["project_id"] == record.get("project_id")
+                    and state.get("assignment_id") == record.get("assignment_id")):
+                classroom_process.server_event(self.work, record, state["project_id"], "ai_context", {
+                    "run_id": state["run_id"], "revision": revision,
+                    "manifest": classroom_process.manifest_refs(self.work, root, manifest),
+                })
         return state
 
     def classify_intent(self, state: RunState) -> RunState:  # 2
@@ -1236,6 +1282,11 @@ class TaskService:
         state["status"] = "running"
         self._persist(state)
         self._event(state, "proposal.presented", {"proposal_id": proposal.proposal_id, "files": len(diff)})
+        memory = getattr(self.work, "memory", None)
+        if memory is not None:
+            memory.record_activity(state["project_id"], state.get("assignment_id", ""), "ai_proposal",
+                                   source_ref=state["run_id"], run_id=state["run_id"],
+                                   metadata={"files": len(diff)})
         return state
 
     def await_apply(self, state: RunState) -> RunState:  # 13
@@ -1341,8 +1392,6 @@ class TaskService:
             target_k = topic_for(assignment, k_ids, prereqs)
             is_gen = state.get("intent") == "generate"
             is_explain = state.get("intent") == "explain"
-            activity_type = activity_for_intent(state.get("intent", ""))
-            activity_dimension = dimension_for_activity(activity_type)
             wrote_code = is_gen and bool(output.get('paths'))
             try:
                 memory.record_evidence(
@@ -1360,41 +1409,19 @@ class TaskService:
                     ),
                     outcome="success" if wrote_code else "observed",
                 )
-                # 画像只记录学生实际采取的学习行为。AI 生成本身记为 0 分，
-                # 逐项审阅生成结果才形成可计入的审查行为，避免把模型产出冒充学生掌握。
-                if activity_type:
-                    memory.record_evidence(
-                        project_id=state["project_id"],
-                        run_id=state["run_id"],
-                        knowledge_id=target_k,
-                        assignment_id=assignment,
-                        actor="student",
-                        assistance_level="full_generation" if is_gen else "hint",
-                        observation=(
-                            "学生发起 AI 生成请求" if is_gen else
-                            "学生发起提问答疑" if is_explain else
-                            f"学生发起{activity_type}学习任务"
-                        ),
-                        outcome="observed",
-                        dimension=activity_dimension,
-                        activity_type=activity_type,
-                        score=0 if is_gen else 1,
+                review_decisions = state.get("review_decisions")
+                if is_gen and isinstance(review_decisions, dict) and review_decisions:
+                    accepted = sum(value == "accept" for value in review_decisions.values())
+                    rejected = sum(value == "reject" for value in review_decisions.values())
+                    memory.record_activity(
+                        state["project_id"], assignment, "ai_review", source_ref=state["run_id"],
+                        run_id=state["run_id"], metadata={
+                            "accepted_units": accepted, "rejected_units": rejected,
+                            "changed_files": len(output.get("paths", [])), "applied": wrote_code,
+                            "decisions": review_decisions, "proposal_id": state.get("proposal_id"),
+                            "ai_inserted_chars": output.get("ai_inserted_chars", 0),
+                        },
                     )
-                    review_decisions = state.get("review_decisions")
-                    if is_gen and isinstance(review_decisions, dict) and review_decisions:
-                        memory.record_evidence(
-                            project_id=state["project_id"],
-                            run_id=state["run_id"],
-                            knowledge_id=target_k,
-                            assignment_id=assignment,
-                            actor="student",
-                            assistance_level="independent",
-                            observation="学生逐项审阅 AI 生成结果并作出接受或拒绝决定",
-                            outcome="observed",
-                            dimension="review",
-                            activity_type="ai_review",
-                            score=2,
-                        )
             except Exception:
                 pass
         state["status"] = "running"

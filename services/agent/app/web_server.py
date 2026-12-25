@@ -10,20 +10,30 @@ import re
 import secrets
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import time
 import zipfile
 from concurrent.futures import CancelledError
+from contextlib import closing
 from email import policy
 from email.parser import BytesParser
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from pydantic import ValidationError
 
 from .browser import inject_project_assets
+try:
+    from . import classroom_process, classroom_quick
+    from .classroom_bank import DEFAULT, assistant_task
+except ImportError:
+    classroom_process = None
+    classroom_quick = None
+    DEFAULT = "totals-v1"
+    assistant_task = None
 from .git_assist import git_status_summary
 from .image_generation import ImageDrafts
 from .main import METHODS, dispatch
@@ -108,6 +118,96 @@ class BrowserWorkspace:
                                      "native_schema": desired[2], "secret_reference": "not_configured",
                                      "_host_nonce": self.work.host_nonce})
             self.work.setting("active_provider", "primary")
+
+    def experiment(self, params):
+        if not isinstance(params, dict):
+            raise Fault("INVALID_PARAMS", "实验请求格式无效")
+        action = params.get("action")
+        allowed = {"status": {"action"}, "register": {"action", "participant", "consent"},
+                   "begin": {"action", "consent", "consent_version"},
+                   "pre": {"action", "files", "reasons"}, "post": {"action", "files", "reasons"},
+                   "feedback": {"action", "choices", "ratings", "comments", "reasons", "ai_use"},
+                   "start": {"action", "project_id", "assignment_id"}, "finish": {"action", "project_id"},
+                    "back_to_assist": {"action"},
+                    "process": {"action", "phase", "project_id", "stream", "events"},
+                    "checkpoint": {"action", "phase", "files", "reasons", "ratings", "comments", "ai_use"}}
+        if not isinstance(action, str) or action not in allowed or set(params) - allowed[action]:
+            raise Fault("INVALID_PARAMS", "实验操作不支持")
+        if classroom_quick is None or classroom_process is None:
+            raise Fault("METHOD_DENIED", "当前构建未启用课堂实验模块")
+        record = self.work.setting("classroom_experiment") or {}
+        classroom_quick.expire(self, record)
+        if action == "process":
+            return classroom_process.ingest(self.work.db, record, params)
+        if record.get("format") == "quick15" or action in ("begin", "pre", "post", "feedback"):
+            return classroom_quick.submit(self, record, params)
+        if action == "register":
+            code = params.get("participant")
+            if not isinstance(code, str) or not re.fullmatch(r"S[0-9]{2,4}", code) or params.get("consent") is not True:
+                raise Fault("INVALID_PARAMS", "请填写匿名编号（如 S01）并确认自愿参加")
+            if record and record.get("participant") != code:
+                raise Fault("EXPERIMENT_ALREADY_REGISTERED", "此工作区已登记其他参与者，请使用独立浏览器工作区")
+            if not record:
+                classroom_quick.reserve_number(self.home, code)
+                record = {"participant": code, "consent": True, "registered_at": time.time(), "stage": "registered"}
+                self.work.setting("classroom_experiment", record)
+                self.work.emit(None, "experiment.registered", {"participant": code})
+        elif action == "start":
+            if not record:
+                raise Fault("EXPERIMENT_NOT_REGISTERED", "请先登记实验编号")
+            pid = params.get("project_id")
+            if not isinstance(pid, str) or params.get("assignment_id") != "P11":
+                raise Fault("INVALID_PARAMS", "请先选择 P11 并打开 C 项目")
+            if record.get("stage") == "started" and record.get("project_id") == pid:
+                return {"workspace_id": self.home.name, **record}
+            if record.get("stage") != "registered":
+                raise Fault("INVALID_STATE", "此实验已经开始或完成")
+            self.start_experiment(record, pid)
+        elif action == "finish":
+            if record.get("stage") == "finished" and params.get("project_id") == record.get("project_id"):
+                return {"workspace_id": self.home.name, **record}
+            if record.get("stage") != "started" or params.get("project_id") != record.get("project_id"):
+                raise Fault("INVALID_STATE", "请打开实验开始时的 C 项目后结束实验")
+            self.finish_experiment(record)
+        return {"workspace_id": self.home.name, **record}
+
+    def start_experiment(self, record, pid):
+        if classroom_quick is None:
+            raise Fault("METHOD_DENIED", "当前构建未启用课堂实验模块")
+        if not self.work.memory.is_enabled():
+            raise Fault("MEMORY_DISABLED", "请在学习画像中启用记录后开始实验")
+        project, root, manifest, _ = self.work.current(pid)
+        quick = record.get("format") == "quick15"
+        files = classroom_quick.assist_files(record) if quick else {}
+        expected = set(files) if quick else {"index.html", "style.css", "app.js"}
+        if not root.is_relative_to(self.projects) or set(manifest) != expected:
+            raise Fault("INVALID_PARAMS", "第二轮工作区缺少题目文件，请联系组织者")
+        if record.get("continue_pre"):
+            valid = all((root / name).read_bytes() == text.encode("utf-8") for name, text in files.items())
+        elif quick:
+            valid = all((root / name).read_text(encoding="utf-8-sig") == text for name, text in files.items())
+        else:
+            valid = all(key in (root / "index.html").read_bytes() for key in (b"servicePoints", b"trainingPoints"))
+        if not valid:
+            raise Fault("INVALID_PARAMS", "第二轮工作区与起始代码不符，请联系组织者")
+        provider = self.provider()
+        if not provider.get("secret_configured"):
+            raise Fault("PROVIDER_NOT_CONFIGURED", "请先配置实验使用的大模型 API")
+        baseline = self.work.snapshot(pid, "实验第 2 轮开始")
+        assignment = classroom_quick.SETS[record.get("task_set", classroom_quick.DEFAULT)]["assignment"]
+        record.update(stage="started", project_id=pid, project_name=project["name"], assignment_id=assignment,
+                      model_id=provider.get("model", ""), started_at=time.time(),
+                      baseline_snapshot_id=baseline["snapshot_id"], baseline_revision=baseline["revision"])
+        self.work.setting("classroom_experiment", record)
+        self.work.emit(pid, "experiment.started", {k: v for k, v in record.items() if k != "pre"})
+
+    def finish_experiment(self, record, finished_at=None):
+        pid = record["project_id"]
+        final = self.work.snapshot(pid, "实验第 2 轮结束")
+        record.update(stage="finished", finished_at=finished_at if finished_at is not None else time.time(), final_snapshot_id=final["snapshot_id"],
+                      final_revision=final["revision"])
+        self.work.setting("classroom_experiment", record)
+        self.work.emit(pid, "experiment.finished", {k: v for k, v in record.items() if k != "pre"})
 
     def _load_provider_secrets(self):
         if not self.secrets_path.is_file() or self.secrets_path.is_symlink():
@@ -278,7 +378,7 @@ class BrowserWorkspace:
             return folder / files[0][0], files[0][0]
         return folder / project_folder, project_folder
 
-    def preview(self, project_id, entry):
+    def preview(self, project_id, entry, process_record=None, student_refresh=False):
         _, root, manifest, rev = self.work.current(project_id, True)
         entries = [name for name in manifest if Path(name).suffix.lower() in {".html", ".htm"}]
         if not entries:
@@ -287,6 +387,11 @@ class BrowserWorkspace:
         if project_id not in self.previews:
             self.previews[project_id] = token()
         prefix = f"{self.base_path}/preview/" + self.previews[project_id]
+        if classroom_process is not None and process_record and chosen in classroom_process.FILES:
+            classroom_process.server_event(self.work, process_record, project_id, "preview", {
+                "entry": chosen, "revision": rev, "trigger": "student" if student_refresh else "automatic",
+                "manifest": classroom_process.manifest_refs(self.work, root, manifest),
+            })
         return {"project_id": project_id, "entry": chosen, "entries": entries, "revision": rev,
                 "fingerprint": rev, "origin": prefix,
                 "url": f"{prefix}/p/{quote(project_id, safe='')}/{quote(chosen, safe='/')}"}
@@ -306,7 +411,10 @@ class BrowserWorkspace:
             data = inject_project_assets(data, name, assets)
         return data, mimetypes.guess_type(name)[0] or "application/octet-stream"
 
-    def terminal(self, params):
+    def terminal(self, params, process_record=None):
+        origin = params.pop("classroom_git_origin", "student")
+        if origin not in ("student", "automatic_commit"):
+            raise Fault("INVALID_PARAMS", "Git 操作来源无效")
         if set(params) - {"project_id", "command", "cwd_rel"}:
             raise Fault("INVALID_PARAMS", "终端参数不合法")
         project_id = params.get("project_id", "")
@@ -341,14 +449,24 @@ class BrowserWorkspace:
                 raise Fault("PATH_DENIED", "目录不存在或超出项目范围")
             cwd = next_dir
         elif args and (args in (["git", "status"], ["git", "log", "--oneline"], ["git", "log", "--oneline", "-n", "5"], ["git", "diff"], ["git", "add", "."])
-                       or (len(args) == 4 and args[:3] == ["git", "commit", "-m"])):
-            if not (root / ".git").is_dir():
-                raise Fault("GIT_COMMAND_DENIED", "请先使用一键部署 Git 初始化项目")
-            proc = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
-                                   "-c", "core.fsmonitor=false", "--no-pager", *args[1:]], cwd=root,
-                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
-                                  env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+                        or (len(args) == 4 and args[:3] == ["git", "commit", "-m"])):
+            try:
+                if not (root / ".git").is_dir():
+                    raise Fault("GIT_COMMAND_DENIED", "请先使用一键部署 Git 初始化项目")
+                proc = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
+                                       "-c", "core.fsmonitor=false", "--no-pager", *args[1:]], cwd=root,
+                                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+                                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+            except (Fault, OSError, subprocess.SubprocessError):
+                if classroom_process is not None:
+                    classroom_process.server_event(self.work, process_record or {}, project_id, "git",
+                                                   {"action": args[1], "origin": origin, "outcome": "failed"})
+                raise
             out, err, code = proc.stdout[:16000], proc.stderr[:16000], proc.returncode
+            if classroom_process is not None:
+                classroom_process.server_event(self.work, process_record or {}, project_id, "git",
+                                               {"action": args[1], "origin": origin,
+                                                "outcome": "ok" if code == 0 else "failed"})
         else:
             raise Fault("TERMINAL_COMMAND_DENIED", "网页版项目终端支持 pwd、ls/dir、cd、clear 和常用本地 Git 指令")
         rel = "" if cwd == root else cwd.relative_to(root).as_posix()
@@ -356,7 +474,7 @@ class BrowserWorkspace:
                 "exit_code": code, "cleared": cleared, "duration_ms": 0, "revision": None,
                 "git_info": git_status_summary(root)}
 
-    async def request(self, request):
+    async def request(self, request, classroom_route=False):
         method, params = request.method, dict(request.params)
         if method not in METHODS or method in DENIED_METHODS or any(key.startswith("_") for key in params):
             raise Fault("METHOD_DENIED", "网页版不提供该服务端操作")
@@ -364,6 +482,29 @@ class BrowserWorkspace:
             raise Fault("DUPLICATE_ID", "请求 ID 正在使用")
         if len(self.tasks) >= 8 and method not in {"probe.cancel", "task.cancel"}:
             raise Fault("BUSY", "工作区请求数已达上限，请稍后重试")
+        experiment = self.work.setting("classroom_experiment") or {}
+        if classroom_quick is not None:
+            classroom_quick.expire(self, experiment)
+        if experiment.get("timed_out_at") and classroom_route and method in {
+            "file.save", "task.start", "task.apply", "task.decide", "image.generate",
+            "project.create", "project.open", "project.derive", "asset.import", "terminal.exec",
+        }:
+            raise Fault("INVALID_STATE", "已到考试时间，答卷已自动提交")
+        process_record = (
+            experiment if classroom_process is not None and classroom_route and classroom_process.enabled(experiment) else {}
+        )
+        active = experiment.get("stage") == "started"
+        if classroom_quick is not None and experiment.get("format") == "quick15":
+            step = classroom_quick.phase(experiment)
+            if step in ("pre", "post") and method in {"task.start", "task.apply", "task.decide", "image.generate"}:
+                raise Fault("INVALID_STATE", "独立测验期间不能使用 AI")
+            if active and (method in {"project.open", "project.create", "project.derive", "project.close"} or
+                           (params.get("project_id") and params["project_id"] != experiment["project_id"])):
+                raise Fault("INVALID_STATE", "请在当前第 2 轮的项目中完成辅助调试")
+            if active and method == "task.start" and params.get("assignment_id") != experiment["assignment_id"]:
+                raise Fault("INVALID_STATE", "请使用本实验题目对应的课程项目")
+        if active and method in {"provider.config.save", "provider.select", "curriculum.open_sandbox"}:
+            raise Fault("INVALID_STATE", "辅助调试期间请保持当前模型和课程项目，结束后再切换")
         self.tasks[request.id] = asyncio.current_task()
         transfer = None
         asset_transfer = None
@@ -403,10 +544,59 @@ class BrowserWorkspace:
                 return {"editor_preset": "auto", "editor_path": "", "preview_mode": "split", "browser_path": "",
                         "sandbox_root": "/sandboxes", "effective_sandbox_root": "/sandboxes", "detected": {}}
             elif method == "preview.live":
-                return self.preview(params.get("project_id", ""), params.get("entry", "index.html"))
+                result = self.preview(params.get("project_id", ""), params.get("entry", "index.html"),
+                                      process_record, params.get("student_refresh") is True)
+                if params.get("student_refresh") is True and isinstance(params.get("assignment_id"), str):
+                    self.work.memory.record_activity(params["project_id"], params["assignment_id"], "preview_refresh")
+                return result
             elif method == "terminal.exec":
-                return self.terminal(params)
-            result = await dispatch(request.model_copy(update={"params": params}), self.tasks, self.work)
+                return self.terminal(params, process_record)
+            git_origin = None
+            if method == "git.status":
+                git_origin = params.pop("classroom_git_origin", None)
+                if git_origin not in (None, "student", "automatic_refresh"):
+                    raise Fault("INVALID_PARAMS", "Git 操作来源无效")
+            try:
+                result = await dispatch(request.model_copy(update={"params": params}), self.tasks, self.work)
+            except Exception:
+                if classroom_process is not None:
+                    if method == "git.setup":
+                        classroom_process.server_event(self.work, process_record, params.get("project_id"), "git",
+                                                       {"action": "setup", "origin": "student", "outcome": "failed"})
+                    elif git_origin:
+                        classroom_process.server_event(self.work, process_record, params.get("project_id"), "git",
+                                                       {"action": "status", "origin": git_origin, "outcome": "failed"})
+                raise
+            if git_origin and classroom_process is not None:
+                classroom_process.server_event(self.work, process_record, params.get("project_id"), "git",
+                                               {"action": "status", "origin": git_origin, "outcome": "ok"})
+            if method == "git.setup" and process_record and classroom_process is not None:
+                project_id = params.get("project_id")
+                classroom_process.server_event(self.work, process_record, project_id, "git", {
+                    "action": "setup", "origin": "student", "outcome": result["status"],
+                })
+                for step in result["steps"]:
+                    action = step["step"].split(" ", 3)
+                    if action[0] == "git" and action[1] in ("init", "config", "add", "commit"):
+                        skipped = (step["step"] == "git commit" or (action[1] == "config" and len(action) == 3)
+                                   or (action[1] == "init" and "跳过" in step["output"]))
+                        classroom_process.server_event(self.work, process_record, project_id, "git", {
+                            "action": action[1], "origin": "automatic_setup",
+                            "outcome": "skipped" if skipped else "ok" if step["ok"] else "failed",
+                        })
+            if active and method == "workspace.get":
+                result["experiment_project_id"] = experiment["project_id"]
+                result["experiment_assignment_id"] = experiment["assignment_id"]
+                result["experiment_guided"] = experiment.get("format") == "quick15"
+                if assistant_task is not None and classroom_quick is not None:
+                    result["experiment_task"] = assistant_task(
+                        experiment.get("task_set", DEFAULT), classroom_quick.assist_form(experiment)
+                    )
+            if active and (method in {"memory.delete", "memory.reset"} or
+                           (method == "memory.toggle" and not params.get("enabled"))):
+                # Keep a missing-data flag even if recording is later re-enabled.
+                current = self.work.setting("classroom_experiment")
+                self.work.setting("classroom_experiment", {**current, "memory_interrupted": True})
             if transfer:
                 source = Path(result["destination"])
                 zip_path = transfer / "download.zip"
@@ -439,7 +629,7 @@ class BrowserWorkspace:
 
 
 class WebApplication:
-    def __init__(self, data, static, access_code, secure_cookie, public_origin, max_sessions, base_path=""):
+    def __init__(self, data, static, access_code, secure_cookie, public_origin, max_sessions, base_path="", test_origin=""):
         self.data = data.resolve()
         self.static = static.resolve()
         if self.static.is_relative_to(self.data) or self.data.is_relative_to(self.static):
@@ -452,6 +642,9 @@ class WebApplication:
             raise ValueError("FLA_WEB_PUBLIC_ORIGIN must be an HTTP(S) origin without a path")
         self.max_sessions = max_sessions
         self.base_path = normalize_base_path(base_path)
+        self.test_origin = test_origin.rstrip("/")
+        if self.test_origin and not re.fullmatch(r"https://[a-zA-Z0-9.\-\[\]:]+", self.test_origin):
+            raise ValueError("FLA_WEB_TEST_ORIGIN must be an HTTPS origin without a path")
         self.workspaces = {}
         self.config = {"base_url": os.getenv("FLA_WEB_PROVIDER_URL", "").rstrip("/"),
                        "model": os.getenv("FLA_WEB_PROVIDER_MODEL", ""), "key": os.getenv("FLA_WEB_API_KEY", ""),
@@ -471,11 +664,26 @@ class WebApplication:
             raise Fault("ACCESS_DENIED", "访问码不正确")
         if self.session_home(session):
             return session
+        return self.new_session()
+
+    def new_session(self):
         if sum(1 for item in self.data.iterdir() if item.is_dir() and SESSION_DIR_RE.fullmatch(item.name)) >= self.max_sessions:
             raise Fault("SESSION_LIMIT", "服务器工作区已达上限，请联系管理员")
         session = token()
         (self.data / hashlib.sha256(session.encode()).hexdigest()[:32]).mkdir()
         return session
+
+    async def repeat_experiment(self, session):
+        if classroom_quick is None:
+            raise Fault("METHOD_DENIED", "当前构建未启用课堂实验模块")
+        previous = await self.workspace(session)
+        record = previous.work.setting("classroom_experiment") or {}
+        if record.get("format") != "quick15":
+            raise Fault("INVALID_STATE", "此浏览器尚未开始在线实验")
+        next_session = self.new_session()
+        work = await self.workspace(next_session)
+        work.work.setting("classroom_repeat", {"excluded_set": record.get("task_set", DEFAULT)})
+        return next_session
 
     async def workspace(self, session):
         home = self.session_home(session)
@@ -485,14 +693,51 @@ class WebApplication:
             self.workspaces[session] = BrowserWorkspace(home, self.config, self.base_path)
         return self.workspaces[session]
 
-    async def api(self, session, path, body, content_type):
+    def expired_homes(self):
+        if classroom_quick is None:
+            return []
+        homes = []
+        for db_path in self.data.glob("*/agent/app.sqlite"):
+            home = db_path.parent.parent
+            if not SESSION_DIR_RE.fullmatch(home.name):
+                continue
+            try:
+                with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+                    row = db.execute("SELECT value FROM settings WHERE key='classroom_experiment'").fetchone()
+                if row and classroom_quick.due(json.loads(row[0])):
+                    homes.append(home)
+            except (sqlite3.Error, ValueError):
+                continue
+        return homes
+
+    async def expire_classrooms(self):
+        while True:
+            for home in await asyncio.to_thread(self.expired_homes):
+                existing = next((w for w in self.workspaces.values() if w.home == home), None)
+                work = existing
+                try:
+                    if work is None:
+                        work = BrowserWorkspace(home, self.config, self.base_path)
+                    classroom_quick.expire(work, work.work.setting("classroom_experiment") or {})
+                except (OSError, Fault, sqlite3.Error):
+                    continue
+                finally:
+                    if work is not None and existing is None:
+                        await work.close()
+            await asyncio.sleep(5)
+
+    async def api(self, session, path, body, content_type, classroom_route=False):
         work = await self.workspace(session)
+        if path == "/api/experiment":
+            if not content_type.startswith("application/json"):
+                raise Fault("INVALID_REQUEST", "需要 JSON 请求")
+            return work.experiment(json.loads(body))
         if path == "/api/rpc":
             try:
                 request = Request.model_validate_json(body)
             except ValidationError:
                 raise Fault("INVALID_REQUEST", "请求必须使用严格 v1 协议") from None
-            return await work.request(request)
+            return await work.request(request, classroom_route)
         if path.startswith("/api/grant/"):
             return work.grant(path.removeprefix("/api/grant/"), body, content_type)
         raise Fault("METHOD_DENIED", "未知接口")
@@ -547,6 +792,8 @@ def serve_http(app, host, port, loop):
             host_header = self.headers.get("Host", "")
             if not re.fullmatch(r"[a-zA-Z0-9.\-\[\]:]+", host_header):
                 raise Fault("INVALID_REQUEST", "Host 请求头无效")
+            if self.route_base() == "/test" and app.test_origin and urlsplit(app.test_origin).netloc == host_header:
+                return app.test_origin
             return app.public_origin or f"http://{host_header}"
 
         def respond(self, status, data, content_type, headers=None):
@@ -571,23 +818,35 @@ def serve_http(app, host, port, loop):
             status = 401 if exc.code in {"AUTHORIZATION_REQUIRED", "ACCESS_DENIED"} else 400
             self.json({"error": fault_result(exc)}, status)
 
+        def route_base(self):
+            path = urlsplit(self.path).path
+            return "/test" if path == "/test" or path.startswith("/test/") else app.base_path
+
         def strip_base(self, raw_path):
-            if not app.base_path:
+            base = self.route_base()
+            if not base:
                 return raw_path
-            if raw_path == app.base_path:
+            if raw_path == base:
                 return None
-            prefix = app.base_path + "/"
+            prefix = base + "/"
             if raw_path.startswith(prefix):
-                return raw_path[len(app.base_path):]
+                return raw_path[len(base):]
             return False
 
         def do_GET(self):
-            raw_path = urlsplit(self.path).path
+            url = urlsplit(self.path)
+            raw_path = url.path
             if raw_path == "/healthz":
                 return self.json({"status": "ok"})
             path = self.strip_base(raw_path)
+            base = self.route_base()
+            if base != "/test" and (path == "/classroom/" or (
+                path in (None, "/", "/index.html")
+                and parse_qs(url.query).get("experiment", [""])[0] in ("1", "15")
+            )):
+                return self.respond(302, b"", "text/plain", {"Location": app.base_path + "/classroom"})
             if path is None:
-                return self.respond(301, b"", "text/plain", {"Location": app.base_path + "/"})
+                return self.respond(301, b"", "text/plain", {"Location": base + "/"})
             if path is False:
                 return self.respond(404, b"Not found", "text/plain")
             try:
@@ -607,12 +866,13 @@ def serve_http(app, host, port, loop):
                         return self.respond(404, b"Not found", "text/plain")
                     data, mime = result
                     self.respond(200, data, mime + ("; charset=utf-8" if mime.startswith("text/") else ""),
-                                 {"Content-Security-Policy": preview_csp(self.public_origin(), parts[2], unquote(parts[4]), app.base_path),
+                                 {"Content-Security-Policy": preview_csp(self.public_origin(), parts[2], unquote(parts[4]), base),
                                   "Access-Control-Allow-Origin": "*"})
                 elif path.startswith("/api/"):
                     self.respond(404, b"Not found", "text/plain")
                 else:
-                    file = (app.static / (unquote(path).lstrip("/") or "index.html")).resolve()
+                    static_path = "index.html" if path == "/classroom" else unquote(path).lstrip("/") or "index.html"
+                    file = (app.static / static_path).resolve()
                     if not file.is_relative_to(app.static) or not file.is_file():
                         return self.respond(404, b"Not found", "text/plain")
                     self.respond(200, file.read_bytes(), mimetypes.guess_type(file.name)[0] or "application/octet-stream",
@@ -636,12 +896,17 @@ def serve_http(app, host, port, loop):
                 if not 0 <= length <= limit:
                     raise Fault("SIZE_LIMIT", "请求大小超限")
                 body = self.rfile.read(length)
-                if path == "/api/login":
+                if path in ("/api/login", "/api/experiment/repeat"):
                     if not content_type.startswith("application/json"):
                         raise Fault("INVALID_REQUEST", "需要 JSON 请求")
                     decoded = json.loads(body)
-                    session = self.run_async(app.login(decoded.get("access_code", ""), self.session()))
-                    cookie = f"{COOKIE}={session}; Path={app.base_path or '/'}; HttpOnly; SameSite=Strict; Max-Age=31536000"
+                    if path == "/api/login":
+                        session = self.run_async(app.login(decoded.get("access_code", ""), self.session()))
+                    else:
+                        if decoded != {"confirm": True}:
+                            raise Fault("INVALID_PARAMS", "请确认开始一轮新的演练")
+                        session = self.run_async(app.repeat_experiment(self.session()))
+                    cookie = f"{COOKIE}={session}; Path={self.route_base() or '/'}; HttpOnly; SameSite=Strict; Max-Age=31536000"
                     if app.secure_cookie:
                         cookie += "; Secure"
                     self.json({"authenticated": True}, headers={"Set-Cookie": cookie})
@@ -650,7 +915,15 @@ def serve_http(app, host, port, loop):
                         raise Fault("AUTHORIZATION_REQUIRED", "请先登录工作台")
                     if path == "/api/rpc" and not content_type.startswith("application/json"):
                         raise Fault("INVALID_REQUEST", "需要 JSON 请求")
-                    self.json({"result": self.run_async(app.api(self.session(), path, body, content_type))})
+                    is_test = self.route_base() == "/test"
+                    classroom_route = is_test or self.headers.get("X-Classroom-Process") == "2"
+                    result = self.run_async(app.api(self.session(), path, body, content_type, classroom_route))
+                    if is_test and path == "/api/rpc" and isinstance(result, dict):
+                        for key, prefix in (("url", "/preview/"), ("download_url", "/api/download/")):
+                            value = result.get(key)
+                            if isinstance(value, str) and value.startswith(app.base_path + prefix):
+                                result[key] = "/test" + value[len(app.base_path):]
+                    self.json({"result": result})
             except Fault as exc:
                 self.error(exc)
             except (ValueError, TypeError, AttributeError):
@@ -672,14 +945,17 @@ async def main():
                          Path(os.getenv("FLA_WEB_STATIC_DIR", str(ROOT / "apps" / "web" / "dist"))), access,
                          os.getenv("FLA_WEB_SECURE_COOKIE", "false").lower() == "true",
                          os.getenv("FLA_WEB_PUBLIC_ORIGIN", ""), int(os.getenv("FLA_WEB_MAX_SESSIONS", "32")),
-                         os.getenv("FLA_WEB_BASE_PATH", ""))
+                         os.getenv("FLA_WEB_BASE_PATH", ""), os.getenv("FLA_WEB_TEST_ORIGIN", ""))
     if not (app.static / "index.html").is_file():
         raise SystemExit("Web frontend missing. Run npm run build:web first.")
     server = serve_http(app, host, port, asyncio.get_running_loop())
+    deadlines = asyncio.create_task(app.expire_classrooms())
     print(f"AStepAgent Web listening on http://{host}:{port}", flush=True)
     try:
         await asyncio.to_thread(server.serve_forever)
     finally:
+        deadlines.cancel()
+        await asyncio.gather(deadlines, return_exceptions=True)
         server.shutdown()
         server.server_close()
         await asyncio.gather(*(work.close() for work in app.workspaces.values()), return_exceptions=True)

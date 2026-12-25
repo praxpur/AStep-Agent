@@ -25,6 +25,7 @@ type SidebarView = 'explorer' | 'scm';
 
 type Props = {
   project: Project | null;
+  fixedProject?: boolean;
   projects: Project[];
   activePath: string | null;
   loadingPath?: string | null;
@@ -45,7 +46,7 @@ type Props = {
   onImportAsset: () => void;
   onResetSandbox: () => void;
   onOpenExternal: (target: 'editor' | 'explorer', relPath?: string) => void;
-  onRefreshGit: () => Promise<void>;
+  onRefreshGit: (origin?: 'student' | 'automatic_refresh') => Promise<void>;
   onStageAllGit: () => Promise<void>;
   onCommitGit: (message: string) => Promise<void>;
   onInitGit: () => Promise<void>;
@@ -126,6 +127,7 @@ function buildTree(files: FileItem[]): TreeNode[] {
 
 export default function ProjectExplorer({
   project,
+  fixedProject,
   projects,
   activePath,
   loadingPath,
@@ -158,7 +160,8 @@ export default function ProjectExplorer({
 
   useEffect(() => {
     setCollapsed({});
-  }, [project?.project_id]);
+    if (fixedProject) setSidebarView('explorer');
+  }, [project?.project_id, fixedProject]);
 
   const rows = useMemo<FlatRow[]>(() => {
     if (!project) return [];
@@ -220,7 +223,7 @@ export default function ProjectExplorer({
           title="版本管理（Git）"
           onClick={() => {
             setSidebarView('scm');
-            if (project) void onRefreshGit();
+            if (project) void onRefreshGit('automatic_refresh');
           }}
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -237,7 +240,7 @@ export default function ProjectExplorer({
         <div className="explorer-project-box">
           <div className="explorer-proj-top">
             <span className="section-label">当前项目</span>
-            <div className="mini-actions">
+            {!fixedProject && <div className="mini-actions">
               <button type="button" className="mini-btn" title="新建本地项目" disabled={busy || !ready} onClick={onCreateProject}>
                 ＋新建
               </button>
@@ -254,9 +257,9 @@ export default function ProjectExplorer({
                   关闭
                 </button>
               )}
-            </div>
+            </div>}
           </div>
-          <select
+          {!fixedProject && <select
             aria-label="切换最近项目"
             disabled={busy}
             value={project?.project_id || ''}
@@ -272,7 +275,7 @@ export default function ProjectExplorer({
                 {p.blocked ? ' · 待恢复' : ''}
               </option>
             ))}
-          </select>
+          </select>}
           {project && (
             <div className="explorer-meta-row">
               <span className="root-chip" title={project.root}>

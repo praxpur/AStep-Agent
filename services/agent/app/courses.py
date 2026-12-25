@@ -116,15 +116,19 @@ class CourseStore:
  def install_package_dir(self,root):
   if overlaps(root,self.work.data_dir):fail("COURSE_PATH_DENIED","课程目录不能与应用数据重叠")
   files=capture_directory(root);manifest,payload=validate_package(files);hash=sha(files["manifest.json"])
+  return self.install_validated_package(files,manifest,payload,hash,fsync_files=True)
+ def install_validated_package(self,files,manifest,payload,hash,*,fsync_files=True,installation_id=None):
   existing=self.db.execute("SELECT installation_id,manifest_hash FROM courses WHERE course_id=? AND course_version=?",(manifest.course_id,manifest.course_version)).fetchone()
   if existing:
    if existing["manifest_hash"]!=hash:fail("COURSE_VERSION_CONFLICT","同一课程版本内容已改变；请发布新版本，不静默覆盖")
    return {"status":"already_installed","installation_id":existing["installation_id"],"course_id":manifest.course_id,"course_version":manifest.course_version,"policy_approval":"not_approved"}
-  id=str(uuid.uuid4());stage=self.store/(".staging-"+id);destination=self.store/id;stage.mkdir()
+  id=installation_id or str(uuid.uuid4());stage=self.store/(".staging-"+id);destination=self.store/id;stage.mkdir()
   try:
    for name,data in files.items():
     path=stage.joinpath(*name.split("/"));path.parent.mkdir(parents=True,exist_ok=True);no_links(path)
-    with path.open("xb") as handle:handle.write(data);handle.flush();os.fsync(handle.fileno())
+    with path.open("xb") as handle:
+     handle.write(data)
+     if fsync_files:handle.flush();os.fsync(handle.fileno())
    if self.fault_hook:self.fault_hook("staged")
    self.db.execute("BEGIN IMMEDIATE")
    self.db.execute("INSERT INTO courses VALUES(?,?,?,?,?,?,?,?,?,?,?)",(id,manifest.course_id,manifest.course_version,manifest.schema_version,manifest.title,hash,manifest.content_kind,id,time.time(),"not_approved",encoded(payload)))

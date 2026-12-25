@@ -181,3 +181,14 @@ powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 `
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | 版本变更记录（`0.1.0` → `0.2.0` → `0.3.0`） |
 | [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) | 已知技术边界与待外部干净机/真实云端 API 实测清单 |
 | [docs/THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md) | Python / npm / Cargo / Chromium 第三方依赖与许可清单 |
+
+## TODO LIST
+
+[ ] 视频直接、文案
+[ ] 测试题目
+[ ] 代码规范
+[ ] 美育
+[ ] 非专业课
+[ ] 智能体角色
+[ ] 挑战者杯
+[ ] 

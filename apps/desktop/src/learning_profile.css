@@ -27,3 +27,13 @@
 .lp-activity { padding: 7px 0; border-top: 1px solid var(--border-subtle); }
 .records-pane .tiny-tabs, .records-pane .sub-head { flex-wrap: wrap; }
 .records-pane .mem-item-head code { overflow-wrap: anywhere; min-width: 0; }
+.lp-ability { margin: 8px 0; padding: 12px; border: 1px solid var(--border-default); border-radius: 9px; background: var(--bg-surface-alt); }
+.lp-ability-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); gap: 6px; margin: 8px 0; }
+.lp-ability-item { border-left: 3px solid; padding: 5px 8px; background: var(--bg-surface); }
+.lp-ability-item b, .lp-ability-item small { display: block; }
+.lp-ability-item strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.lp-ability-charts { display: grid; grid-template-columns: repeat(auto-fit,minmax(190px,1fr)); gap: 8px; }
+.lp-ability-chart { display: block; width: 100%; max-height: 235px; }
+.lp-ability-warning { padding: 8px; border: 1px solid var(--warn-border); border-radius: 6px; background: var(--warn-bg); color: var(--warn-text); }
+.lp-ability-stage { padding-block: 4px; border-top: 1px solid var(--border-subtle); }
+.lp-ability-stage ul { margin: 3px 0 5px; padding-left: 17px; color: var(--text-secondary); }

@@ -19,7 +19,7 @@ from ..providers import extract_upstream_error, is_allowed_provider_url
 from ..roles.schemas import simplify_json_schema
 
 DEFAULT_TIMEOUT = 150.0
-DEFAULT_MAX_RESPONSE_BYTES = 1_000_000
+DEFAULT_MAX_RESPONSE_BYTES = 8_000_000
 
 
 class ProviderError(Exception):

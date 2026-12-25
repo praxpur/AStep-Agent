@@ -4,7 +4,9 @@ import uuid
 import zipfile
 
 import httpx
+import pytest
 
+from app.protocol import Fault, Request
 from app.web_server import WebApplication, serve_http
 
 
@@ -101,3 +103,28 @@ def test_web_http_workspaces_and_file_exchange(tmp_path, monkeypatch):
             await workspace.close()
 
     asyncio.run(run())
+
+
+def test_classroom_endpoints_degrade_cleanly_when_disabled(tmp_path, monkeypatch):
+    from app import web_server
+
+    monkeypatch.setattr(web_server, "classroom_quick", None)
+    monkeypatch.setattr(web_server, "classroom_process", None)
+    monkeypatch.setattr(web_server, "assistant_task", None)
+
+    async def exercise():
+        app = WebApplication(tmp_path / "data", tmp_path / "static", "", False, "", 2)
+        session = await app.login("", None)
+        workspace = await app.workspace(session)
+        try:
+            ws_info = await workspace.request(Request(v=1, id="ws-1", method="workspace.get", params={}))
+            assert "workspace" in ws_info and ws_info["projects"] == []
+            assert app.expired_homes() == []
+            with pytest.raises(Fault, match="未启用课堂实验模块"):
+                workspace.experiment({"action": "status"})
+            with pytest.raises(Fault, match="未启用课堂实验模块"):
+                await app.repeat_experiment(session)
+        finally:
+            await workspace.close()
+
+    asyncio.run(exercise())

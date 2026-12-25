@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 import uuid
 from typing import Any
@@ -18,9 +19,10 @@ from .protocol import Fault
 from .practice_bank import DIMENSIONS, Item
 
 ACTORS = frozenset({"student", "agent", "template", "environment"})
-ASSISTANCE_LEVELS = frozenset({"independent", "hint", "partial_generation", "full_generation"})
+ASSISTANCE_LEVELS = frozenset({"independent", "hint", "partial_generation", "full_generation", "unclassified"})
 ACTIVITY_TYPES = frozenset({
-    "question_answering", "diagnosis", "design", "ai_generation", "ai_review", "legacy_practice",
+    "question_answering", "diagnosis", "design", "ai_generation", "ai_proposal", "ai_review",
+    "code_edit", "coding_session", "preview_refresh", "release_check", "legacy_practice",
 })
 STATE_VALUES = frozenset({"unobserved", "needs_practice", "with_hint", "independent", "transfer_verified"})
 CANDIDATE_STATUSES = frozenset({"pending", "confirmed", "rejected"})
@@ -85,6 +87,7 @@ class MemoryStore:
         activity_type: str = "",
         score: int = 0,
         dimension: str = "",
+        metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """记录一条结构化学习证据，并按 MEM-01 / MEM-02 规则更新候选与状态。"""
         if actor not in ACTORS:
@@ -112,16 +115,51 @@ class MemoryStore:
             self.db.execute(
                 "INSERT INTO learning_evidence(id,profile_id,project_id,run_id,knowledge_id,actor,"
                 "assistance_level,observation,source_ref,created_at,outcome,dimension,assignment_id,item_id,"
-                "activity_type,score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "activity_type,score,metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (evidence_id, profile_id, project_id, run_id, knowledge_id, actor, assistance_level,
                  observation[:1000], source_ref[:500], time.time(), outcome, dimension, assignment_id,
-                 item.id if item else "", activity_type, score),
+                 item.id if item else "", activity_type, score, json.dumps(metadata or {}, ensure_ascii=False)),
             )
             created = False
             if actor == "student" and outcome != "observed":
                 created = self._reconcile(profile_id, knowledge_id, dimension, create=outcome == "error")
         return {"evidence_id": evidence_id, "memory_enabled": True,
                 "candidate_created": created, "attributed_to": actor}
+
+    def record_activity(self, project_id: str, assignment_id: str, activity_type: str, *,
+                        source_ref: str = "", run_id: str | None = None,
+                        metadata: dict[str, Any] | None = None) -> bool:
+        """Record observable behavior for a course project without claiming mastery."""
+        from .assessment import ACTIVITY_LABELS, ACTIVITY_SCORES, dimension_for_activity
+        from .practice_bank import TOPICS
+        if assignment_id not in TOPICS or activity_type not in ACTIVITY_SCORES:
+            return False
+        if source_ref and self.db.execute(
+            "SELECT 1 FROM learning_evidence WHERE profile_id=? AND activity_type=? AND source_ref=?",
+            (DEFAULT_PROFILE, activity_type, source_ref),
+        ).fetchone():
+            return True
+        actor = "agent" if activity_type == "ai_proposal" else "student"
+        if activity_type in {"ai_generation", "ai_proposal"}:
+            assistance = "full_generation"
+        elif activity_type in {"code_edit", "coding_session", "preview_refresh", "release_check"}:
+            assistance = "unclassified"
+        elif activity_type == "ai_review":
+            assistance = "independent"
+        else:
+            assistance = "hint"
+        try:
+            result = self.record_evidence(
+                project_id=project_id, assignment_id=assignment_id, knowledge_id=TOPICS[assignment_id][0],
+                actor=actor, assistance_level=assistance,
+                observation=ACTIVITY_LABELS[activity_type], run_id=run_id, source_ref=source_ref,
+                dimension=dimension_for_activity(activity_type), activity_type=activity_type,
+                score=ACTIVITY_SCORES[activity_type], metadata=metadata,
+            )
+            return bool(result["evidence_id"])
+        except Exception:
+            logging.getLogger(__name__).exception("Unable to record learning activity %s", activity_type)
+            return False
 
     def _reconcile(self, profile, knowledge, dimension, *, create):
         """按实际题目去重。观察、成功、未分配结果的旧数据不能构成重复错误。"""
@@ -205,7 +243,7 @@ class MemoryStore:
             "memory_enabled": enabled,
             "retention_notice": RETENTION_NOTICE,
             "portrait": current,
-            "evidence": [dict(row) for row in ev_rows],
+            "evidence": [{**dict(row), "metadata": json.loads(row["metadata"])} for row in ev_rows],
             "candidates": [
                 {**dict(row), "evidence_ids": json.loads(row["evidence_ids"]) if row["evidence_ids"] else []}
                 for row in cand_rows
@@ -333,6 +371,9 @@ class MemoryStore:
         self.db.execute("DELETE FROM learning_evidence WHERE profile_id=?", (profile_id,))
         self.db.execute("DELETE FROM memory_candidates WHERE profile_id=?", (profile_id,))
         self.db.execute("DELETE FROM learning_state WHERE profile_id=?", (profile_id,))
+        if profile_id == DEFAULT_PROFILE:
+            from .ability import SETTINGS_KEY
+            self.db.execute("DELETE FROM settings WHERE key=?", (SETTINGS_KEY,))
         self.db.commit()
         self.generation += 1
         purged = self._purge_run_memory_cache(None)

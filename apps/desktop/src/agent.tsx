@@ -117,10 +117,12 @@ type ChatTurn = {
 
 type Props = {
   project: Project | null;
+  fixedProject?: boolean;
   ready: boolean;
   busy: boolean;
   gitInfo: GitInfo | null;
   curriculum: CurriculumInfo | null;
+  experimentTask?: {title: string; focuses: string[]; form: string};
   selectedAssignmentId: string;
   selectedRoleId: string;
   roleSwitchSignal?: number;
@@ -384,10 +386,12 @@ function buildTurnFromRun(
 
 export default function AgentPanel({
   project,
+  fixedProject,
   ready,
   busy,
   gitInfo,
   curriculum,
+  experimentTask,
   selectedAssignmentId,
   selectedRoleId,
   roleSwitchSignal,
@@ -405,7 +409,8 @@ export default function AgentPanel({
   onNotice,
   onApplied,
 }: Props) {
-  const [agentTab, setAgentTab] = useState<'collaborate' | 'records'>('collaborate');
+  const [selectedTab, setAgentTab] = useState<'collaborate' | 'records'>('collaborate');
+  const agentTab = fixedProject ? 'collaborate' : selectedTab;
   const [collabView, setCollabView] = useState<'card' | 'chat'>('card');
   const [intent, setIntent] = useState<AgentIntent>('diagnose');
   const [manualIntent, setManualIntent] = useState(false);
@@ -974,9 +979,18 @@ export default function AgentPanel({
 
   const quickPrompts: QuickPrompt[] = useMemo(() => {
     if (!chapter || !activeAssignment || !activeRole || !roleIntents.includes(intent)) return [];
+    if (experimentTask) {
+      const request = intent === 'design' ? '给出最小修改方案和复测步骤，先别改文件'
+        : intent === 'explain' ? '用初学者能理解的方式解释可能的原因，先不给我完整答案'
+        : '帮我根据现有代码定位问题，并告诉我怎样验证';
+      return experimentTask.focuses.map(focus => ({
+        label: focus, prompt: `我在做「${experimentTask.title}」。想检查${focus}：${request}。`,
+        role_id: activeRole.id, intent,
+      }));
+    }
     return promptsForIntent(activeRole, intent, chapter.title, activeAssignment.title,
       chapter.project_prompts[activeAssignment.id] || [], chapter.ai_section?.prompts || []);
-  }, [chapter, activeAssignment, activeRole, roleIntents, intent]);
+  }, [chapter, activeAssignment, activeRole, roleIntents, intent, experimentTask]);
 
   const projectAssetItems = useMemo(() => {
     if (!project) return [];
@@ -1060,34 +1074,41 @@ export default function AgentPanel({
   return (
     <aside className="agent-sidebar" aria-label="多角色 AI 协同工作区">
       <div className="agent-context-bar">
-        <div className="context-row">
-          <select
-            aria-label="切换项目"
-            disabled={!curriculum || !ready || busy}
-            value={currentSandboxId || ''}
-            onChange={(e) => onSelectAssignment(e.target.value)}
-          >
-            {!currentSandboxId && (
-              <option value="" disabled>
-                选择并载入课程项目…
-              </option>
-            )}
-            {(curriculum?.assignments || []).map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.id} · {a.title}
-              </option>
-            ))}
-          </select>
-          <button type="button" className="mini-btn accent-outline" onClick={onOpenRoleMap} title="查看全部 13 位专业智能体角色图谱">
-            13角色图谱
-          </button>
-        </div>
+        {!fixedProject && (
+          <div className="context-row">
+            <select
+              aria-label="切换项目"
+              disabled={!curriculum || !ready || busy}
+              value={currentSandboxId || ''}
+              onChange={(e) => onSelectAssignment(e.target.value)}
+            >
+              {!currentSandboxId && (
+                <option value="" disabled>
+                  选择并载入课程项目…
+                </option>
+              )}
+              {(curriculum?.assignments || []).map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.id} · {a.title}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="mini-btn accent-outline" onClick={onOpenRoleMap} title="查看全部 13 位专业智能体角色图谱">
+              13角色图谱
+            </button>
+          </div>
+        )}
 
         {activeAssignment && (
           <div className="scene-brief">
             <div className="brief-title">
-              <strong>{activeAssignment.title}</strong>
-              {currentSandboxId === activeAssignment.id && (
+              <strong>{experimentTask ? `${experimentTask.form} · ${experimentTask.title}` : activeAssignment.title}</strong>
+              {fixedProject && (
+                <button type="button" className="mini-btn accent-outline" onClick={onOpenRoleMap} title="查看全部 13 位专业智能体角色图谱">
+                  13角色图谱
+                </button>
+              )}
+              {!fixedProject && currentSandboxId === activeAssignment.id && (
                 <button
                   type="button"
                   className="mini-btn"
@@ -1099,12 +1120,14 @@ export default function AgentPanel({
                 </button>
               )}
             </div>
-            <small className="muted">
-              独立沙盒 · {chapter?.title || activeAssignment.chapter_id} · 关键决策 {activeAssignment.required_decisions.length} 项
-              {activeAssignment.protected_files.length
-                ? ` · 只读模板：${activeAssignment.protected_files.join('、')}`
-                : ''}
-            </small>
+            {!experimentTask && !fixedProject && (
+              <small className="muted">
+                {`独立沙盒 · ${chapter?.title || activeAssignment.chapter_id} · 关键决策 ${activeAssignment.required_decisions.length} 项`}
+                {activeAssignment.protected_files.length
+                  ? ` · 只读模板：${activeAssignment.protected_files.join('、')}`
+                  : ''}
+              </small>
+            )}
           </div>
         )}
       </div>
@@ -1122,7 +1145,7 @@ export default function AgentPanel({
             <span className={`dot-indicator st-${activeStatus.status}`} aria-hidden="true" />
           )}
         </button>
-        <button
+        {!fixedProject && <button
           type="button"
           role="tab"
           aria-selected={agentTab === 'records'}
@@ -1130,7 +1153,7 @@ export default function AgentPanel({
           onClick={() => setAgentTab('records')}
         >
           记录与画像
-        </button>
+        </button>}
       </div>
 
       <div className="agent-tab-body">
@@ -1342,7 +1365,7 @@ export default function AgentPanel({
                     )}
                   </div>
                 )}
-                {activeRole.id === 'environment' && (
+                {!experimentTask && activeRole.id === 'environment' && (
                   <div className="env-git-panel">
                     <div className="env-git-head">
                       <span className="env-git-status">
@@ -1803,7 +1826,7 @@ export default function AgentPanel({
                               )} />
                           )}
                         </StreamingAnswer.Provider>
-                        {!streaming && !boundary && !isExplain && !noChange && activeStatus.role_id === 'environment' && (
+                        {!experimentTask && !streaming && !boundary && !isExplain && !noChange && activeStatus.role_id === 'environment' && (
                           <div className="mini-actions">
                             <button type="button" className="mini-btn" disabled={disabled || !project}
                               onClick={() => void onDeployGit()}>一键部署 Git 环境</button>
@@ -1927,7 +1950,7 @@ export default function AgentPanel({
                 <textarea
                   ref={followUpInputRef}
                   aria-label="继续追问或切换智能体角色"
-                  rows={4}
+                  rows={2}
                   disabled={disabled}
                   placeholder={`继续向「${activeRole?.short_title || '智能体'}」追问，或切换上方角色接着聊…`}
                   value={followUpNote}

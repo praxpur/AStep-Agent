@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from './transport';
-import { LearningProfile, type Portrait } from './learning_profile';
+import { ActivityDetails, LearningProfile, processEvidenceLabel, type ActivityMetadata, type Portrait } from './learning_profile';
 import { formatRpcError } from './errors';
 import { RoleAvatar, getRoleTheme } from './role_icons';
 import { rpc, type Project } from './types';
@@ -33,6 +33,7 @@ type EvidenceItem = {
   activity_type?: string;
   score?: number;
   created_at: number;
+  metadata?: ActivityMetadata;
 };
 
 type CandidateItem = {
@@ -102,6 +103,7 @@ const ACTOR_LABEL: Record<string, string> = {
 };
 
 const ASSIST_LABEL: Record<string, string> = {
+  unclassified: '辅助程度未判定',
   independent: '独立完成',
   hint: '提示辅助',
   partial_generation: '局部生成',
@@ -112,8 +114,13 @@ const ACTIVITY_LABEL: Record<string, string> = {
   question_answering: '提问答疑',
   diagnosis: '问题诊断',
   design: '方案设计',
-  ai_generation: 'AI 生成',
+  ai_generation: 'AI 生成请求',
+  ai_proposal: 'AI 提案已生成',
   ai_review: 'AI 结果审查',
+  code_edit: '编辑器保存代码',
+  coding_session: '活跃编码记录',
+  preview_refresh: '主动刷新预览',
+  release_check: '运行发布检查',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -133,6 +140,7 @@ const INTENT_LABEL: Record<string, string> = {
   generate: '代码提案',
   diagnose: '只读诊断',
   design: '设计方案',
+  explain: '答疑解释',
 };
 
 type Props = {
@@ -196,28 +204,62 @@ export default function RecordsMemoryRelease({
   const [adapters, setAdapters] = useState<Record<string, AdapterItem>>({});
   const [release, setRelease] = useState<ReleaseCheck | null>(null);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastRefresh, setLastRefresh] = useState<{assignment: string; time: number} | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editClaim, setEditClaim] = useState('');
 
-  async function refresh() {
-    setBusy(true);
+  const notice = useRef(onNotice);
+  notice.current = onNotice;
+  const currentAssignment = useRef(assignmentId);
+  currentAssignment.current = assignmentId;
+  const requests = useRef({sequence:0, pending:false});
+  const refresh = useCallback(async (background = false) => {
+    if (background && requests.current.pending) return;
+    const sequence = ++requests.current.sequence;
+    requests.current.pending = true;
+    if (!background) setRefreshing(true);
+    const current = () => currentAssignment.current === assignmentId && requests.current.sequence === sequence;
     try {
-      const [mem, adp] = await Promise.all([
-        rpc<MemoryPayload>('memory.list', { assignment_id: assignmentId }),
-        rpc<Record<string, AdapterItem>>('release.adapters'),
-      ]);
-      setMemory(mem);
-      setAdapters(adp);
+      const snapshot = await rpc<MemoryPayload>('memory.list', { assignment_id: assignmentId });
+      if (current()) {
+        setMemory(snapshot);
+        setLastRefresh({assignment:assignmentId, time:Date.now()});
+      }
     } catch (e) {
-      onNotice(formatRpcError(e), true);
+      if (!background && current()) notice.current(formatRpcError(e), true);
     } finally {
-      setBusy(false);
+      if (requests.current.sequence === sequence) {
+        requests.current.pending = false;
+        setRefreshing(false);
+      }
     }
-  }
+  }, [assignmentId]);
 
   useEffect(() => {
     if (active) void refresh();
-  }, [active]);
+  }, [active, refresh, project?.revision, runs[0]?.status, runs[0]?.run_id]);
+
+  useEffect(() => {
+    if (!active || subTab !== 'memory') return;
+    void refresh(true);
+    const update = () => { if (!document.hidden) void refresh(true); };
+    const timer = window.setInterval(update, 8000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [active, subTab, refresh]);
+
+  useEffect(() => {
+    if (!active || subTab !== 'release') return;
+    let live = true;
+    void rpc<Record<string, AdapterItem>>('release.adapters')
+      .then(value => { if (live) setAdapters(value); })
+      .catch(error => { if (live) notice.current(formatRpcError(error), true); });
+    return () => { live = false; };
+  }, [active, subTab]);
 
   useEffect(() => {
     setRunPage(0);
@@ -248,7 +290,7 @@ export default function RecordsMemoryRelease({
 
   const candidates = memory?.candidates || [];
   const states = [...(memory?.learning_state || [])];
-  const portrait = memory?.portrait;
+  const portrait = memory?.portrait?.assignment === assignmentId ? memory.portrait : undefined;
   if (portrait && !states.some(s => s.knowledge_id === portrait.knowledge_id)) {
     states.unshift({ knowledge_id: portrait.knowledge_id, status: 'unobserved', evidence_ids: [], origin: 'empty' });
   }
@@ -392,6 +434,11 @@ export default function RecordsMemoryRelease({
             </button>
           </div>
 
+          <div className="lp-label">
+            <small>{lastRefresh?.assignment === assignmentId ? `更新于 ${new Date(lastRefresh.time).toLocaleTimeString()}` : '等待读取画像'}</small>
+            <button type="button" className="mini-btn" disabled={allBusy || refreshing}
+              onClick={() => void refresh()}>{refreshing ? '刷新中…' : '刷新画像'}</button>
+          </div>
           <div className="sub-head">
             <div className="tiny-tabs">
               <button type="button" className={memSection === 'profile' ? 'active' : ''}
@@ -418,11 +465,10 @@ export default function RecordsMemoryRelease({
           </div>
 
           {memSection === 'profile' && portrait && (
-            <LearningProfile data={portrait} projectId={project?.project_id || ''} disabled={allBusy}
-              enabled={!!memory?.memory_enabled} refresh={refresh} />
+            <LearningProfile data={portrait} />
           )}
           {memSection === 'profile' && !portrait && (
-            <div className="compact-empty">{busy ? '正在读取画像…' : '请选择内置课程项目查看评价。'}</div>
+            <div className="compact-empty">{refreshing ? '正在读取画像…' : '请选择内置课程项目查看评价。'}</div>
           )}
           {memSection === 'candidates' && (
             <div className="compact-list">
@@ -578,7 +624,6 @@ export default function RecordsMemoryRelease({
                       <span className="badge">{ACTOR_LABEL[ev.actor] || ev.actor}</span>
                       {ev.activity_type && <span className="badge">{ACTIVITY_LABEL[ev.activity_type] || ev.activity_type}</span>}
                       <span className="badge kind">{ASSIST_LABEL[ev.assistance_level] || ev.assistance_level}</span>
-                      {ev.activity_type && <span className="badge kind">{ev.score ?? 0} 分</span>}
                       <code>{ev.knowledge_id}</code>
                       <button
                         type="button"
@@ -595,7 +640,8 @@ export default function RecordsMemoryRelease({
                       </button>
                     </div>
                     <p className="mem-claim">{ev.observation}</p>
-                    <small>{ev.item_id ? ev.item_id + ' · ' : '活动记录 · 不计分 · '}{new Date(ev.created_at * 1000).toLocaleString()}</small>
+                    <ActivityDetails activity={ev.activity_type} metadata={ev.metadata}/>
+                    <div><small>{ev.item_id || processEvidenceLabel(ev.activity_type) || '过程记录，不直接计分'} · {new Date(ev.created_at * 1000).toLocaleString()}</small></div>
                   </div>
                 ))
               )}
@@ -613,7 +659,7 @@ export default function RecordsMemoryRelease({
               disabled={allBusy || !project}
               onClick={() =>
                 void runAction(async () => {
-                  const res = await rpc<ReleaseCheck>('release.check', { project_id: project!.project_id });
+                  const res = await rpc<ReleaseCheck>('release.check', { project_id: project!.project_id, assignment_id: assignmentId });
                   setRelease(res);
                   setIssuePage(0);
                   onNotice(

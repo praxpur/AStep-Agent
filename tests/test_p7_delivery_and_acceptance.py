@@ -296,6 +296,13 @@ def test_sec01_secret_never_leaks_to_sqlite_events_or_exports(monkeypatch, tmp_p
         proj = work.create({"name": "密钥隔离测试站", "_authorized_path": str(parent), "_host_nonce": "host-nonce"})
         pid = proj["project_id"]
 
+        work.task_service.model = FakeModel([{
+            "summary": "先确认发布页面样式",
+            "change_plan": {"kind": "code", "instructions": "调整发布样式颜色"},
+        }])
+        plan = work.task_service.start(pid, installed["installation_id"], "P13", "collaborate",
+                                       "design", {"student_request": "如何调整发布样式？"})
+        assert plan["status"] == "completed"
         # 通过 task_dispatch 注入临时密钥但不落盘
         res = main_mod.task_dispatch(
             "task.start",
@@ -305,6 +312,7 @@ def test_sec01_secret_never_leaks_to_sqlite_events_or_exports(monkeypatch, tmp_p
                 "assignment_id": "P13",
                 "mode": "collaborate",
                 "intent": "generate",
+                "source_run_id": plan["run_id"],
                 "decisions": {"p13.columns": "保留诗人年表与作品两栏", "p13.release_version": "当前快照"},
                 "_api_key": secret_val,
                 "_host_nonce": "host-nonce",

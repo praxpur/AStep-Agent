@@ -128,3 +128,17 @@ def test_json_secret_export_and_nonliteral_password_expression(desk):
  assert error.value.code=="SENSITIVE_EXPORT_BLOCKED"
  (root/"settings.json").write_text('{"theme":"light"}',encoding="utf-8");save(w,x,"main.js",'const password = input.value;')
  assert w.export(params())["status"]=="exported"
+
+
+def test_code_save_records_change_once_and_respects_profile_toggle(desk):
+ w,p=desk;x=create(w,p);f=w.read({"project_id":x["project_id"],"path":"index.html"})
+ params=dict(project_id=x["project_id"],path="index.html",text=f["text"]+"<p>新内容</p>\n",base_hash=f["hash"],expected_revision=f["revision"],operation_id=str(uuid.uuid4()),assignment_id="P02")
+ w.save(params);w.save(params)
+ records=w.memory.list_all()["evidence"]
+ assert len(records)==1 and records[0]["activity_type"]=="code_edit"
+ assert records[0]["metadata"]["path"]=="index.html"
+ assert records[0]["metadata"]["added_lines"]==1 and records[0]["metadata"]["removed_lines"]==0
+ assert records[0]["assistance_level"]=="unclassified"
+ w.memory.set_enabled(False)
+ save(w,x,"index.html","<p>again</p>",assignment_id="P02")
+ assert len(w.memory.list_all()["evidence"])==1

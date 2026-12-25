@@ -63,7 +63,7 @@ def test_current_schema_migrates_legacy_evidence_without_fabricated_behavior(tmp
 
     store = Database(source)
     try:
-        assert store.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 10
+        assert store.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 11
         assert store.db.execute("SELECT outcome FROM learning_evidence").fetchone()[0] == "observed"
         assert all(not row["attempted"] for row in portrait(store.db, "default", "P09")["dimensions"])
     finally:
@@ -130,3 +130,42 @@ def test_delete_disable_and_reset_remove_behavior_profile(desk):
     record(desk, activity_type="design", dimension="implementation", score=1, run_id="design")
     desk.memory.reset_all()
     assert all(row["attempted"] == 0 for row in read(desk)["dimensions"])
+
+
+def test_process_metrics_track_unreviewed_proposals_and_review_units(desk):
+    activity = desk.memory.record_activity
+    for run in ("r1", "r2"):
+        activity("project", "P09", "ai_generation", source_ref=run, run_id=run)
+        activity("project", "P09", "ai_proposal", source_ref=run, run_id=run)
+    activity("project", "P09", "question_answering", source_ref="q", run_id="q")
+    activity("project", "P09", "ai_review", source_ref="r1", run_id="r1",
+             metadata={"accepted_units": 2, "rejected_units": 1})
+    activity("project", "P09", "ai_review", source_ref="r1", run_id="r1",
+             metadata={"accepted_units": 2, "rejected_units": 1})
+    activity("project", "P09", "code_edit", source_ref="save", metadata={"added_lines": 3, "removed_lines": 1})
+    activity("project", "P10", "preview_refresh")
+    metrics = read(desk)["metrics"]
+    assert metrics["generation_request_share"] == 2 / 3
+    assert metrics["review_completion_rate"] == 0.5
+    assert metrics["acceptance_rate"] == 2 / 3
+    assert (metrics["added_lines"], metrics["removed_lines"]) == (3, 1)
+    assert read(desk)["course_metrics"]["counts"]["preview_refresh"] == 1
+    evidence = desk.memory.list_all()["evidence"]
+    assert all(r["actor"] == "agent" for r in evidence if r["activity_type"] == "ai_proposal")
+    assert len([r for r in evidence if r["activity_type"] == "ai_review"]) == 1
+
+
+def test_coding_heartbeat_counts_once_and_calculates_source_shares(desk):
+    payload = dict(project_id="project", assignment_id="P09", activity_type="coding_session",
+                   source_ref="heartbeat-1", metadata={"active_ms": 12000, "editor_chars": 50, "pasted_chars": 20})
+    call(desk, "memory.record", **payload)
+    call(desk, "memory.record", **payload)
+    desk.memory.record_activity("project", "P09", "ai_review", source_ref="review", run_id="review",
+                                metadata={"ai_inserted_chars": 30})
+    result = read(desk)["metrics"]
+    assert result["coding_seconds"] == 12
+    assert (result["editor_code_share"], result["pasted_code_share"], result["ai_code_share"]) == (0.5, 0.2, 0.3)
+    assert result["counts"]["coding_session"] == 1
+    assert read(desk)["dimensions"][1]["attempted"] == 0
+    with pytest.raises(Fault):
+        call(desk, "memory.record", **{**payload, "metadata": {"active_ms": -1, "editor_chars": 0, "pasted_chars": 0}})

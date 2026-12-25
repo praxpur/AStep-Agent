@@ -1,6 +1,7 @@
 .tools/
 .venv/
 node_modules/
+/classroom/
 **/dist/
 **/target/
 build/

@@ -2,7 +2,7 @@
 
 版本：`0.3.0` · 状态：现行权威基线 · 更新：2026-11-18
 
-本文件汇总 astep-agent（分阶约束·渐进引导：多智能体协同的前端开发智能助学环境）`v0.3.0` 的进程与信任边界、11 项 Tauri 主进程 IPC、80 项 JSONL v1 后端受控方法（Rust `agent_request` 转发白名单 77 项）、SQLite v1–v10 存储契约、17 节点 LangGraph 编排内核、13 角色目录、AST 分章策略裁决与公平归因记忆系统。
+本文件汇总 astep-agent（分阶约束·渐进引导：多智能体协同的前端开发智能助学环境）`v0.3.0` 的进程与信任边界、11 项 Tauri 主进程 IPC、80 项 JSONL v1 后端受控方法（Rust `agent_request` 转发白名单 77 项）、SQLite v1–v11 存储契约、17 节点 LangGraph 编排内核、13 角色目录、AST 分章策略裁决与公平归因记忆系统。
 
 ---
 
@@ -27,7 +27,7 @@
 ┌──────────────────────────────────▼──────────────────────────────────────┐
 │ Python Sidecar（services/agent/main.py -> app/main.py）                 │
 │ - 强制关闭 LANGSMITH_TRACING / LANGCHAIN_TRACING_V2                     │
-│ - SQLite v10（app.sqlite）+ 内容寻址 blobs/ + course_store/ + sandboxes/ │
+│ - SQLite v11（app.sqlite）+ 内容寻址 blobs/ + course_store/ + sandboxes/ │
 │ - 17 节点 LangGraph TaskService + AST Policy + FTS5 + MemoryStore       │
 └──────────┬────────────────────────┬─────────────────────────┬───────────┘
            │ 嵌套 WindowsJob        │ 每项目独立 127.0.0.1    │ shell=False
@@ -116,7 +116,7 @@
 
 ---
 
-## 4. SQLite 存储契约（v1–v10）与事务恢复
+## 4. SQLite 存储契约（v1–v11）与事务恢复
 
 `services/agent/app/storage.py` 锁定 `SCHEMA_VERSION = 10`，初始化时启用 `PRAGMA foreign_keys = ON`、`PRAGMA synchronous = FULL` 并切换 `PRAGMA journal_mode = WAL`：
 
@@ -135,6 +135,7 @@
 | `v8` | `generated_asset_sources` | 生成素材的来源和哈希 |
 | `v9` | `learning_evidence` 增加结果、维度、课程项目与题号，候选附维度，掌握状态标明来源 | [四维形成性评价](LEARNING_PROFILE.md)，旧记录默认不计分 |
 | `v10` | `learning_evidence` 增加 `activity_type` 与 `score`，记录提问答疑、诊断、设计、AI 生成和 AI 结果审查行为 | [学习行为画像](LEARNING_PROFILE.md) |
+| `v11` | `learning_evidence` 增加结构化 `metadata`，保存代码编辑行数、Diff 审阅单元及检查结果 | [学习行为画像](LEARNING_PROFILE.md) |
 
 ### 4.1 原子写入与崩溃恢复（`Workspace.mutate` & `Workspace.recover`）
 

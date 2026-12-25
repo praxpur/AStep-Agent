@@ -1539,25 +1539,124 @@ def _build_builtin_package(dest: Path) -> None:
     manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     manifest_path.write_bytes(manifest_bytes)
     files_map["manifest.json"] = manifest_bytes
-    validate_package(files_map)
+    manifest_obj, payload = validate_package(files_map)
+    return files_map, manifest_obj, payload, _sha256_bytes(manifest_bytes)
+
+
+_BUILTIN_PKG_CACHE: dict[str, tuple[dict[str, bytes], Any, dict[str, Any], str]] = {}
+_BUILTIN_INDEX_CACHE: dict[str, tuple[str, list[tuple], list[tuple], list[tuple], list[tuple]]] = {}
+_BUILTIN_PKG_LOCK = threading.Lock()
+
+
+def _builtin_cache_key() -> str:
+    return f"{BUILTIN_COURSE_VERSION}|{_starters_signature()}|{resolve_starters_root()}|{resolve_source_package()}"
+
+
+def _get_cached_builtin_package(key: str) -> tuple[dict[str, bytes], Any, dict[str, Any], str]:
+    cached = _BUILTIN_PKG_CACHE.get(key)
+    if cached is not None:
+        return cached
+    with _BUILTIN_PKG_LOCK:
+        cached = _BUILTIN_PKG_CACHE.get(key)
+        if cached is not None:
+            return cached
+        with tempfile.TemporaryDirectory(prefix="fla-builtin-pkg-") as tmp_dir:
+            pkg_dir = Path(tmp_dir) / "pkg"
+            built = _build_builtin_package(pkg_dir)
+        _BUILTIN_PKG_CACHE.clear()
+        _BUILTIN_INDEX_CACHE.clear()
+        _BUILTIN_PKG_CACHE[key] = built
+        return built
+
+
+def _list_starter_names(starters_root: Path | None, assignment_id: str) -> list[str]:
+    """仅列出指定项目（P01–P13）初始文件夹内的合法相对路径，避免为取文件名而整盘读取大体积媒体。"""
+    if starters_root is None or not isinstance(assignment_id, str):
+        return []
+    proj_dir = starters_root / assignment_id
+    if not proj_dir.is_dir():
+        return []
+    no_links(proj_dir)
+    resolved_dir = proj_dir.resolve()
+    names: set[str] = set()
+    for item in resolved_dir.rglob("*"):
+        if not item.is_file() or item.is_symlink():
+            continue
+        rel = item.relative_to(resolved_dir).as_posix()
+        parts = rel.split("/")
+        if any(not part or part.startswith(".") for part in parts):
+            continue
+        try:
+            package_path(rel)
+        except Exception:
+            continue
+        if Path(rel).suffix.lower() not in ALLOWED_EXT:
+            continue
+        no_links(item)
+        names.add(rel)
+    if not names:
+        return []
+    if "index.html" not in names and any(n.lower().endswith((".html", ".htm")) for n in names):
+        names.add("index.html")
+    if assignment_id == "P08":
+        names.add(REDUCED_MOTION_FILE)
+    elif assignment_id == "P10":
+        names.add("bridge.js")
+    elif assignment_id == "P12":
+        names.add("vendor/bootstrap/bootstrap.min.css")
+    return sorted(names)
 
 
 def ensure_builtin_curriculum(work) -> dict[str, Any]:
     """静默确保内置教材知识库已安装、提取正文并完成 FTS5 索引。"""
+    cache_key = _builtin_cache_key()
     row = work.db.execute(
         "SELECT installation_id FROM courses WHERE course_id=? AND course_version=?",
         (BUILTIN_COURSE_ID, BUILTIN_COURSE_VERSION),
     ).fetchone()
     if not row:
-        with tempfile.TemporaryDirectory(prefix="fla-builtin-pkg-") as tmp_dir:
-            pkg_dir = Path(tmp_dir) / "pkg"
-            _build_builtin_package(pkg_dir)
-            installed = work.courses.install_package_dir(pkg_dir)
-            installation_id = installed["installation_id"]
+        files_map, manifest_obj, payload, manifest_hash = _get_cached_builtin_package(cache_key)
+        seed_iid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"astep:builtin:{manifest_hash}"))
+        installed = work.courses.install_validated_package(
+            files_map,
+            manifest_obj,
+            payload,
+            manifest_hash,
+            fsync_files=False,
+            installation_id=seed_iid,
+        )
+        installation_id = installed["installation_id"]
     else:
         installation_id = row["installation_id"]
 
     detail = work.courses.get({"course_id": BUILTIN_COURSE_ID, "course_version": BUILTIN_COURSE_VERSION})
+    cached_index = _BUILTIN_INDEX_CACHE.get(cache_key)
+    if (
+        detail.get("knowledge_index_state") != "built"
+        and cached_index is not None
+        and cached_index[0] == installation_id
+    ):
+        _, ext_rows, src_chunk_rows, idx_chunk_rows, idx_fts_rows = cached_index
+        try:
+            work.db.execute("BEGIN IMMEDIATE")
+            work.db.executemany(
+                "INSERT OR IGNORE INTO source_extractions VALUES(?,?,?,?,?,?)", ext_rows
+            )
+            work.db.executemany(
+                "INSERT OR IGNORE INTO source_chunks VALUES(?,?,?,?,?,?,?,?,?)", src_chunk_rows
+            )
+            work.db.executemany(
+                "INSERT OR IGNORE INTO index_chunks VALUES(?,?,?,?,?,?,?)", idx_chunk_rows
+            )
+            work.db.executemany(
+                "INSERT INTO index_fts VALUES(?,?)", idx_fts_rows
+            )
+            work.db.commit()
+            detail = work.courses.get({"course_id": BUILTIN_COURSE_ID, "course_version": BUILTIN_COURSE_VERSION})
+        except BaseException:
+            work.db.rollback()
+            raise
+
     extracted = work.courses.index.extracted(installation_id)
     extracted_any = False
     for source in detail["manifest"].get("sources", []):
@@ -1580,6 +1679,50 @@ def ensure_builtin_curriculum(work) -> dict[str, Any]:
             {"course_id": BUILTIN_COURSE_ID, "course_version": BUILTIN_COURSE_VERSION}
         )
 
+    if cache_key not in _BUILTIN_INDEX_CACHE:
+        with _BUILTIN_PKG_LOCK:
+            if cache_key not in _BUILTIN_INDEX_CACHE:
+                ext_rows = [
+                    tuple(r)
+                    for r in work.db.execute(
+                        "SELECT installation_id, source_id, extractor_version, source_hash, summary, created_at "
+                        "FROM source_extractions WHERE installation_id=?",
+                        (installation_id,),
+                    ).fetchall()
+                ]
+                src_chunk_rows = [
+                    tuple(r)
+                    for r in work.db.execute(
+                        "SELECT chunk_id, installation_id, source_id, extractor_version, ordinal, kind, text, locator, content_hash "
+                        "FROM source_chunks WHERE installation_id=?",
+                        (installation_id,),
+                    ).fetchall()
+                ]
+                idx_chunk_rows = [
+                    tuple(r)
+                    for r in work.db.execute(
+                        "SELECT chunk_id, installation_id, source_id, knowledge_id, title, locator, text "
+                        "FROM index_chunks WHERE installation_id=?",
+                        (installation_id,),
+                    ).fetchall()
+                ]
+                idx_fts_rows = [
+                    tuple(r)
+                    for r in work.db.execute(
+                        "SELECT f.chunk_id, f.terms FROM index_fts f "
+                        "JOIN index_chunks c ON c.chunk_id = f.chunk_id WHERE c.installation_id=?",
+                        (installation_id,),
+                    ).fetchall()
+                ]
+                if idx_chunk_rows:
+                    _BUILTIN_INDEX_CACHE[cache_key] = (
+                        installation_id,
+                        ext_rows,
+                        src_chunk_rows,
+                        idx_chunk_rows,
+                        idx_fts_rows,
+                    )
+
     # 教材作为 AI 辅助知识库：若内置知识库尚无进度限制，默认开放全部知识点检索视野
     has_progress = work.db.execute(
         "SELECT 1 FROM course_progress WHERE profile_id='default' AND installation_id=?",
@@ -1600,7 +1743,7 @@ def ensure_builtin_curriculum(work) -> dict[str, Any]:
     starters_root = resolve_starters_root()
     assignments = []
     for a in detail.get("assignments", []):
-        live_starter = _scan_starter_dir(starters_root, a["id"])
+        live_starter_names = _list_starter_names(starters_root, a["id"])
         assignments.append(
             {
                 "id": a["id"],
@@ -1608,7 +1751,7 @@ def ensure_builtin_curriculum(work) -> dict[str, Any]:
                 "title": a["title"],
                 "allowed_outputs": list(a.get("allowed_outputs") or []),
                 "required_decisions": list(a.get("required_decisions") or []),
-                "starter_files": sorted(live_starter) if live_starter else sorted((a.get("starter_files") or {}).keys()),
+                "starter_files": live_starter_names if live_starter_names else sorted((a.get("starter_files") or {}).keys()),
                 "protected_files": list(a.get("protected_files") or []),
             }
         )

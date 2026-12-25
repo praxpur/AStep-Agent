@@ -2,6 +2,7 @@ import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { listen as tauriListen, type EventCallback } from '@tauri-apps/api/event';
 
 export const isWeb = import.meta.env.MODE === 'web';
+export const isClassroomRoute = isWeb && /(?:\/classroom|^\/test)\/?$/.test(window.location.pathname);
 
 // randomUUID is limited to secure contexts. The browser edition also supports local HTTP development.
 export function requestId(): string {
@@ -14,6 +15,7 @@ export function requestId(): string {
 }
 
 const LONG_RUNNING_METHODS = new Set([
+  'curriculum.bootstrap',
   'task.start',
   'task.decide',
   'image.generate',
@@ -34,7 +36,12 @@ export async function webRequest<T>(path: string, body?: unknown, timeoutMs?: nu
           method: 'POST',
           signal: controller.signal,
           ...(body instanceof FormData ? { body } : {
-            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+             headers: {
+               'Content-Type': 'application/json',
+                ...(path === 'api/rpc' && isClassroomRoute
+                 ? { 'X-Classroom-Process': '2' } : {}),
+             },
+             body: JSON.stringify(body),
           }),
         });
     const data = await response.json();

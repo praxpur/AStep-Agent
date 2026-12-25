@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 from .practice_bank import BANK, DIMENSIONS, TOPICS
 from .protocol import Fault
@@ -20,7 +21,12 @@ ACTIVITY_DIMENSIONS = {
     "diagnosis": "debug",
     "design": "implementation",
     "ai_generation": "review",
+    "ai_proposal": "review",
     "ai_review": "review",
+    "code_edit": "implementation",
+    "coding_session": "implementation",
+    "preview_refresh": "debug",
+    "release_check": "debug",
 }
 ACTIVITY_LABELS = {
     "question_answering": "提问答疑",
@@ -28,7 +34,14 @@ ACTIVITY_LABELS = {
     "design": "方案设计",
     "ai_generation": "AI 生成",
     "ai_review": "AI 结果审查",
+    "ai_proposal": "AI 提案已生成",
+    "code_edit": "编辑器保存代码",
+    "coding_session": "编码活动记录",
+    "preview_refresh": "主动刷新预览",
+    "release_check": "运行发布检查",
 }
+ACTIVITY_SCORES = {activity: 1 for activity in ACTIVITY_DIMENSIONS}
+ACTIVITY_SCORES.update(ai_generation=0, ai_proposal=0, ai_review=2, coding_session=0)
 
 
 def topic_for(assignment, allowed, prerequisites):
@@ -56,8 +69,8 @@ def dimension_for_activity(activity_type: str) -> str:
 def _behavior_status(score: int | None, activity_type: str = "") -> str:
     if score is None:
         return "暂无学习行为"
-    if activity_type == "ai_generation" or score == 0:
-        return "使用过 AI 生成"
+    if activity_type in {"ai_generation", "ai_proposal"}:
+        return ACTIVITY_LABELS[activity_type]
     if activity_type == "question_answering":
         return "主动提问答疑"
     if activity_type == "ai_review":
@@ -67,7 +80,8 @@ def _behavior_status(score: int | None, activity_type: str = "") -> str:
 
 def _behavior_rows(db, profile: str, assignment: str | None = None):
     sql = ("SELECT id,assignment_id,dimension,activity_type,score,assistance_level,observation,"
-           "created_at,run_id FROM learning_evidence WHERE profile_id=? AND actor='student' "
+           "created_at,run_id,metadata FROM learning_evidence WHERE profile_id=? "
+           "AND (actor='student' OR (actor='agent' AND activity_type='ai_proposal')) "
            "AND activity_type!=''")
     args = [profile]
     if assignment:
@@ -77,7 +91,8 @@ def _behavior_rows(db, profile: str, assignment: str | None = None):
 
 
 def _behavior_dimension(rows, dim: str):
-    selected = [row for row in rows if row["dimension"] == dim]
+    details = [row for row in rows if row["dimension"] == dim]
+    selected = [row for row in details if row["activity_type"] != "coding_session"]
     latest = selected[-1] if selected else None
     score = sum(int(row["score"]) for row in selected)
     max_score = len(selected) * 2
@@ -106,9 +121,56 @@ def _behavior_dimension(rows, dim: str):
             {"id": row["id"], "activity_type": row["activity_type"],
              "label": ACTIVITY_LABELS.get(row["activity_type"], row["activity_type"]),
              "score": row["score"], "observation": row["observation"],
-             "created_at": row["created_at"], "run_id": row["run_id"]}
-            for row in reversed(selected[-20:])
+             "created_at": row["created_at"], "run_id": row["run_id"],
+             "metadata": json.loads(row["metadata"])}
+             for row in reversed(details[-20:])
         ],
+    }
+
+
+def _behavior_metrics(rows):
+    counts = {}
+    proposals = set()
+    reviewed = set()
+    accepted = rejected = added = removed = checks_passed = checks_failed = 0
+    coding_ms = editor_chars = pasted_chars = ai_chars = 0
+    for row in rows:
+        activity = row["activity_type"]
+        counts[activity] = counts.get(activity, 0) + 1
+        details = json.loads(row["metadata"])
+        if activity == "ai_proposal" and row["run_id"]:
+            proposals.add(row["run_id"])
+        elif activity == "ai_review":
+            if row["run_id"]:
+                reviewed.add(row["run_id"])
+            accepted += details.get("accepted_units", 0)
+            rejected += details.get("rejected_units", 0)
+            ai_chars += details.get("ai_inserted_chars", 0)
+        elif activity == "code_edit":
+            added += details.get("added_lines", 0)
+            removed += details.get("removed_lines", 0)
+        elif activity == "coding_session":
+            coding_ms += details.get("active_ms", 0)
+            editor_chars += details.get("editor_chars", 0)
+            pasted_chars += details.get("pasted_chars", 0)
+        elif activity == "release_check":
+            checks_passed += details.get("status") == "pass"
+            checks_failed += details.get("status") == "fail"
+    requests = sum(counts.get(activity, 0) for activity in ("question_answering", "diagnosis", "design", "ai_generation"))
+    return {
+        "coding_seconds": coding_ms / 1000,
+        "editor_chars": editor_chars, "pasted_chars": pasted_chars, "ai_chars": ai_chars,
+        "ai_code_share": ai_chars / (ai_chars + editor_chars + pasted_chars) if ai_chars + editor_chars + pasted_chars else None,
+        "editor_code_share": editor_chars / (ai_chars + editor_chars + pasted_chars) if ai_chars + editor_chars + pasted_chars else None,
+        "pasted_code_share": pasted_chars / (ai_chars + editor_chars + pasted_chars) if ai_chars + editor_chars + pasted_chars else None,
+        "generation_request_share": counts.get("ai_generation", 0) / requests if requests else None,
+        "counts": counts, "active_projects": len({r["assignment_id"] for r in rows if r["assignment_id"]}),
+        "reviewed_proposals": len(proposals & reviewed), "proposals": len(proposals),
+        "review_completion_rate": len(proposals & reviewed) / len(proposals) if proposals else None,
+        "accepted_units": accepted, "rejected_units": rejected,
+        "acceptance_rate": accepted / (accepted + rejected) if accepted + rejected else None,
+        "added_lines": added, "removed_lines": removed,
+        "checks_passed": checks_passed, "checks_failed": checks_failed,
     }
 
 
@@ -217,6 +279,7 @@ def _strategy(rows):
 
 
 def portrait(db, profile, assignment):
+    from .ability import from_workspace
     if assignment not in TOPICS:
         raise Fault("INVALID_PARAMS", "未找到该课程项目的评价量规")
     rows = _behavior_rows(db, profile, assignment)
@@ -231,6 +294,9 @@ def portrait(db, profile, assignment):
         title=title,
         dimensions=dimensions,
         course=course,
+        metrics=_behavior_metrics(rows),
+        course_metrics=_behavior_metrics(course_rows),
+        ability=from_workspace(db, profile, assignment),
         strategy={
             "phase": "学习行为",
             "action": "继续记录真实学习行为，系统会区分提问答疑、诊断、设计、AI 生成和 AI 结果审查。",

@@ -179,6 +179,7 @@ export function ProposalDiffReview({
   items,
   units,
   activeIdx,
+  classroom = false,
   onSelectIdx,
   onApply,
   onFinished,
@@ -187,6 +188,7 @@ export function ProposalDiffReview({
   items: ProposalDiffItem[];
   units: ReviewUnit[];
   activeIdx: number;
+  classroom?: boolean;
   onSelectIdx: (idx: number) => void;
   onApply: (decisions: Record<string, ReviewDecision>) => Promise<boolean>;
   onFinished: () => void;
@@ -597,12 +599,14 @@ export function ProposalDiffReview({
         <span className="muted">
           {complete
             ? acceptedCount > 0
-              ? `已确认接受 ${acceptedCount} 处，拒绝 ${units.length - acceptedCount} 处；写入前将再次执行章节 AST 安全复核。`
+              ? classroom
+                ? `已接受 ${acceptedCount} 处，拒绝 ${units.length - acceptedCount} 处。应用后请刷新预览，检查结果再提交第 2 轮。`
+                : `已确认接受 ${acceptedCount} 处，拒绝 ${units.length - acceptedCount} 处；写入前将再次执行章节 AST 安全复核。`
               : '已拒绝全部建议改动，提交后将原样保留磁盘代码。'
             : `请点击每处红蓝改动右上角的「✓ 接受」或「✕ 拒绝」（还剩 ${units.length - reviewedCount} 处待确认）。`}
         </span>
         <button
-          className="primary mini-btn"
+          className={classroom ? 'classroom-next-button' : 'primary mini-btn'}
           type="button"
           disabled={busy || !complete}
           onClick={() => void submit()}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Workbench from './main';
-import { webRequest } from './transport';
+import { QuickClass } from './classroom_bridge';
+import { isClassroomRoute, webRequest } from './transport';
 import { formatRpcError } from './errors';
 import './web_entry.css';
 
@@ -38,7 +39,8 @@ export default function WebEntry() {
     });
   }, []);
 
-  if (authenticated) return <Workbench />;
+  if (authenticated) return isClassroomRoute
+    ? <QuickClass workbench={<Workbench />} /> : <Workbench />;
 
   if (!needsAccessCode) {
     return (

@@ -61,7 +61,7 @@ def test_sqlite_v6_migrates_cleanly_to_current_with_backup(tmp_path):
     conn.close()
     work = Workspace(tmp_path, "host-mig")
     try:
-        assert work.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 10
+        assert work.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 11
         assert db_path.with_suffix(".before-v6.sqlite").exists()
         assert work.memory.is_enabled() is True
     finally:
@@ -123,7 +123,8 @@ def test_mem01_ai_and_environment_errors_never_become_student_weakness(desk):
 
     mem = _call(work, "memory.list", {})
     assert len(mem["evidence"]) >= 2
-    assert all(ev["actor"] == "agent" for ev in mem["evidence"])
+    assert all(ev["actor"] == "agent" for ev in mem["evidence"] if ev["outcome"] == "error")
+    assert all(ev["outcome"] == "observed" for ev in mem["evidence"] if ev["actor"] == "student")
     # MEM-01：AI 错误绝不能生成学生薄弱点候选，也不能把知识点标成 needs_practice
     assert mem["candidates"] == []
     assert mem["learning_state"] == []

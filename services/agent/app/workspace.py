@@ -182,16 +182,26 @@ class Workspace:
   except UnicodeDecodeError:raise Fault("ENCODING_UNSUPPORTED","文件不是UTF-8，未自动改写编码") from None
   self.setting("workspace",{"project_id":id,"path":name});return {"project_id":id,"path":name,"text":text,"hash":digest(data),"revision":rev,"encoding":"utf-8-bom" if data.startswith(b"\xef\xbb\xbf") else "utf-8","warnings":sensitive_kinds(text)}
  def save(self,p):
-  only(p,{"project_id","path","text","base_hash","expected_revision","operation_id","encoding"});id=string(p,"project_id");name=string(p,"path",limit=240);text=p.get("text")
+  only(p,{"project_id","path","text","base_hash","expected_revision","operation_id","encoding","assignment_id"});id=string(p,"project_id");name=string(p,"path",limit=240);text=p.get("text")
   if not isinstance(text,str) or len(text.encode())>MAX_TEXT or Path(name).suffix.lower() not in TEXT_EXT:raise Fault("INVALID_PARAMS","仅能保存限长UTF-8文本")
   encoding=p.get("encoding","utf-8")
   if encoding not in {"utf-8","utf-8-bom"}:raise Fault("INVALID_PARAMS","编码不受支持")
   data=(b"\xef\xbb\xbf" if encoding=="utf-8-bom" else b"")+text.encode();operation_id=string(p,"operation_id")
   # Retry a committed operation before stale base-hash checks; payload remains bound.
-  if not self.db.execute("SELECT 1 FROM operations WHERE id=?",(operation_id,)).fetchone():
+  existing=self.db.execute("SELECT 1 FROM operations WHERE id=?",(operation_id,)).fetchone()
+  if not existing:
    _,root,manifest,_=self.current(id)
    if manifest.get(name)!=p.get("base_hash"):raise Fault("REVISION_CONFLICT","文件已被外部修改，未覆盖")
-  result=self.mutate(id,string(p,"expected_revision"),{name:data},operation_id,"file.save",{"path":name,"content_hash":digest(data),"base_hash":p.get("base_hash"),"expected_revision":p.get("expected_revision")});result.update(path=name,hash=digest(data),warnings=sensitive_kinds(text));return result
+  result=self.mutate(id,string(p,"expected_revision"),{name:data},operation_id,"file.save",{"path":name,"content_hash":digest(data),"base_hash":p.get("base_hash"),"expected_revision":p.get("expected_revision")})
+  assignment=p.get("assignment_id", "")
+  if not existing and isinstance(assignment,str) and Path(name).suffix.lower() in {".html", ".htm", ".css", ".js"} and p.get("base_hash")!=digest(data):
+   old=self.blob(manifest[name]) if name in manifest else b""
+   before=old.decode("utf-8-sig",errors="replace").splitlines();after=text.splitlines()
+   edits=difflib.SequenceMatcher(None,before,after).get_opcodes()
+   self.memory.record_activity(id,assignment,"code_edit",source_ref=operation_id,metadata={
+    "path":name,"revision":result["revision"],"file_type":Path(name).suffix.lower(),"added_lines":sum(d-c for tag,a,b,c,d in edits if tag!="equal"),
+    "removed_lines":sum(b-a for tag,a,b,c,d in edits if tag!="equal")})
+  result.update(path=name,hash=digest(data),warnings=sensitive_kinds(text));return result
 
  def diff(self,p):
   only(p,{"project_id","snapshot_id"});id=string(p,"project_id");sid=string(p,"snapshot_id");row=self.db.execute("SELECT * FROM snapshots WHERE id=? AND project_id=?",(sid,id)).fetchone()

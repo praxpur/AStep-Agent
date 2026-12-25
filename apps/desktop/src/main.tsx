@@ -1,13 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { invoke, listen, isWeb, requestId } from './transport';
-import {
-  AUTO_SAVE_DELAY_MS,
-  AUTO_SAVE_KEY,
-  createAutoSaveController,
-  type AutoSaveController,
-  type AutoSavePersistResult,
-  type AutoSaveStatus,
-} from './auto_save';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { invoke, listen, isClassroomRoute, isWeb, requestId } from './transport';
+import { ClassroomExperiment, ClassroomProcess, trackMonaco } from './classroom_bridge';
 import * as monaco from 'monaco-editor';
 import editorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import htmlWorker from 'monaco-editor/language/html/html.worker.js?worker';
@@ -23,6 +16,13 @@ import ModelSettings from './model_settings';
 import TerminalDrawer from './terminal';
 import { formatRpcError } from './errors';
 import { RoleAvatar, getRoleTheme } from './role_icons';
+import {
+  AUTO_SAVE_DELAY_MS,
+  AUTO_SAVE_KEY,
+  createAutoSaveController,
+  type AutoSaveController,
+  type AutoSavePersistResult,
+} from './auto_save';
 import {
   rpc,
   type CurriculumInfo,
@@ -439,9 +439,9 @@ const TERMINAL_HEIGHT_KEY = 'workbench:terminal_height';
 const DEFAULT_LEFT_WIDTH = 236;
 const MIN_LEFT_WIDTH = 180;
 const MAX_LEFT_WIDTH = 520;
-const DEFAULT_RIGHT_WIDTH = 416;
+const DEFAULT_RIGHT_WIDTH = 456;
 const MIN_RIGHT_WIDTH = 280;
-const MAX_RIGHT_WIDTH = 640;
+const MAX_RIGHT_WIDTH = 720;
 const MIN_CENTER_WIDTH = 280;
 const DEFAULT_CODE_RATIO = 52;
 const MIN_CODE_RATIO = 25;
@@ -530,6 +530,11 @@ type DragSession =
   | { kind: 'terminal'; startY: number; startVal: number; maxVal: number; latest: number };
 
 export default function Workbench() {
+  const classroomProcess = useContext(ClassroomProcess);
+  const classroomProcessRef = useRef(classroomProcess);
+  classroomProcessRef.current = classroomProcess;
+  const fileChoice = useRef(0);
+  const fileLoad = useRef(0);
   const editBox = useRef<HTMLDivElement>(null);
   const ideGridRef = useRef<HTMLDivElement>(null);
   const centerPaneRef = useRef<HTMLElement>(null);
@@ -557,8 +562,6 @@ export default function Workbench() {
   const [file, setFile] = useState<FileData | null>(null);
   const [dirty, setDirty] = useState(false);
   const [autoSave, setAutoSave] = useState<boolean>(() => readStoredBool(AUTO_SAVE_KEY, true));
-  const [autoSaveStatus, setAutoSaveStatus] = useState<AutoSaveStatus>('idle');
-  const [lastAutoSavedAt, setLastAutoSavedAt] = useState<string>('');
   const conflictRef = useRef(false);
   const autoSaveCtrlRef = useRef<AutoSaveController | null>(null);
   const persistAutoSaveFn = useRef<() => Promise<AutoSavePersistResult>>(async () => ({ saved: false }));
@@ -570,6 +573,14 @@ export default function Workbench() {
 
   const [curriculum, setCurriculum] = useState<CurriculumInfo | null>(null);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('P01');
+  const classroomRoute = isClassroomRoute;
+  const [showExperiment, setShowExperiment] = useState(classroomRoute ||
+    (isWeb && new URLSearchParams(window.location.search).get('experiment') === 'manual'));
+  const [fixedExperimentProject, setFixedExperimentProject] = useState(classroomRoute);
+  const [experimentTask, setExperimentTask] = useState<{title: string; focuses: string[]; form: string}>();
+  const flushCodingRef = useRef<() => Promise<boolean>>(async () => true);
+  const codingAssignment = useRef(selectedAssignmentId);
+  codingAssignment.current = selectedAssignmentId;
   const [selectedRoleId, setSelectedRoleId] = useState('environment');
   const [roleSwitchSignal, setRoleSwitchSignal] = useState(0);
 
@@ -581,7 +592,9 @@ export default function Workbench() {
   const effectiveTheme: 'light' | 'dark' =
     themeMode === 'system' ? (systemDark ? 'dark' : 'light') : themeMode;
   const [isMaximized, setIsMaximized] = useState(false);
-  const [showExplorer, setShowExplorer] = useState<boolean>(() => readStoredBool(LEFT_VISIBLE_KEY, true));
+  const [showExplorer, setShowExplorer] = useState<boolean>(() =>
+    classroomRoute ? true : readStoredBool(LEFT_VISIBLE_KEY, true)
+  );
   const [showAgent, setShowAgent] = useState<boolean>(() => readStoredBool(RIGHT_VISIBLE_KEY, true));
   const [paneWidths, setPaneWidths] = useState<{ left: number; right: number }>(() => ({
     left: readStoredNumber(LEFT_WIDTH_KEY, DEFAULT_LEFT_WIDTH, MIN_LEFT_WIDTH, MAX_LEFT_WIDTH),
@@ -718,7 +731,6 @@ export default function Workbench() {
       const res = await persistAutoSaveFn.current();
       if (res.saved && !res.stillDirty) {
         autoSaveCtrlRef.current?.markClean();
-        setAutoSaveStatus('saved');
         return true;
       }
     }
@@ -799,11 +811,12 @@ export default function Workbench() {
   }
   syncFn.current = syncEvents;
 
-  async function refreshLivePreview(projectId: string, preferredEntry?: string): Promise<LivePreviewInfo | null> {
+  async function refreshLivePreview(projectId: string, preferredEntry?: string, studentRefresh = false): Promise<LivePreviewInfo | null> {
     try {
       const info = await rpc<LivePreviewInfo>('preview.live', {
         project_id: projectId,
         entry: preferredEntry || previewEntry || 'index.html',
+        ...(studentRefresh ? { student_refresh: true, assignment_id: selectedAssignmentId } : {}),
       });
       setLivePreview(info);
       setPreviewEntry(info.entry);
@@ -817,8 +830,10 @@ export default function Workbench() {
   }
 
   async function loadFile(id: string, path: string, keepDraft = true) {
+    const load = ++fileLoad.current;
     setPreviewImage(null);
     const data = await rpc<FileData>('file.read', { project_id: id, path });
+    if (load !== fileLoad.current) return false;
     let value = data.text;
     let base = data.text;
     let active = data;
@@ -842,8 +857,6 @@ export default function Workbench() {
     setFile(active);
     updateConflict(changed);
     autoSaveCtrlRef.current?.markClean();
-    setAutoSaveStatus('idle');
-    setLastAutoSavedAt('');
     const old = editor.current?.getModel();
     editor.current?.setModel(null);
     old?.dispose();
@@ -852,6 +865,8 @@ export default function Workbench() {
     if (existing && !existing.isDisposed()) existing.dispose();
     const model = monaco.editor.createModel(value, language(path), uri);
     editor.current?.setModel(model);
+    const process = classroomProcessRef.current;
+    if (process?.matches(id)) process.select(path, model.getValue(), value === data.text ? data.revision : undefined);
     editor.current?.updateOptions({ readOnly: busyRef.current });
     setDirty(value !== base);
     if (/\.html?$/i.test(path) && projectRef.current) {
@@ -939,7 +954,8 @@ export default function Workbench() {
     await rpc('system.health');
     setReady(true);
     const [initial, prov, curr, tCfg] = await Promise.all([
-      rpc<{ workspace: { project_id: string; path: string } | null; projects: Project[]; database_id: string }>(
+      rpc<{ workspace: { project_id: string; path: string } | null; projects: Project[]; database_id: string; experiment_project_id?: string; experiment_assignment_id?: string;
+        experiment_task?: {title: string; focuses: string[]; form: string}; experiment_guided?: boolean }>(
         'workspace.get'
       ),
       rpc<ProviderCollection>('provider.list'),
@@ -961,7 +977,14 @@ export default function Workbench() {
     }
 
     await syncEvents();
-    if (initial.workspace && initial.projects.some((p) => p.project_id === initial.workspace!.project_id)) {
+    setFixedExperimentProject(initial.experiment_guided === true);
+    if (initial.experiment_project_id) {
+      setShowExperiment(true);
+      setExperimentTask(initial.experiment_task);
+      syncAssignmentSelection(initial.experiment_assignment_id || 'P11', curr);
+      await openRecent(initial.experiment_project_id, initial.workspace?.project_id === initial.experiment_project_id
+        ? initial.workspace.path : undefined, false, curr);
+    } else if (initial.workspace && initial.projects.some((p) => p.project_id === initial.workspace!.project_id)) {
       await openRecent(
         initial.workspace.project_id,
         initial.workspace.path,
@@ -1029,7 +1052,7 @@ export default function Workbench() {
     };
   }, []);
 
-  async function persistCurrentFile(): Promise<{
+  async function persistCurrentFile(trigger: 'student' | 'automatic' = 'student'): Promise<{
     projectName: string;
     path: string;
     warnings: string[];
@@ -1041,6 +1064,10 @@ export default function Workbench() {
     if (!f || !p || !ed) return null;
     const savedText = ed.getValue();
     if (savedText === baseRef.current) return null;
+    const recorder = classroomProcessRef.current;
+    const process = recorder?.matches(p.project_id) ? recorder : undefined;
+    const version = process?.version(f.path, savedText);
+    const operationId = requestId();
     const result = await rpc<{ revision: string; hash: string; warnings: string[] }>('file.save', {
       project_id: p.project_id,
       path: f.path,
@@ -1048,8 +1075,10 @@ export default function Workbench() {
       base_hash: f.hash,
       expected_revision: f.revision,
       encoding: f.encoding,
-      operation_id: requestId(),
+      operation_id: operationId,
+      assignment_id: selectedAssignmentId,
     });
+    process?.saved(f.path, version, operationId, trigger);
     if (projectRef.current?.project_id === p.project_id) {
       const byteSize = new TextEncoder().encode(savedText).length;
       const updatedProj: Project = {
@@ -1083,20 +1112,17 @@ export default function Workbench() {
     return { projectName: p.name, path: f.path, warnings: result.warnings, stillDirty: false };
   }
 
-  persistAutoSaveFn.current = async (): Promise<AutoSavePersistResult> => {
+    persistAutoSaveFn.current = async (): Promise<AutoSavePersistResult> => {
     const p = projectRef.current;
     if (!p) return { saved: false };
     try {
-      const saved = await persistCurrentFile();
+      const saved = await persistCurrentFile('automatic');
       if (!saved) {
         return {
           saved: false,
           stillDirty: Boolean(editor.current && editor.current.getValue() !== baseRef.current),
         };
       }
-      setLastAutoSavedAt(
-        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-      );
       if (saved.warnings.length) {
         report('已自动保存；检测到疑似敏感信息，导出前请移除。', true);
       }
@@ -1123,10 +1149,6 @@ export default function Workbench() {
     updateConflict(false);
     if (!saved.stillDirty) {
       autoSaveCtrlRef.current?.markClean();
-      setAutoSaveStatus('saved');
-      setLastAutoSavedAt(
-        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-      );
     } else {
       autoSaveCtrlRef.current?.schedule();
     }
@@ -1178,8 +1200,6 @@ export default function Workbench() {
       setDirty(false);
       updateConflict(false);
       autoSaveCtrlRef.current?.markClean();
-      setAutoSaveStatus('idle');
-      setLastAutoSavedAt('');
       setSnapshots([]);
       setLivePreview(null);
       setPreviewImage(null);
@@ -1254,11 +1274,14 @@ export default function Workbench() {
     if (initialCmd !== undefined) setTerminalPendingCmd(initialCmd);
   }
 
-  async function handleRefreshGit() {
+  async function handleRefreshGit(origin: 'student' | 'automatic_refresh' = 'student') {
     const p = projectRef.current;
     if (!p) return;
     try {
-      const gi = await rpc<GitInfo>('git.status', { project_id: p.project_id });
+      const gi = await rpc<GitInfo>('git.status', {
+        project_id: p.project_id,
+        ...(classroomProcessRef.current?.matches(p.project_id) ? { classroom_git_origin: origin } : {}),
+      });
       setGitInfo(gi);
     } catch {
       const gi = await rpc<GitInfo>('git.detect', { project_id: p.project_id }).catch(() => null);
@@ -1272,7 +1295,7 @@ export default function Workbench() {
     await operation(async () => {
       const result = await rpc<TerminalExecResult>('terminal.exec', { project_id: p.project_id, command: 'git add .', cwd_rel: '' });
       if (result.exit_code !== 0) throw result.stderr || 'Git 暂存失败';
-      await handleRefreshGit();
+      await handleRefreshGit('automatic_refresh');
       report('已暂存全部更改 (git add .)。');
     });
   }
@@ -1282,7 +1305,10 @@ export default function Workbench() {
     if (!p) return;
     const safeMsg = message.replace(/"/g, '\\"');
     await operation(async () => {
-      const staged = await rpc<TerminalExecResult>('terminal.exec', { project_id: p.project_id, command: 'git add .', cwd_rel: '' });
+      const staged = await rpc<TerminalExecResult>('terminal.exec', {
+        project_id: p.project_id, command: 'git add .', cwd_rel: '',
+        ...(classroomProcessRef.current?.matches(p.project_id) ? { classroom_git_origin: 'automatic_commit' } : {}),
+      });
       if (staged.exit_code !== 0) throw staged.stderr || 'Git 暂存失败';
       const committed = await rpc<TerminalExecResult>('terminal.exec', {
         project_id: p.project_id,
@@ -1290,7 +1316,7 @@ export default function Workbench() {
         cwd_rel: '',
       });
       if (committed.exit_code !== 0) throw committed.stderr || committed.stdout || 'Git 提交失败';
-      await handleRefreshGit();
+      await handleRefreshGit('automatic_refresh');
       await syncEvents();
       report(`已提交：${message}`);
     });
@@ -1322,13 +1348,16 @@ export default function Workbench() {
     if (busyRef.current || autoSaveCtrlRef.current?.isSaving() || !fileRef.current || !projectRef.current) return;
     const f = fileRef.current;
     const p = projectRef.current;
+    const choice = fileChoice.current;
     try {
       const disk = await rpc<FileData>('file.read', { project_id: f.project_id, path: f.path });
-      if (fileRef.current !== f || autoSaveCtrlRef.current?.isSaving()) return;
+      if (fileRef.current !== f || fileChoice.current !== choice || busyRef.current ||
+          autoSaveCtrlRef.current?.isSaving()) return;
       if (disk.hash !== f.hash) {
         const hasLocalEdits = editor.current?.getValue() !== baseRef.current;
         if (!hasLocalEdits) {
           await refreshProject(p.project_id);
+          if (fileRef.current !== f || fileChoice.current !== choice || busyRef.current) return;
           await loadFile(f.project_id, f.path, false);
           await refreshLivePreview(p.project_id);
           report('检测到外部编辑器保存的修改，已自动同步最新内容与预览。');
@@ -1416,6 +1445,65 @@ export default function Workbench() {
       readOnly: true,
     });
     sourceMark.current = editor.current.createDecorationsCollection();
+    const stopProcessTracking = trackMonaco(editor.current, () => {
+      const recorder = classroomProcessRef.current;
+      const selected = fileRef.current;
+      return selected && recorder?.matches(selected.project_id) ? {recorder, file:selected.path} : undefined;
+    });
+    type CodingBatch = { project_id: string; assignment_id: string; source_ref: string; metadata: { active_ms: number; editor_chars: number; pasted_chars: number; path: string; first_edit_ms: number; last_edit_ms: number } };
+    let batch: CodingBatch | null = null;
+    let lastEdit = 0;
+    let lastContext = "";
+    const queue: CodingBatch[] = [];
+    let sending: Promise<boolean> | null = null;
+    function finishBatch() {
+      if (batch) queue.push(batch);
+      batch = null;
+    }
+    async function flushCoding(): Promise<boolean> {
+      finishBatch();
+      if (sending) return sending;
+      sending = (async () => {
+        try {
+          while (queue.length) {
+            await rpc('memory.record', { ...queue[0], activity_type: 'coding_session' });
+            queue.shift();
+          }
+          return true;
+        } catch { return false; /* retry the same batch at the next heartbeat */ }
+      })();
+      try { return await sending; } finally { sending = null; }
+    }
+    flushCodingRef.current = flushCoding;
+    function trackCoding(chars: number) {
+      const f = fileRef.current;
+      const p = projectRef.current;
+      if (!f || !p || f.project_id !== p.project_id || !/\.(html?|css|js)$/i.test(f.path) || !editor.current?.hasTextFocus() || document.hidden) return;
+      const assignment_id = codingAssignment.current;
+      const context = `${p.project_id}:${assignment_id}:${f.path}`;
+      if (context !== lastContext) {
+        finishBatch();
+        lastEdit = 0;
+        lastContext = context;
+      }
+      const editedAt = Date.now();
+      if (!batch) batch = { project_id: p.project_id, assignment_id, source_ref: requestId(), metadata: { active_ms: 0, editor_chars: 0, pasted_chars: 0, path: f.path, first_edit_ms: editedAt, last_edit_ms: editedAt } };
+      batch.metadata.last_edit_ms = editedAt;
+      const now = performance.now();
+      const gap = now - lastEdit;
+      if (lastEdit && gap <= 60000) batch.metadata.active_ms += Math.round(gap);
+      lastEdit = now;
+      batch.metadata.editor_chars += chars;
+    }
+    const codingTimer = setInterval(() => void flushCoding(), 15000);
+    const blurCoding = editor.current.onDidBlurEditorText(() => { lastEdit = 0; void flushCoding(); });
+    const pasteCoding = editor.current.onDidPaste((event) => {
+      if (!batch) return;
+      const chars = editor.current?.getModel()?.getValueInRange(event.range).length ?? 0;
+      const pasted = Math.min(chars, batch.metadata.editor_chars);
+      batch.metadata.editor_chars -= pasted;
+      batch.metadata.pasted_chars += pasted;
+    });
     const autoSaveCtrl = createAutoSaveController({
       delayMs: AUTO_SAVE_DELAY_MS,
       initialEnabled: readStoredBool(AUTO_SAVE_KEY, true),
@@ -1432,13 +1520,14 @@ export default function Workbench() {
       isBusy: () => busyRef.current,
       isDirty: () => Boolean(fileRef.current && editor.current && editor.current.getValue() !== baseRef.current),
       persist: () => persistAutoSaveFn.current(),
-      onStatusChange: setAutoSaveStatus,
+      onStatusChange: () => {},
     });
     autoSaveCtrlRef.current = autoSaveCtrl;
     const blurAutoSave = editor.current.onDidBlurEditorText(() => {
       autoSaveCtrl.scheduleOnBlur();
     });
     const change = editor.current.onDidChangeModelContent((e) => {
+      if (!e.isFlush && !e.isUndoing && !e.isRedoing) trackCoding(e.changes.reduce((sum, item) => sum + item.text.length, 0));
       sourceMark.current?.clear();
       setDirty(editor.current!.getValue() !== baseRef.current);
       rememberDraft();
@@ -1492,23 +1581,32 @@ export default function Workbench() {
       .catch(() => {});
     return () => {
       clearInterval(timer);
+      clearInterval(codingTimer);
+      blurCoding.dispose();
+      pasteCoding.dispose();
+      stopProcessTracking();
+      void flushCoding();
       window.removeEventListener('focus', focus);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('pagehide', onPageHide);
       dispose?.();
       blurAutoSave.dispose();
-      change.dispose();
       autoSaveCtrl.dispose();
       autoSaveCtrlRef.current = null;
+      change.dispose();
       editor.current?.getModel()?.dispose();
       editor.current?.dispose();
     };
   }, []);
 
   useEffect(() => {
-    writeStoredBool(LEFT_VISIBLE_KEY, showExplorer);
-  }, [showExplorer]);
+    if (fixedExperimentProject) setShowExplorer(true);
+  }, [fixedExperimentProject]);
+
+  useEffect(() => {
+    if (!fixedExperimentProject) writeStoredBool(LEFT_VISIBLE_KEY, showExplorer);
+  }, [showExplorer, fixedExperimentProject]);
 
   useEffect(() => {
     writeStoredBool(RIGHT_VISIBLE_KEY, showAgent);
@@ -1719,7 +1817,11 @@ export default function Workbench() {
 
   async function handleSelectAssignment(assignmentId: string, preferredRoleId?: string) {
     if (!assignmentId) return;
-    if (currentSandboxId === assignmentId) {
+    if (fixedExperimentProject && assignmentId !== selectedAssignmentId) {
+      report('本轮实验已分配课程项目，请在当前题目中继续。');
+      return;
+    }
+    if (fixedExperimentProject || currentSandboxId === assignmentId) {
       syncAssignmentSelection(assignmentId, curriculum, preferredRoleId);
       if (preferredRoleId) setRoleSwitchSignal((n) => n + 1);
       return;
@@ -1855,8 +1957,9 @@ export default function Workbench() {
       ) {
         return;
       }
+      const choice = ++fileChoice.current;
       void (async () => {
-        if (!(await prepareLeave())) return;
+        if (!(await prepareLeave()) || choice !== fileChoice.current) return;
         if (viewMode === 'preview') setViewMode('split');
         void operation(async () => {
           setLoadingPath(f.path);
@@ -1933,12 +2036,7 @@ export default function Workbench() {
     };
   }
 
-  return (
-    <div
-      className={`workbench-shell${isWeb ? ' web-workbench' : ''}${
-        resizing ? ` is-resizing ${resizing === 'terminal' ? 'is-resizing-row' : 'is-resizing-col'}` : ''
-      }`}
-    >
+  const topbar = (
       <header
         className="topbar"
         onMouseDown={(e) => {
@@ -1984,6 +2082,31 @@ export default function Workbench() {
         </div>
 
         <nav aria-label="工作台主操作">
+          {showExperiment && (
+            <ClassroomExperiment project={project} assignmentId={selectedAssignmentId}
+              disabled={!ready || busy}
+              atBoundary={async submit => {
+                if (busyRef.current) throw '工作台正在保存，请稍后再提交。';
+                autoSaveCtrlRef.current?.cancel();
+                markBusy(true);
+                try {
+                  await autoSaveCtrlRef.current?.waitForIdle();
+                  await persistCurrentFile();
+                  if (classroomProcess) {
+                    const coding = await Promise.race([
+                      flushCodingRef.current(), new Promise(resolve => window.setTimeout(resolve, 1500)),
+                    ]);
+                    if (!coding) classroomProcess.gap('legacy_coding_unconfirmed');
+                    await classroomProcess.boundary();
+                  } else if (!await flushCodingRef.current()) {
+                    throw '编码记录尚未上传，请检查网络后重试。';
+                  }
+                  await submit();
+                } finally {
+                  markBusy(false);
+                }
+              }} />
+          )}
           <div className="view-toggles" role="group" aria-label="视图面板开关">
             <button
               type="button"
@@ -2038,7 +2161,7 @@ export default function Workbench() {
               </svg>
             </button>
           </div>
-          <button
+          {!fixedExperimentProject && <button
             type="button"
             onClick={() => {
               setSettingsTab('model');
@@ -2046,18 +2169,20 @@ export default function Workbench() {
             }}
           >
             模型与系统设置
-          </button>
-          <div className="conn-group">
-            <span className={`connection ${ready ? 'ok' : ''}`}>{ready ? '已连接' : '连接中'}</span>
-            <button
-              type="button"
-              className="conn-reconnect"
-              disabled={busy}
-              onClick={() => void reconnectBackend('后台已重连，事件游标与工作区已恢复。')}
-            >
-              重连后台
-            </button>
-          </div>
+          </button>}
+          {!fixedExperimentProject && (
+            <div className="conn-group">
+              <span className={`connection ${ready ? 'ok' : ''}`}>{ready ? '已连接' : '连接中'}</span>
+              <button
+                type="button"
+                className="conn-reconnect"
+                disabled={busy}
+                onClick={() => void reconnectBackend('后台已重连，事件游标与工作区已恢复。')}
+              >
+                重连后台
+              </button>
+            </div>
+          )}
         </nav>
 
         {!isWeb && <div className="win-controls" aria-label="窗口控制">
@@ -2111,7 +2236,15 @@ export default function Workbench() {
           </button>
         </div>}
       </header>
+  );
 
+  return (
+    <div
+      className={`workbench-shell${isWeb ? ' web-workbench' : ''}${
+        resizing ? ` is-resizing ${resizing === 'terminal' ? 'is-resizing-row' : 'is-resizing-col'}` : ''
+      }`}
+    >
+      {!isWeb && topbar}
       <div
         ref={ideGridRef}
         className={`ide-grid${showExplorer ? '' : ' hide-left'}${showAgent ? '' : ' hide-right'}`}
@@ -2122,7 +2255,9 @@ export default function Workbench() {
           } as React.CSSProperties
         }
       >
+        {isWeb && topbar}
         <ProjectExplorer
+          fixedProject={fixedExperimentProject}
           project={project}
           projects={projects}
           activePath={previewImage?.path || file?.path || null}
@@ -2330,6 +2465,7 @@ export default function Workbench() {
                   key={proposalDiff.id}
                   items={proposalDiff.items}
                   units={proposalDiff.units}
+                  classroom={fixedExperimentProject}
                   activeIdx={proposalDiff.idx}
                   onSelectIdx={(idx) => setProposalDiff({ ...proposalDiff, idx })}
                   onApply={proposalDiff.apply}
@@ -2505,7 +2641,7 @@ export default function Workbench() {
                           if (autoSaveCtrlRef.current?.isEnabled() && dirty && !conflictRef.current && !project.blocked) {
                             await autoSaveCtrlRef.current.flush();
                           }
-                          await refreshLivePreview(project.project_id, previewEntry);
+                          await refreshLivePreview(project.project_id, previewEntry, true);
                         })();
                       }}
                     >
@@ -2578,35 +2714,6 @@ export default function Workbench() {
               />
             </>
           )}
-
-          <div className="center-footer">
-            <span
-              className={`save-status-text${
-                autoSaveStatus === 'error' ? ' is-error' : autoSaveStatus === 'saving' ? ' is-saving' : ''
-              }`}
-            >
-              {!file
-                ? autoSave
-                  ? '代码自动保存已开启'
-                  : '代码自动保存已关闭'
-                : conflict
-                ? '检测到外部修改，自动保存已暂停'
-                : autoSaveStatus === 'saving'
-                ? '正在自动保存…'
-                : autoSaveStatus === 'error'
-                ? '自动保存失败，修改已暂存本地草稿（可按 Ctrl+S 重试）'
-                : dirty
-                ? autoSave
-                  ? '有未保存修改，停顿后将自动保存（草稿已暂存）'
-                  : '未保存修改已暂存为本地草稿'
-                : lastAutoSavedAt
-                ? `已保存 · ${lastAutoSavedAt}`
-                : autoSave
-                ? '自动保存已开启'
-                : '手动保存模式（Ctrl+S）'}
-            </span>
-            <span>{livePreview ? (isWeb ? '实时预览已连接' : `实时预览 ${livePreview.origin}`) : '实时预览待机'}</span>
-          </div>
         </main>
 
         <div
@@ -2622,6 +2729,8 @@ export default function Workbench() {
 
         <AgentPanel
           project={project}
+          fixedProject={fixedExperimentProject}
+          experimentTask={experimentTask}
           ready={ready}
           busy={busy}
           gitInfo={gitInfo}
@@ -2649,6 +2758,7 @@ export default function Workbench() {
           onNotice={report}
           onApplied={async (projectId, changedPaths, kind) => {
             if (projectRef.current?.project_id !== projectId) return;
+            const choice = fileChoice.current;
             if (kind === 'proposal') {
               setProposalDiff(null);
               setViewMode((mode) => mode === 'preview' ? 'code' : mode);
@@ -2659,8 +2769,8 @@ export default function Workbench() {
               currentPath && updated.files.some((f) => f.path === currentPath && f.editable)
                 ? currentPath
                 : changedPaths.find((cp) => updated.files.some((f) => f.path === cp && f.editable));
-            if (target) {
-              if (!dirty) await loadFile(projectId, target, false);
+            if (target && choice === fileChoice.current && !busyRef.current) {
+              if (editor.current?.getValue() === baseRef.current) await loadFile(projectId, target, false);
               else if (fileRef.current) fileRef.current.revision = updated.revision;
             }
             await refreshLivePreview(projectId);
