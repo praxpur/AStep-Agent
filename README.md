@@ -1,10 +1,10 @@
-# astep-agent
+# AStepAgent · Windows 桌面端
 
 **分阶约束·渐进引导：多智能体协同的前端开发智能助学环境**
 
 版本：`v0.3.0` · 仓库：[`praxpur/AStep-Agent`](https://github.com/praxpur/AStep-Agent)
 
-**astep-agent** 是面向《Web 前端开发》十章十三项目教学与自学的智能助学工作台。它基于 **Tauri 2 + React 19 + Monaco Editor** 与 **Python 3.13 + LangGraph + SQLite FTS5 + 隔离 Playwright Chromium** 构建，既支持**在线网页版**即开即用，也提供**离线优先的 Windows 桌面版**。
+本仓库维护 **AStepAgent Windows 桌面端**，面向《Web 前端开发》的十章十三个项目。桌面工作台采用 Tauri 2、React 19 和 Monaco Editor，配套 Python 3.13 智能体服务、课程资源与本地测试工具。在线工作台和官网单独维护，可通过下方入口访问。
 
 学生提问后，AI 助教默认先给出只读答疑、诊断或设计建议；确需改动时再由学生决定是否生成代码提案，并在**红蓝双栏 Diff** 视图中逐项/按最小关联块接受或拒绝。经后端重组并通过当前章节 **AST 规则二次复核** 后，系统才会先保存安全快照再原子落盘。
 
@@ -21,18 +21,6 @@
 
 > **离线可用**：即使未配置大模型 API、未安装 Git 或处于断网环境，本机项目管理、Monaco 编辑、实时预览、快照对比恢复、多媒体导入、第 10 章全站检查与静态站点导出均可完整使用。
 
-### 网页版 vs Windows 桌面版
-
-| 能力维度 | 在线网页版（`../web`） | Windows 桌面版（`apps/desktop`） |
-|---|---|---|
-| **启动方式** | 浏览器打开即用，无需安装 | 安装 `v0.3.0` NSIS 安装包（内置 Python 3.13 与独立 Chromium） |
-| **工作区与存储** | 每浏览器独立 `astep_session` Cookie 工作区，存服务端持久化卷（刷新与服务重启保留；换浏览器或无痕窗口为新工作区） | 全部项目文件保存在学生自选的本机目录，支持自定义沙盒目录 |
-| **项目导入与导出** | 目录上传（`webkitdirectory`）导入已有项目、单文件上传素材、ZIP 打包下载导出 | 打开/新建/派生本地目录、导入多媒体素材、导出纯净静态站点目录 |
-| **实时预览** | 受限 `iframe` 沙盒预览（允许脚本与同源静态素材，隔离外部网络） | 独立 `127.0.0.1:<port>` 本地回环预览服务（支持热刷新与同源 `localStorage` 隔离） |
-| **外部工具联动** | 不适用（浏览器环境无法直接唤起本机软件） | 联动 VS Code / Cursor / Notepad / 自定义编辑器与外置浏览器，自动检测外部修改冲突 |
-| **项目终端** | 受控项目终端：支持 `pwd`、`ls`/`dir`、`cd`、`clear`/`cls` 及 `git status`/`log --oneline`/`diff`/`add .`/`commit -m` | 真实交互式多标签 PowerShell / CMD（Windows ConPTY）+ 受控 `git.setup` 一键部署 |
-| **API 密钥存储** | 每人独立保存在各自工作区的 `provider_secrets.json`（权限 `0600`） | 仅由 Rust 主进程存入 **Windows 凭据管理器**，运行时内存注入 |
-
 ---
 
 ## 如何使用（详细操作指南）
@@ -41,7 +29,7 @@
 
 工作台采用左、中、右三栏可调布局（所有分隔条均支持拖拽、双击复位及聚焦后 `←`/`→` 微调）：
 
-- **左栏（资源管理器 / 版本管理）**：管理项目新建、打开/上传、派生、文件树、多媒体素材导入与 Git 状态/提交视图。
+- **左栏（资源管理器 / 版本管理）**：管理项目新建、打开、派生、文件树、多媒体素材导入与 Git 状态/提交视图。
 - **中栏（Monaco 编辑器 + 实时预览）**：支持 `仅代码` / `代码+预览` / `全屏预览` 三种视图、`自适应` / `1280` / `768` / `375` 视口切换、`Ctrl+S` 保存（写前自动生成快照）及底部**项目终端**抽屉。
 - **右栏（AI 助教与记录）**：切换 `P01–P13` 课程项目、打开 **13 角色图谱**，在 **「角色协同」** 中多轮提问与审阅代码提案，在 **「记录与画像」** 中查看历史运行、学习画像及第 10 章全站发布检查。
 - **顶部工具栏**：主题切换（`系统` / `亮色` / `暗色`）、**「快照与导出」**、**「模型与系统设置」** 与状态提示。
@@ -58,14 +46,10 @@
 
 ### 3. 新建、导入、派生与导出项目
 
-- **桌面端**：
-  - 点击 **「＋新建」** 在自选目录创建独立项目（初始 `index.html`、`styles.css`、`main.js`）；点击 **「打开」** 登记已有本地项目。
-  - 点击 **「派生」** 可将当前项目派生为独立副本（如 `P11` 从 `P02` 派生、`P12` 从 `P08` 派生），原项目保持不变。
-  - 点击 **「＋素材」** 导入图片、音视频或字体（严格校验文件魔数签名），并在「快照与导出」或第 10 章「全站发布」中导出纯净静态站点。
-  - 点击 **「编辑器」** / **「目录」** 可联动外置编辑器（VS Code / Cursor / Notepad / 自定义程序）与资源管理器；后台自动检测外部修改冲突，支持双栏 Diff 对比或放弃草稿重载。
-- **网页端**：
-  - 支持通过浏览器目录选择上传（`webkitdirectory`）导入已有前端项目，或单文件上传导入素材。
-  - 支持在「快照与导出」与第 10 章「全站发布」中将静态站点或发布包打包为 **ZIP 下载**（含 `SOURCE_MANIFEST.json`）。
+- 点击 **「＋新建」** 在自选目录创建独立项目（初始 `index.html`、`styles.css`、`main.js`）；点击 **「打开」** 登记已有本地项目。
+- 点击 **「派生」** 可将当前项目派生为独立副本（如 `P11` 从 `P02` 派生、`P12` 从 `P08` 派生），原项目保持不变。
+- 点击 **「＋素材」** 导入图片、音视频或字体（严格校验文件魔数签名），并在「快照与导出」或第 10 章「全站发布」中导出纯净静态站点。
+- 点击 **「编辑器」** / **「目录」** 可联动外置编辑器（VS Code / Cursor / Notepad / 自定义程序）与资源管理器；后台自动检测外部修改冲突，支持双栏 Diff 对比或放弃草稿重载。
 
 ### 4. 配置大模型 API（可选）
 
@@ -74,7 +58,7 @@
 1. 点击顶部 **「模型与系统设置」** → **「模型 API 设置」**。
 2. 填写 OpenAI 兼容的 **API 地址**（远程接口必须使用无凭据 `https://`；**桌面端**另支持本机回环 `http://127.0.0.1` / `localhost` / `[::1]` 网关）、**模型 ID** 与 **API 密钥**。
 3. 支持多模型配置切换、**「保存并启用」** / **「保存模型设置」** 与连通性探测（可随时取消探测）。
-4. 密钥隔离保存：桌面端存入 **Windows 凭据管理器**；网页端按浏览器工作区独立保存至 `provider_secrets.json`（文件权限 `0600`），且密钥不会写回前端或导出产物。
+4. 桌面端将密钥保存在 **Windows 凭据管理器** 中。
 
 ### 5. AI 助教与红蓝双栏 Diff 审阅
 
@@ -84,9 +68,7 @@
 
 ### 6. Git、项目终端、快照、学习画像与第 10 章发布
 
-- **Git 与项目终端**：
-  - 桌面端内置真实多标签 PowerShell / CMD（Windows ConPTY，关闭即回收进程树），并保留第 1 章 **「一键部署 Git 环境」**（生成 `.gitignore`、`docs/learning-log.md` 与首次提交；无 Git 时自动降级本地安全快照）。
-  - 网页端提供受限项目终端，支持 `pwd`、`ls`/`dir`、`cd`、`clear`/`cls` 及 `git status`、`git log --oneline`、`git diff`、`git add .`、`git commit -m "消息"`，不向学生开放服务器系统 Shell。
+- **Git 与项目终端**：内置多标签 PowerShell / CMD（Windows ConPTY，关闭即回收进程树），并保留第 1 章 **「一键部署 Git 环境」**（生成 `.gitignore`、`docs/learning-log.md` 与首次提交；无 Git 时自动降级本地安全快照）。
 - **快照与恢复**：每次保存或恢复前自动保存内容地址快照；在 **「快照与导出」** 中可通过双栏红蓝 Diff 对比并一键恢复。
 - **四维学习画像**：按[概念理解、代码实现、调试验证、AI 协作与审查](docs/LEARNING_PROFILE.md)分开记录行为分，支持关闭与彻底清空，绝不写入导出的静态站点。
 - **第 10 章全站发布检查**：自动校验 `index.html`、站内相对断链、外网引用、疑似敏感密钥与 `unknown` 许可素材，通过后导出不含个人画像与凭据的纯净站点。
@@ -103,7 +85,7 @@
 
 ---
 
-## 开发、测试、打包与自托管部署
+## 桌面端开发、测试与打包
 
 前置版本：Python `3.13`（`.venv` 隔离）、Node.js `24`、Rust MSVC（仅桌面打包需要）与 Playwright Chromium。
 
@@ -132,11 +114,7 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\.tools\browsers"
 .\.venv\Scripts\python.exe scripts/verify-workbench-ui.py
 ```
 
-### 3. 其他端
-
-请到同级的 [web](../web/README.md) 和 [showcase](../showcase/README.md) 仓库分别构建网页工作台与展示站。采集端见 [collector](../collector/README.md)，报告和只读看板见 [monitor](../monitor/README.md)。
-
-### 4. Windows 桌面安装包构建
+### 3. Windows 桌面安装包构建
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 `
@@ -158,8 +136,6 @@ powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 `
 
 | 文档 | 说明 |
 |---|---|
-| [../web/README.md](../web/README.md) | 网页工作台能力说明、本地源码运行与 Docker Compose 部署指南 |
-| [../showcase/README.md](../showcase/README.md) | 项目官网展示站构建与静态部署 |
 | [docs/README.md](docs/README.md) | 文档总索引 |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | 桌面端用户手册：安装、三栏工作台、预览、终端与 Git、13 角色协作、红蓝 Diff 与发布 |
 | [docs/BUILD_AND_DEV.md](docs/BUILD_AND_DEV.md) | 开发环境、目录结构、分层测试、Windows 打包与 RPC 同步规范 |
@@ -181,4 +157,4 @@ powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 `
 [ ] 非专业课
 [ ] 智能体角色
 [ ] 挑战者杯
-[ ] 
+[ ]
