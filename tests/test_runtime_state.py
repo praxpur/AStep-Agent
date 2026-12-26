@@ -311,18 +311,14 @@ def test_build_messages_renders_truncated_files_and_handoff_notes():
     ctx_section = user_msg.split("项目与作业上下文：", 1)[1]
     assert '"truncated_files"' not in ctx_section
     assert '"handoff_notes"' not in ctx_section
-def test_classroom_prompt_prioritizes_rubric_over_approved_plan():
+def test_task_appendix_injected_into_system_without_leaking_to_user_context():
     context = {"decisions": {"approved_plan": "增加 localStorage"}}
     regular = build_messages("interaction", intent="generate", policy_snapshot={}, context=context)
-    classroom = build_messages("interaction", intent="generate", policy_snapshot={}, context={
+    with_appendix = build_messages("interaction", intent="generate", policy_snapshot={}, context={
         **context,
-        "classroom_task": {
-            "checks": ["两组输入框间距为 16px。", "清空两框并将合计归零。"],
-            "sample": "测试 18 + 22 = 40",
-            "preview_injects_assets": True,
-        },
+        "task_appendix": "【附加要求】仅保留最小修改并验证边界。",
     })
-    assert "16px" in classroom[0]["content"]
-    assert "过滤旧方案中的额外功能" in classroom[0]["content"]
-    assert "自动加载根目录" in classroom[0]["content"]
-    assert "课堂辅助轮" not in regular[0]["content"]
+    assert "【附加要求】仅保留最小修改并验证边界。" in with_appendix[0]["content"]
+    assert "【附加要求】" not in regular[0]["content"]
+    ctx_section = with_appendix[1]["content"].split("项目与作业上下文：", 1)[1]
+    assert '"task_appendix"' not in ctx_section

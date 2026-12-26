@@ -11,6 +11,9 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+REPORTS = ROOT.parent / "monitor" / "reports" / "desktop-runs"
+if not (ROOT.parent / "monitor" / "server.py").is_file():
+    REPORTS = ROOT / "artifacts" / "reports"
 
 
 def run_sidecar_session(exe: Path, data_dir: Path, browsers_dir: Path, projects_dir: Path) -> dict[str, object]:
@@ -183,7 +186,7 @@ def main() -> None:
         normal = run_sidecar_session(exe, base / "data", browsers, projects)
         degraded = run_degraded_browser_check(exe, base / "data-degraded", projects2)
         summary = {"exe": str(exe), "normal": normal, "degraded": degraded}
-        smoke_out = ROOT / "artifacts" / "reports" / "p7-packaged-smoke.json"
+        smoke_out = REPORTS / "p7-packaged-smoke.json"
         smoke_out.parent.mkdir(parents=True, exist_ok=True)
         smoke_out.write_text(
             json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"

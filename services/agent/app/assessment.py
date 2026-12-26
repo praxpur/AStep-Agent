@@ -279,7 +279,6 @@ def _strategy(rows):
 
 
 def portrait(db, profile, assignment):
-    from .ability import from_workspace
     if assignment not in TOPICS:
         raise Fault("INVALID_PARAMS", "未找到该课程项目的评价量规")
     rows = _behavior_rows(db, profile, assignment)
@@ -296,7 +295,6 @@ def portrait(db, profile, assignment):
         course=course,
         metrics=_behavior_metrics(rows),
         course_metrics=_behavior_metrics(course_rows),
-        ability=from_workspace(db, profile, assignment),
         strategy={
             "phase": "学习行为",
             "action": "继续记录真实学习行为，系统会区分提问答疑、诊断、设计、AI 生成和 AI 结果审查。",

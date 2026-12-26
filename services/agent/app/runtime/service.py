@@ -27,10 +27,6 @@ from typing import Any
 from pydantic import ValidationError
 
 from ..assessment import activity_for_intent, topic_for
-try:
-    from .. import classroom_process
-except ImportError:
-    classroom_process = None
 from ..curriculum import allowed_roles_for_chapter
 from ..git_assist import git_status_summary
 from ..paths import MEDIA_EXT, inside, is_reference_answer, sensitive_kinds
@@ -608,28 +604,6 @@ class TaskService:
         assignment_ctx = self._assignment_context(
             state.get("installation_id", ""), state.get("assignment_id", "")
         )
-        experiment = self.work.setting("classroom_experiment") or {}
-        if (experiment.get("stage") == "started" and experiment.get("project_id") == state["project_id"]
-                and state.get("assignment_id") == experiment.get("assignment_id")):
-            try:
-                from ..classroom_bank import DEFAULT, spec
-                from ..classroom_quick import assist_form
-            except ImportError:
-                pass
-            else:
-                # Keep each chapter policy and omit sandbox-specific decision prompts.
-                form = assist_form(experiment)
-                task_set = experiment.get("task_set", DEFAULT)
-                task = spec(task_set, form, experiment.get("task_revision", 1))
-                assignment_ctx["title"] = f"{form} {task['title']}页面调试"
-                assignment_ctx["required_decisions"] = []
-                assignment_ctx["starter_files"] = sorted(manifest)
-                assignment_ctx["prerequisites"] = []
-                context["classroom_task"] = {
-                    "checks": list(task["checks"]),
-                    "sample": task["sample"],
-                    "preview_injects_assets": bool(getattr(self.work, "background_task_dispatch", False)),
-                }
         context["project_files"] = sorted(rel for rel in manifest if not is_reference_answer(rel))
         context["project_assets"] = self._collect_project_assets(
             state["project_id"], root, manifest, assignment=assignment_ctx
@@ -690,15 +664,6 @@ class TaskService:
         state["context"] = context
         self._persist(state)
         self._event(state, "context.loaded", {"files": len(manifest), "revision": revision})
-        if getattr(self.work, "background_task_dispatch", False):
-            record = self.work.setting("classroom_experiment") or {}
-            if (classroom_process is not None and classroom_process.enabled(record) and record.get("stage") == "started"
-                    and state["project_id"] == record.get("project_id")
-                    and state.get("assignment_id") == record.get("assignment_id")):
-                classroom_process.server_event(self.work, record, state["project_id"], "ai_context", {
-                    "run_id": state["run_id"], "revision": revision,
-                    "manifest": classroom_process.manifest_refs(self.work, root, manifest),
-                })
         return state
 
     def classify_intent(self, state: RunState) -> RunState:  # 2

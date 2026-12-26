@@ -23,7 +23,7 @@
 
 ### 网页版 vs Windows 桌面版
 
-| 能力维度 | 在线网页版（`apps/web`） | Windows 桌面版（`apps/desktop`） |
+| 能力维度 | 在线网页版（`../web`） | Windows 桌面版（`apps/desktop`） |
 |---|---|---|
 | **启动方式** | 浏览器打开即用，无需安装 | 安装 `v0.3.0` NSIS 安装包（内置 Python 3.13 与独立 Chromium） |
 | **工作区与存储** | 每浏览器独立 `astep_session` Cookie 工作区，存服务端持久化卷（刷新与服务重启保留；换浏览器或无痕窗口为新工作区） | 全部项目文件保存在学生自选的本机目录，支持自定义沙盒目录 |
@@ -132,19 +132,9 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\.tools\browsers"
 .\.venv\Scripts\python.exe scripts/verify-workbench-ui.py
 ```
 
-### 3. 网页版构建与 Docker Compose 自托管部署
+### 3. 其他端
 
-```bash
-# 本地构建网页工作台前端
-npm run build:web
-
-# Docker Compose 一键部署（先按需编辑 .env 中的访问码与模型配置）
-cp apps/web/deploy.env.example .env
-docker compose up -d --build
-docker compose ps
-```
-
-更多域名/HTTPS 反向代理、上传限制与环境变量说明见 [apps/web/README.md](apps/web/README.md)。
+请到同级的 [web](../web/README.md) 和 [showcase](../showcase/README.md) 仓库分别构建网页工作台与展示站。采集端见 [collector](../collector/README.md)，报告和只读看板见 [monitor](../monitor/README.md)。
 
 ### 4. Windows 桌面安装包构建
 
@@ -168,8 +158,8 @@ powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 `
 
 | 文档 | 说明 |
 |---|---|
-| [apps/web/README.md](apps/web/README.md) | 网页工作台能力说明、本地源码运行与 Docker Compose 部署指南 |
-| [apps/showcase/README.md](apps/showcase/README.md) | 项目官网展示站构建与静态部署 |
+| [../web/README.md](../web/README.md) | 网页工作台能力说明、本地源码运行与 Docker Compose 部署指南 |
+| [../showcase/README.md](../showcase/README.md) | 项目官网展示站构建与静态部署 |
 | [docs/README.md](docs/README.md) | 文档总索引 |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | 桌面端用户手册：安装、三栏工作台、预览、终端与 Git、13 角色协作、红蓝 Diff 与发布 |
 | [docs/BUILD_AND_DEV.md](docs/BUILD_AND_DEV.md) | 开发环境、目录结构、分层测试、Windows 打包与 RPC 同步规范 |

@@ -32,7 +32,7 @@
 ## 3. 仓库相关索引
 
 - [项目主页 README](../README.md)
-- [网页版工作台 README](../apps/web/README.md)
-- [官网展示站 README](../apps/showcase/README.md)
+- [网页版工作台 README](../../web/README.md)
+- [官网展示站 README](../../showcase/README.md)
 - [教材课程包说明](../courses/frontend/README.md)
 - [构建与验收脚本说明](../scripts/README.md)

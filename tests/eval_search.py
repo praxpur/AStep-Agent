@@ -4,6 +4,9 @@ from pathlib import Path
 import pytest
 from app.workspace import Workspace
 ROOT=Path(__file__).resolve().parents[1]
+REPORTS = ROOT.parent / "monitor" / "reports" / "desktop-runs"
+if not (ROOT.parent / "monitor" / "server.py").is_file():
+    REPORTS = ROOT / "artifacts" / "reports"
 spec=importlib.util.spec_from_file_location("fixture_builder",ROOT/"scripts/create-course-fixture.py");builder=importlib.util.module_from_spec(spec);spec.loader.exec_module(builder)
 LABEL="人工夹具，非教材正文"
 COLOR=["颜色是最直观的视觉属性，color 属性用来设置文字颜色。","背景颜色由 background-color 声明，可覆盖整个盒子区域。","边框颜色使用 border-color 设置，可与边框宽度配合。","线性渐变用 linear-gradient 函数生成，从一种颜色过渡到另一种。","盒阴影通过 box-shadow 添加，阴影可以带模糊与扩散半径。","opacity 属性控制元素的透明度，取值为零到一之间。","border-radius 用来设置圆角，四个角可以分别指定。","CSS 变量以双横线声明，例如 --main-color 便于统一修改。","color 具有继承性，子元素默认沿用父元素的文字颜色。","长度单位常用像素 px 与相对单位 em，选择取决于场景。","十六进制色值以井号开头，例如 #336699 表示一种蓝色。","文字与背景的对比度影响可读性，对比不足会增加阅读负担。","主题色应保持一致，按钮与链接使用同一套主色。","混合模式 mix-blend-mode 可以让两层颜色按规则叠加。"]
@@ -70,7 +73,7 @@ def test_search_quality_on_fixture_text(tmp_path):
    (empty if not results else leaked).append(text)
   rate=len(hits)/len(QUERIES)
   artifact={"label":LABEL,"note":"评测文本为人工编写的夹具数据，不是教材正文；仅用于验证检索链路。","index":{key:indexed[key] for key in ["indexed_chunks","indexed_units","extracted_sources","pending_sources","index_version"]},"queries":len(QUERIES),"relevant_hits":len(hits),"relevant_misses":misses,"hit_rate_top5":round(rate,3),"irrelevant_queries":len(IRRELEVANT),"irrelevant_empty":len(empty),"irrelevant_leaked":leaked}
-  target=ROOT/"artifacts"/"reports";target.mkdir(parents=True,exist_ok=True);(target/"p2d-eval.json").write_text(json.dumps(artifact,ensure_ascii=False,indent=2),encoding="utf-8")
+  target=REPORTS;target.mkdir(parents=True,exist_ok=True);(target/"p2d-eval.json").write_text(json.dumps(artifact,ensure_ascii=False,indent=2),encoding="utf-8")
   assert rate>=0.9,f"top5 命中率不足：{misses}"
   assert not leaked,f"无关查询返回了结果：{leaked}"
  finally:work.close()
@@ -104,7 +107,7 @@ def test_builtin_curriculum_colloquial_retrieval_hits_expected_chapter(tmp_path)
   rate=hits/len(COLLOQUIAL_QUERIES)
   first_rate=first_hits/len(COLLOQUIAL_QUERIES)
   covered=sorted({chapter for _text,chapter in COLLOQUIAL_QUERIES})
-  target=ROOT/"artifacts"/"reports";target.mkdir(parents=True,exist_ok=True)
+  target=REPORTS;target.mkdir(parents=True,exist_ok=True)
   artifact={"label":LABEL,"note":"评测查询为真实学生口语化提问；命中对象是内置课程包 ch01–ch10：ch01–ch02 为教材正文，ch03–ch10 为内置 AI 辅助教学提要。期望章节依据 course_units 的 chapter_id 判定。","course_id":BUILTIN_COURSE_ID,"course_version":version,"queries":len(COLLOQUIAL_QUERIES),"chapters_covered":covered,"chapter_hits":hits,"chapter_misses":misses,"chapter_hit_rate":round(rate,3),"chapter_hit_rate_top5":round(rate,3),"first_position_hits":first_hits,"first_position_misses":first_misses,"first_position_hit_rate":round(first_rate,3),"first_position_rate_floor":FIRST_POSITION_RATE_FLOOR,"top5_hit_rate_floor":TOP5_HIT_RATE_FLOOR,"per_query":per_query,"irrelevant_queries":len(BUILTIN_IRRELEVANT),"irrelevant_empty":len(empty),"irrelevant_leaked":leaked}
   (target/"p3-eval-colloquial.json").write_text(json.dumps(artifact,ensure_ascii=False,indent=2),encoding="utf-8")
   assert rate>=TOP5_HIT_RATE_FLOOR,f"口语化查询章节命中率不足（top5 < {TOP5_HIT_RATE_FLOOR}）：{misses}"

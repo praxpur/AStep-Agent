@@ -1,6 +1,5 @@
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { invoke, listen, isClassroomRoute, isWeb, requestId } from './transport';
-import { ClassroomExperiment, ClassroomProcess, trackMonaco } from './classroom_bridge';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { invoke, listen, isWeb, requestId } from './transport';
 import * as monaco from 'monaco-editor';
 import editorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import htmlWorker from 'monaco-editor/language/html/html.worker.js?worker';
@@ -22,6 +21,7 @@ import {
   createAutoSaveController,
   type AutoSaveController,
   type AutoSavePersistResult,
+  type AutoSaveStatus,
 } from './auto_save';
 import {
   rpc,
@@ -529,10 +529,51 @@ type DragSession =
   | { kind: 'center'; startX: number; startVal: number; splitWidth: number; latest: number }
   | { kind: 'terminal'; startY: number; startVal: number; maxVal: number; latest: number };
 
-export default function Workbench() {
-  const classroomProcess = useContext(ClassroomProcess);
-  const classroomProcessRef = useRef(classroomProcess);
-  classroomProcessRef.current = classroomProcess;
+export interface WorkbenchHost {
+  defaultLockedProject?: boolean;
+  defaultShowTopbarSlot?: boolean;
+  resolveWorkspaceSession?: (
+    initial: Record<string, unknown>,
+    curriculum: CurriculumInfo,
+  ) => Promise<{
+    projectId: string;
+    path?: string;
+    assignmentId?: string;
+    locked?: boolean;
+    showTopbarSlot?: boolean;
+    taskBrief?: { title: string; label?: string; focuses: string[] };
+  } | null>;
+  renderTopbarSlot?: (ctx: {
+    project: Project | null;
+    assignmentId: string;
+    disabled: boolean;
+    flushAndCommit: (submit: () => Promise<void>) => Promise<void>;
+  }) => React.ReactNode;
+  renderProfileExtra?: (portrait: Record<string, unknown>) => React.ReactNode;
+  proposalSubmitClass?: string;
+  proposalReadyHint?: (acceptedCount: number, rejectedCount: number) => string;
+  trackEditor?: (
+    editor: monaco.editor.IStandaloneCodeEditor,
+    getContext: () => { projectId: string; filePath: string } | undefined,
+  ) => () => void;
+  onFileSelected?: (projectId: string, path: string, text: string, revision?: string) => void;
+  onBeforeFileSave?: (projectId: string, path: string, text: string) => string | undefined;
+  onAfterFileSave?: (
+    projectId: string,
+    path: string,
+    version: string | undefined,
+    operationId: string,
+    trigger: 'student' | 'automatic',
+  ) => void;
+  extraGitParams?: (
+    projectId: string,
+    origin: 'student' | 'automatic_refresh' | 'automatic_commit',
+  ) => Record<string, string>;
+}
+
+export default function Workbench({ host }: { host?: WorkbenchHost } = {}) {
+  const hostRef = useRef(host);
+  hostRef.current = host;
   const fileChoice = useRef(0);
   const fileLoad = useRef(0);
   const editBox = useRef<HTMLDivElement>(null);
@@ -573,11 +614,9 @@ export default function Workbench() {
 
   const [curriculum, setCurriculum] = useState<CurriculumInfo | null>(null);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('P01');
-  const classroomRoute = isClassroomRoute;
-  const [showExperiment, setShowExperiment] = useState(classroomRoute ||
-    (isWeb && new URLSearchParams(window.location.search).get('experiment') === 'manual'));
-  const [fixedExperimentProject, setFixedExperimentProject] = useState(classroomRoute);
-  const [experimentTask, setExperimentTask] = useState<{title: string; focuses: string[]; form: string}>();
+  const [showTopbarSlot, setShowTopbarSlot] = useState(Boolean(host?.defaultShowTopbarSlot));
+  const [lockedProject, setLockedProject] = useState(Boolean(host?.defaultLockedProject));
+  const [customTaskBrief, setCustomTaskBrief] = useState<{ title: string; label?: string; focuses: string[] }>();
   const flushCodingRef = useRef<() => Promise<boolean>>(async () => true);
   const codingAssignment = useRef(selectedAssignmentId);
   codingAssignment.current = selectedAssignmentId;
@@ -593,7 +632,7 @@ export default function Workbench() {
     themeMode === 'system' ? (systemDark ? 'dark' : 'light') : themeMode;
   const [isMaximized, setIsMaximized] = useState(false);
   const [showExplorer, setShowExplorer] = useState<boolean>(() =>
-    classroomRoute ? true : readStoredBool(LEFT_VISIBLE_KEY, true)
+    host?.defaultLockedProject ? true : readStoredBool(LEFT_VISIBLE_KEY, true)
   );
   const [showAgent, setShowAgent] = useState<boolean>(() => readStoredBool(RIGHT_VISIBLE_KEY, true));
   const [paneWidths, setPaneWidths] = useState<{ left: number; right: number }>(() => ({
@@ -649,6 +688,9 @@ export default function Workbench() {
 
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [terminalPendingCmd, setTerminalPendingCmd] = useState<string | undefined>(undefined);
+  const [openTabs, setOpenTabs] = useState<string[]>([]);
+  const [cursorPos, setCursorPos] = useState<{ line: number; col: number }>({ line: 1, col: 1 });
+  const [autoSaveStatus, setAutoSaveStatus] = useState<AutoSaveStatus>('idle');
 
   const activeAssignmentMeta = useMemo(
     () => curriculum?.assignments.find((a) => a.id === selectedAssignmentId) || null,
@@ -855,6 +897,11 @@ export default function Workbench() {
     fileRef.current = active;
     baseRef.current = base;
     setFile(active);
+    setOpenTabs((prev) => {
+      if (prev.includes(path)) return prev;
+      const next = [...prev, path];
+      return next.length > 8 ? next.slice(next.length - 8) : next;
+    });
     updateConflict(changed);
     autoSaveCtrlRef.current?.markClean();
     const old = editor.current?.getModel();
@@ -865,8 +912,7 @@ export default function Workbench() {
     if (existing && !existing.isDisposed()) existing.dispose();
     const model = monaco.editor.createModel(value, language(path), uri);
     editor.current?.setModel(model);
-    const process = classroomProcessRef.current;
-    if (process?.matches(id)) process.select(path, model.getValue(), value === data.text ? data.revision : undefined);
+    hostRef.current?.onFileSelected?.(id, path, model.getValue(), value === data.text ? data.revision : undefined);
     editor.current?.updateOptions({ readOnly: busyRef.current });
     setDirty(value !== base);
     if (/\.html?$/i.test(path) && projectRef.current) {
@@ -894,6 +940,8 @@ export default function Workbench() {
     sandboxBaseOverride?: string
   ) {
     if (checkLeave && !(await prepareLeave())) return;
+    const switchingProject = projectRef.current?.project_id !== id;
+    if (switchingProject) setOpenTabs([]);
     const current = await refreshProject(id);
     const sbId = extractSandboxId(
       current.root,
@@ -954,8 +1002,7 @@ export default function Workbench() {
     await rpc('system.health');
     setReady(true);
     const [initial, prov, curr, tCfg] = await Promise.all([
-      rpc<{ workspace: { project_id: string; path: string } | null; projects: Project[]; database_id: string; experiment_project_id?: string; experiment_assignment_id?: string;
-        experiment_task?: {title: string; focuses: string[]; form: string}; experiment_guided?: boolean }>(
+      rpc<{ workspace: { project_id: string; path: string } | null; projects: Project[]; database_id: string } & Record<string, unknown>>(
         'workspace.get'
       ),
       rpc<ProviderCollection>('provider.list'),
@@ -977,13 +1024,13 @@ export default function Workbench() {
     }
 
     await syncEvents();
-    setFixedExperimentProject(initial.experiment_guided === true);
-    if (initial.experiment_project_id) {
-      setShowExperiment(true);
-      setExperimentTask(initial.experiment_task);
-      syncAssignmentSelection(initial.experiment_assignment_id || 'P11', curr);
-      await openRecent(initial.experiment_project_id, initial.workspace?.project_id === initial.experiment_project_id
-        ? initial.workspace.path : undefined, false, curr);
+    const session = await hostRef.current?.resolveWorkspaceSession?.(initial, curr);
+    if (session) {
+      setLockedProject(session.locked ?? false);
+      if (session.showTopbarSlot !== undefined) setShowTopbarSlot(session.showTopbarSlot);
+      setCustomTaskBrief(session.taskBrief);
+      if (session.assignmentId) syncAssignmentSelection(session.assignmentId, curr);
+      await openRecent(session.projectId, session.path, false, curr);
     } else if (initial.workspace && initial.projects.some((p) => p.project_id === initial.workspace!.project_id)) {
       await openRecent(
         initial.workspace.project_id,
@@ -1064,9 +1111,7 @@ export default function Workbench() {
     if (!f || !p || !ed) return null;
     const savedText = ed.getValue();
     if (savedText === baseRef.current) return null;
-    const recorder = classroomProcessRef.current;
-    const process = recorder?.matches(p.project_id) ? recorder : undefined;
-    const version = process?.version(f.path, savedText);
+    const version = hostRef.current?.onBeforeFileSave?.(p.project_id, f.path, savedText);
     const operationId = requestId();
     const result = await rpc<{ revision: string; hash: string; warnings: string[] }>('file.save', {
       project_id: p.project_id,
@@ -1078,7 +1123,7 @@ export default function Workbench() {
       operation_id: operationId,
       assignment_id: selectedAssignmentId,
     });
-    process?.saved(f.path, version, operationId, trigger);
+    hostRef.current?.onAfterFileSave?.(p.project_id, f.path, version, operationId, trigger);
     if (projectRef.current?.project_id === p.project_id) {
       const byteSize = new TextEncoder().encode(savedText).length;
       const updatedProj: Project = {
@@ -1204,6 +1249,7 @@ export default function Workbench() {
       setLivePreview(null);
       setPreviewImage(null);
       setPreviewEntry('index.html');
+      setOpenTabs([]);
       setExternalDiff(null);
       setProposalDiff(null);
       try {
@@ -1280,7 +1326,7 @@ export default function Workbench() {
     try {
       const gi = await rpc<GitInfo>('git.status', {
         project_id: p.project_id,
-        ...(classroomProcessRef.current?.matches(p.project_id) ? { classroom_git_origin: origin } : {}),
+        ...(hostRef.current?.extraGitParams?.(p.project_id, origin) ?? {}),
       });
       setGitInfo(gi);
     } catch {
@@ -1307,7 +1353,7 @@ export default function Workbench() {
     await operation(async () => {
       const staged = await rpc<TerminalExecResult>('terminal.exec', {
         project_id: p.project_id, command: 'git add .', cwd_rel: '',
-        ...(classroomProcessRef.current?.matches(p.project_id) ? { classroom_git_origin: 'automatic_commit' } : {}),
+        ...(hostRef.current?.extraGitParams?.(p.project_id, 'automatic_commit') ?? {}),
       });
       if (staged.exit_code !== 0) throw staged.stderr || 'Git 暂存失败';
       const committed = await rpc<TerminalExecResult>('terminal.exec', {
@@ -1445,10 +1491,9 @@ export default function Workbench() {
       readOnly: true,
     });
     sourceMark.current = editor.current.createDecorationsCollection();
-    const stopProcessTracking = trackMonaco(editor.current, () => {
-      const recorder = classroomProcessRef.current;
+    const stopHostTracking = hostRef.current?.trackEditor?.(editor.current, () => {
       const selected = fileRef.current;
-      return selected && recorder?.matches(selected.project_id) ? {recorder, file:selected.path} : undefined;
+      return selected ? { projectId: selected.project_id, filePath: selected.path } : undefined;
     });
     type CodingBatch = { project_id: string; assignment_id: string; source_ref: string; metadata: { active_ms: number; editor_chars: number; pasted_chars: number; path: string; first_edit_ms: number; last_edit_ms: number } };
     let batch: CodingBatch | null = null;
@@ -1520,9 +1565,12 @@ export default function Workbench() {
       isBusy: () => busyRef.current,
       isDirty: () => Boolean(fileRef.current && editor.current && editor.current.getValue() !== baseRef.current),
       persist: () => persistAutoSaveFn.current(),
-      onStatusChange: () => {},
+      onStatusChange: (status) => setAutoSaveStatus(status),
     });
     autoSaveCtrlRef.current = autoSaveCtrl;
+    const cursorChange = editor.current.onDidChangeCursorPosition((e) => {
+      setCursorPos({ line: e.position.lineNumber, col: e.position.column });
+    });
     const blurAutoSave = editor.current.onDidBlurEditorText(() => {
       autoSaveCtrl.scheduleOnBlur();
     });
@@ -1584,7 +1632,7 @@ export default function Workbench() {
       clearInterval(codingTimer);
       blurCoding.dispose();
       pasteCoding.dispose();
-      stopProcessTracking();
+      stopHostTracking?.();
       void flushCoding();
       window.removeEventListener('focus', focus);
       document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -1592,6 +1640,7 @@ export default function Workbench() {
       window.removeEventListener('pagehide', onPageHide);
       dispose?.();
       blurAutoSave.dispose();
+      cursorChange.dispose();
       autoSaveCtrl.dispose();
       autoSaveCtrlRef.current = null;
       change.dispose();
@@ -1601,12 +1650,31 @@ export default function Workbench() {
   }, []);
 
   useEffect(() => {
-    if (fixedExperimentProject) setShowExplorer(true);
-  }, [fixedExperimentProject]);
+    if (lockedProject) setShowExplorer(true);
+  }, [lockedProject]);
 
   useEffect(() => {
-    if (!fixedExperimentProject) writeStoredBool(LEFT_VISIBLE_KEY, showExplorer);
-  }, [showExplorer, fixedExperimentProject]);
+    if (!lockedProject) writeStoredBool(LEFT_VISIBLE_KEY, showExplorer);
+  }, [showExplorer, lockedProject]);
+
+  useEffect(() => {
+    const onGlobalShortcut = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (!e.shiftKey && key === 'b' && !lockedProject) {
+        e.preventDefault();
+        setShowExplorer((v) => !v);
+      } else if (!e.shiftKey && key === 'j' && ready) {
+        e.preventDefault();
+        setTerminalOpen((v) => !v);
+      } else if (e.shiftKey && key === 'i') {
+        e.preventDefault();
+        setShowAgent((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onGlobalShortcut);
+    return () => window.removeEventListener('keydown', onGlobalShortcut);
+  }, [lockedProject, ready]);
 
   useEffect(() => {
     writeStoredBool(RIGHT_VISIBLE_KEY, showAgent);
@@ -1817,11 +1885,11 @@ export default function Workbench() {
 
   async function handleSelectAssignment(assignmentId: string, preferredRoleId?: string) {
     if (!assignmentId) return;
-    if (fixedExperimentProject && assignmentId !== selectedAssignmentId) {
-      report('本轮实验已分配课程项目，请在当前题目中继续。');
+    if (lockedProject && assignmentId !== selectedAssignmentId) {
+      report('当前项目已锁定，请在当前题目中继续。');
       return;
     }
-    if (fixedExperimentProject || currentSandboxId === assignmentId) {
+    if (lockedProject || currentSandboxId === assignmentId) {
       syncAssignmentSelection(assignmentId, curriculum, preferredRoleId);
       if (preferredRoleId) setRoleSwitchSignal((n) => n + 1);
       return;
@@ -2036,6 +2104,26 @@ export default function Workbench() {
     };
   }
 
+  function closeTab(tabPath: string) {
+    setOpenTabs((prev) => {
+      if (prev.length <= 1) return prev;
+      const idx = prev.indexOf(tabPath);
+      if (idx === -1) return prev;
+      const next = prev.filter((p) => p !== tabPath);
+      if (file?.path === tabPath && project) {
+        const fallbackPath = next[Math.min(idx, next.length - 1)];
+        const item = project.files.find((f) => f.path === fallbackPath) || {
+          path: fallbackPath,
+          editable: true,
+          size: 0,
+          hash: '',
+        };
+        handleSelectFile(item);
+      }
+      return next;
+    });
+  }
+
   const topbar = (
       <header
         className="topbar"
@@ -2056,6 +2144,14 @@ export default function Workbench() {
             <img src={effectiveTheme === 'dark' ? './logo-dark.svg' : './logo-light.svg'} width={26} height={26} alt="" />
           </span>
           <h1>astep-agent</h1>
+          {project && (
+            <span
+              className="topbar-project-pill active"
+              title={currentSandboxId ? `${currentSandboxId} · ${project.name}` : project.name}
+            >
+              {currentSandboxId ? `${currentSandboxId} · ${project.name}` : project.name}
+            </span>
+          )}
         </div>
 
         <div
@@ -2082,38 +2178,33 @@ export default function Workbench() {
         </div>
 
         <nav aria-label="工作台主操作">
-          {showExperiment && (
-            <ClassroomExperiment project={project} assignmentId={selectedAssignmentId}
-              disabled={!ready || busy}
-              atBoundary={async submit => {
-                if (busyRef.current) throw '工作台正在保存，请稍后再提交。';
-                autoSaveCtrlRef.current?.cancel();
-                markBusy(true);
-                try {
-                  await autoSaveCtrlRef.current?.waitForIdle();
-                  await persistCurrentFile();
-                  if (classroomProcess) {
-                    const coding = await Promise.race([
-                      flushCodingRef.current(), new Promise(resolve => window.setTimeout(resolve, 1500)),
-                    ]);
-                    if (!coding) classroomProcess.gap('legacy_coding_unconfirmed');
-                    await classroomProcess.boundary();
-                  } else if (!await flushCodingRef.current()) {
-                    throw '编码记录尚未上传，请检查网络后重试。';
-                  }
-                  await submit();
-                } finally {
-                  markBusy(false);
+          {showTopbarSlot && hostRef.current?.renderTopbarSlot?.({
+            project,
+            assignmentId: selectedAssignmentId,
+            disabled: !ready || busy,
+            flushAndCommit: async (submit) => {
+              if (busyRef.current) throw '工作台正在保存，请稍后再提交。';
+              autoSaveCtrlRef.current?.cancel();
+              markBusy(true);
+              try {
+                await autoSaveCtrlRef.current?.waitForIdle();
+                await persistCurrentFile();
+                if (!await flushCodingRef.current()) {
+                  throw '编码记录尚未上传，请检查网络后重试。';
                 }
-              }} />
-          )}
+                await submit();
+              } finally {
+                markBusy(false);
+              }
+            },
+          })}
           <div className="view-toggles" role="group" aria-label="视图面板开关">
             <button
               type="button"
               className={showExplorer ? 'active' : ''}
               aria-label={showExplorer ? '隐藏左文件栏' : '显示左文件栏'}
               aria-pressed={showExplorer}
-              title={showExplorer ? '隐藏左文件栏' : '显示左文件栏'}
+              title={showExplorer ? '隐藏左文件栏 (Ctrl+B)' : '显示左文件栏 (Ctrl+B)'}
               onClick={() => setShowExplorer((v) => !v)}
             >
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -2131,7 +2222,7 @@ export default function Workbench() {
               disabled={!ready}
               aria-label={terminalOpen ? '隐藏下终端栏' : '显示下终端栏'}
               aria-pressed={terminalOpen}
-              title={terminalOpen ? '隐藏下终端栏' : '显示下终端栏'}
+              title={terminalOpen ? '隐藏下终端栏 (Ctrl+J)' : '显示下终端栏 (Ctrl+J)'}
               onClick={() => setTerminalOpen((open) => !open)}
             >
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -2148,7 +2239,7 @@ export default function Workbench() {
               className={showAgent ? 'active' : ''}
               aria-label={showAgent ? '隐藏右智能体栏' : '显示右智能体栏'}
               aria-pressed={showAgent}
-              title={showAgent ? '隐藏右智能体栏' : '显示右智能体栏'}
+              title={showAgent ? '隐藏右智能体栏 (Ctrl+Shift+I)' : '显示右智能体栏 (Ctrl+Shift+I)'}
               onClick={() => setShowAgent((v) => !v)}
             >
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -2161,7 +2252,47 @@ export default function Workbench() {
               </svg>
             </button>
           </div>
-          {!fixedExperimentProject && <button
+          <button
+            type="button"
+            className="btn-ghost topbar-theme-btn"
+            aria-label="快速切换主题"
+            title={`主题：${themeMode === 'system' ? '跟随系统' : themeMode === 'light' ? '亮色' : '暗色'}（点击切换）`}
+            onClick={() => setThemeMode((m) => (m === 'system' ? 'light' : m === 'light' ? 'dark' : 'system'))}
+          >
+            {themeMode === 'system' ? (
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="2" y="2.5" width="12" height="8.5" rx="1.5" stroke="currentColor" strokeWidth="1.3" />
+                <path d="M5.5 13.5h5M8 11v2.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+              </svg>
+            ) : themeMode === 'light' ? (
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <circle cx="8" cy="8" r="3" stroke="currentColor" strokeWidth="1.3" />
+                <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+              </svg>
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.5 5.5 0 1 0 7 7z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+              </svg>
+            )}
+          </button>
+          {!lockedProject && (
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                setSnapshotTab('snaps');
+                setDialog('snapshots');
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9L2.5 5.7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M2.5 2.5v3.2h3.2M8 5v3.2l2.1 1.3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              快照与导出
+              {snapshots.length > 0 && <span className="topbar-count-badge">{snapshots.length}</span>}
+            </button>
+          )}
+          {!lockedProject && <button
             type="button"
             onClick={() => {
               setSettingsTab('model');
@@ -2170,7 +2301,7 @@ export default function Workbench() {
           >
             模型与系统设置
           </button>}
-          {!fixedExperimentProject && (
+          {!lockedProject && (
             <div className="conn-group">
               <span className={`connection ${ready ? 'ok' : ''}`}>{ready ? '已连接' : '连接中'}</span>
               <button
@@ -2257,7 +2388,7 @@ export default function Workbench() {
       >
         {isWeb && topbar}
         <ProjectExplorer
-          fixedProject={fixedExperimentProject}
+          fixedProject={lockedProject}
           project={project}
           projects={projects}
           activePath={previewImage?.path || file?.path || null}
@@ -2316,6 +2447,59 @@ export default function Workbench() {
         />
 
         <main ref={centerPaneRef} className="center-pane" aria-label="代码编辑器与实时浏览器预览">
+          {project && openTabs.length > 0 && !inlineDiffOpen && (
+            <div className="editor-tabs-bar" role="tablist" aria-label="已打开文件标签">
+              {openTabs.map((tabPath) => {
+                const isActive = !previewImage && file?.path === tabPath;
+                const ext = (tabPath.split('.').pop() || '').toLowerCase();
+                const name = tabPath.split('/').pop() || tabPath;
+                return (
+                  <button
+                    key={tabPath}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`editor-tab${isActive ? ' active' : ''}`}
+                    title={tabPath}
+                    onClick={() => {
+                      const item = project.files.find((f) => f.path === tabPath) || {
+                        path: tabPath,
+                        editable: true,
+                        size: 0,
+                        hash: '',
+                      };
+                      handleSelectFile(item);
+                    }}
+                  >
+                    <span className={`tab-ext-dot ext-${ext}`} aria-hidden="true" />
+                    <span className="editor-tab-name">{name}</span>
+                    {isActive && dirty && <span className="tab-dirty-dot" aria-hidden="true">●</span>}
+                    {openTabs.length > 1 && (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        className="editor-tab-close"
+                        aria-label={`关闭标签 ${tabPath}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          closeTab(tabPath);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            closeTab(tabPath);
+                          }
+                        }}
+                      >
+                        ×
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="center-toolbar">
             <div className="file-title-group">
               <strong>
@@ -2336,6 +2520,9 @@ export default function Workbench() {
                   className={viewMode === 'code' ? 'active' : ''}
                   onClick={() => setViewMode('code')}
                 >
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M5.5 4L2 8l3.5 4M10.5 4L14 8l-3.5 4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                   仅代码
                 </button>
                 <button
@@ -2343,6 +2530,10 @@ export default function Workbench() {
                   className={viewMode === 'split' ? 'active' : ''}
                   onClick={() => setViewMode('split')}
                 >
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.3" />
+                    <path d="M8 2.5v11" stroke="currentColor" strokeWidth="1.3" />
+                  </svg>
                   代码+预览
                 </button>
                 <button
@@ -2350,25 +2541,36 @@ export default function Workbench() {
                   className={viewMode === 'preview' ? 'active' : ''}
                   onClick={() => setViewMode('preview')}
                 >
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.3" />
+                    <path d="M1.5 5.5h13" stroke="currentColor" strokeWidth="1.2" />
+                  </svg>
                   全屏预览
                 </button>
               </div>
               {!isWeb && <button
                 type="button"
-                className="mini-btn"
+                className="mini-btn btn-ghost toolbar-ghost-btn"
                 disabled={busy || !project}
                 title="使用配置的外部编辑器打开"
                 onClick={() => void handleOpenExternal('editor', file?.path)}
               >
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5M6.5 4H3.5a1 1 0 0 0-1 1v7.5a1 1 0 0 0 1 1H11a1 1 0 0 0 1-1V9.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
                 外置编辑器
               </button>}
               <button
                 type="button"
-                className="mini-btn"
+                className="mini-btn btn-ghost toolbar-ghost-btn"
                 disabled={busy || !project}
                 title="在外置浏览器打开实时预览"
                 onClick={() => void handleOpenExternal('browser')}
               >
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="5.5" stroke="currentColor" strokeWidth="1.3" />
+                  <path d="M2.5 8h11M8 2.5a8.5 8.5 0 0 1 0 11M8 2.5a8.5 8.5 0 0 0 0 11" stroke="currentColor" strokeWidth="1.1" />
+                </svg>
                 {isWeb ? '新标签页预览' : '外置预览'}
               </button>
               <button
@@ -2465,7 +2667,8 @@ export default function Workbench() {
                   key={proposalDiff.id}
                   items={proposalDiff.items}
                   units={proposalDiff.units}
-                  classroom={fixedExperimentProject}
+                  submitButtonClass={hostRef.current?.proposalSubmitClass}
+                  readyHint={hostRef.current?.proposalReadyHint}
                   activeIdx={proposalDiff.idx}
                   onSelectIdx={(idx) => setProposalDiff({ ...proposalDiff, idx })}
                   onApply={proposalDiff.apply}
@@ -2631,6 +2834,9 @@ export default function Workbench() {
                         </button>
                       ))}
                     </div>
+                    <span className="vp-dim-pill" aria-label="当前预览宽度">
+                      {vpWidth > 0 ? `${vpWidth}px` : '100%'}
+                    </span>
                     <button
                       type="button"
                       className="mini-btn"
@@ -2714,6 +2920,60 @@ export default function Workbench() {
               />
             </>
           )}
+
+          <footer className="center-statusbar" aria-label="编辑器状态栏">
+            <div className="statusbar-left">
+              <span className="statusbar-save">
+                <span
+                  className={`statusbar-dot ${
+                    autoSaveStatus === 'error'
+                      ? 'err'
+                      : dirty || autoSaveStatus === 'pending' || autoSaveStatus === 'saving'
+                        ? 'warn'
+                        : 'ok'
+                  }`}
+                  aria-hidden="true"
+                />
+                {autoSaveStatus === 'saving'
+                  ? '正在保存…'
+                  : autoSaveStatus === 'pending'
+                    ? '待自动保存'
+                    : autoSaveStatus === 'error'
+                      ? '保存失败'
+                      : dirty
+                        ? '未保存更改'
+                        : autoSaveStatus === 'saved'
+                          ? '已自动保存'
+                          : autoSave
+                            ? '自动保存就绪'
+                            : '手动保存'}
+              </span>
+              <span className="statusbar-preview-badge">
+                <span className={`live-dot ${livePreview ? 'on' : ''}`} aria-hidden="true" />
+                {livePreview ? '实时预览运行中' : '预览未启动'}
+              </span>
+            </div>
+            <div className="statusbar-right">
+              {file && !previewImage && (
+                <>
+                  <span>行 {cursorPos.line}, 列 {cursorPos.col}</span>
+                  <span className="statusbar-sep" aria-hidden="true">|</span>
+                  <span>
+                    {({
+                      html: 'HTML',
+                      css: 'CSS',
+                      javascript: 'JS',
+                      json: 'JSON',
+                      markdown: 'MD',
+                      plaintext: 'TEXT',
+                    } as Record<string, string>)[language(file.path)] || 'TEXT'}
+                  </span>
+                  <span className="statusbar-sep" aria-hidden="true">|</span>
+                  <span>{file.encoding || 'UTF-8'}</span>
+                </>
+              )}
+            </div>
+          </footer>
         </main>
 
         <div
@@ -2729,8 +2989,9 @@ export default function Workbench() {
 
         <AgentPanel
           project={project}
-          fixedProject={fixedExperimentProject}
-          experimentTask={experimentTask}
+          fixedProject={lockedProject}
+          customTaskBrief={customTaskBrief}
+          renderProfileExtra={hostRef.current?.renderProfileExtra}
           ready={ready}
           busy={busy}
           gitInfo={gitInfo}

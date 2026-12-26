@@ -371,9 +371,6 @@ class MemoryStore:
         self.db.execute("DELETE FROM learning_evidence WHERE profile_id=?", (profile_id,))
         self.db.execute("DELETE FROM memory_candidates WHERE profile_id=?", (profile_id,))
         self.db.execute("DELETE FROM learning_state WHERE profile_id=?", (profile_id,))
-        if profile_id == DEFAULT_PROFILE:
-            from .ability import SETTINGS_KEY
-            self.db.execute("DELETE FROM settings WHERE key=?", (SETTINGS_KEY,))
         self.db.commit()
         self.generation += 1
         purged = self._purge_run_memory_cache(None)

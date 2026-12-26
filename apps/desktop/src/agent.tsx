@@ -8,6 +8,7 @@ import RecordsMemoryRelease, { type TaskRunSummary } from './memory';
 import { RoleAvatar, RoleIcon, getRoleTheme } from './role_icons';
 import type { ReviewDecision, ReviewUnit } from './proposal_review';
 import './answer.css';
+import './agent_panel.css';
 import {
   rpc,
   type AssignmentMeta,
@@ -122,7 +123,7 @@ type Props = {
   busy: boolean;
   gitInfo: GitInfo | null;
   curriculum: CurriculumInfo | null;
-  experimentTask?: {title: string; focuses: string[]; form: string};
+  customTaskBrief?: { title: string; label?: string; focuses: string[] };
   selectedAssignmentId: string;
   selectedRoleId: string;
   roleSwitchSignal?: number;
@@ -139,6 +140,7 @@ type Props = {
   onViewProposalDiff: (review: ProposalReview, focusPath?: string) => void;
   onNotice: (text: string, error?: boolean) => void;
   onApplied: (projectId: string, paths: string[], kind: 'proposal' | 'asset') => Promise<void>;
+  renderProfileExtra?: (portrait: Record<string, unknown>) => React.ReactNode;
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -391,7 +393,7 @@ export default function AgentPanel({
   busy,
   gitInfo,
   curriculum,
-  experimentTask,
+  customTaskBrief,
   selectedAssignmentId,
   selectedRoleId,
   roleSwitchSignal,
@@ -408,6 +410,7 @@ export default function AgentPanel({
   onViewProposalDiff,
   onNotice,
   onApplied,
+  renderProfileExtra,
 }: Props) {
   const [selectedTab, setAgentTab] = useState<'collaborate' | 'records'>('collaborate');
   const agentTab = fixedProject ? 'collaborate' : selectedTab;
@@ -660,12 +663,12 @@ export default function AgentPanel({
 
   React.useLayoutEffect(() => {
     if (agentTab !== 'collaborate') return;
-    syncTextareaHeight(promptInputRef.current, note, 88, 0.36, 200);
+    syncTextareaHeight(promptInputRef.current, note, 60, 0.36, 200);
   }, [note, agentTab]);
 
   React.useLayoutEffect(() => {
     if (agentTab !== 'collaborate') return;
-    syncTextareaHeight(followUpInputRef.current, followUpNote, 88, 0.36, 200);
+    syncTextareaHeight(followUpInputRef.current, followUpNote, 40, 0.26, 140);
   }, [followUpNote, agentTab]);
 
   function buildConversationContext(): { previousRunId: string; summaryText: string } | null {
@@ -979,18 +982,18 @@ export default function AgentPanel({
 
   const quickPrompts: QuickPrompt[] = useMemo(() => {
     if (!chapter || !activeAssignment || !activeRole || !roleIntents.includes(intent)) return [];
-    if (experimentTask) {
+    if (customTaskBrief) {
       const request = intent === 'design' ? '给出最小修改方案和复测步骤，先别改文件'
         : intent === 'explain' ? '用初学者能理解的方式解释可能的原因，先不给我完整答案'
         : '帮我根据现有代码定位问题，并告诉我怎样验证';
-      return experimentTask.focuses.map(focus => ({
-        label: focus, prompt: `我在做「${experimentTask.title}」。想检查${focus}：${request}。`,
+      return customTaskBrief.focuses.map(focus => ({
+        label: focus, prompt: `我在做「${customTaskBrief.title}」。想检查${focus}：${request}。`,
         role_id: activeRole.id, intent,
       }));
     }
     return promptsForIntent(activeRole, intent, chapter.title, activeAssignment.title,
       chapter.project_prompts[activeAssignment.id] || [], chapter.ai_section?.prompts || []);
-  }, [chapter, activeAssignment, activeRole, roleIntents, intent, experimentTask]);
+  }, [chapter, activeAssignment, activeRole, roleIntents, intent, customTaskBrief]);
 
   const projectAssetItems = useMemo(() => {
     if (!project) return [];
@@ -1093,8 +1096,14 @@ export default function AgentPanel({
                 </option>
               ))}
             </select>
-            <button type="button" className="mini-btn accent-outline" onClick={onOpenRoleMap} title="查看全部 13 位专业智能体角色图谱">
-              13角色图谱
+            <button type="button" className="role-map-trigger" onClick={onOpenRoleMap} title="查看全部 13 位专业智能体角色图谱">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <circle cx="8" cy="4" r="2.1" />
+                <circle cx="3.5" cy="12" r="2.1" />
+                <circle cx="12.5" cy="12" r="2.1" />
+                <path d="M6.8 5.8 4.6 10.1M9.2 5.8l2.2 4.3M5.6 12h4.8" />
+              </svg>
+              <span>13角色图谱</span>
             </button>
           </div>
         )}
@@ -1102,16 +1111,22 @@ export default function AgentPanel({
         {activeAssignment && (
           <div className="scene-brief">
             <div className="brief-title">
-              <strong>{experimentTask ? `${experimentTask.form} · ${experimentTask.title}` : activeAssignment.title}</strong>
+              <strong>{customTaskBrief ? `${customTaskBrief.label ? `${customTaskBrief.label} · ` : ''}${customTaskBrief.title}` : activeAssignment.title}</strong>
               {fixedProject && (
-                <button type="button" className="mini-btn accent-outline" onClick={onOpenRoleMap} title="查看全部 13 位专业智能体角色图谱">
-                  13角色图谱
+                <button type="button" className="role-map-trigger" onClick={onOpenRoleMap} title="查看全部 13 位专业智能体角色图谱">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                    <circle cx="8" cy="4" r="2.1" />
+                    <circle cx="3.5" cy="12" r="2.1" />
+                    <circle cx="12.5" cy="12" r="2.1" />
+                    <path d="M6.8 5.8 4.6 10.1M9.2 5.8l2.2 4.3M5.6 12h4.8" />
+                  </svg>
+                  <span>13角色图谱</span>
                 </button>
               )}
               {!fixedProject && currentSandboxId === activeAssignment.id && (
                 <button
                   type="button"
-                  className="mini-btn"
+                  className="sandbox-reset-btn"
                   disabled={disabled}
                   title={`重置 ${activeAssignment.id} 独立沙盒为初始模板（修改前自动保留快照）`}
                   onClick={() => onResetSandbox(activeAssignment.id)}
@@ -1120,13 +1135,27 @@ export default function AgentPanel({
                 </button>
               )}
             </div>
-            {!experimentTask && !fixedProject && (
-              <small className="muted">
-                {`独立沙盒 · ${chapter?.title || activeAssignment.chapter_id} · 关键决策 ${activeAssignment.required_decisions.length} 项`}
-                {activeAssignment.protected_files.length
-                  ? ` · 只读模板：${activeAssignment.protected_files.join('、')}`
-                  : ''}
-              </small>
+            {!customTaskBrief && !fixedProject && (
+              <div className="scene-brief-pills">
+                <span className="scene-pill accent">
+                  独立沙盒 · {chapter?.title || activeAssignment.chapter_id}
+                </span>
+                <span className="scene-pill">
+                  决策点 {activeAssignment.required_decisions.length}
+                </span>
+                {activeAssignment.protected_files.length > 0 && (
+                  <span
+                    className="scene-pill lock"
+                    title={`只读模板：${activeAssignment.protected_files.join('、')}`}
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                      <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+                      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+                    </svg>
+                    只读模板 {activeAssignment.protected_files.length}
+                  </span>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -1140,7 +1169,10 @@ export default function AgentPanel({
           className={agentTab === 'collaborate' ? 'active' : ''}
           onClick={() => setAgentTab('collaborate')}
         >
-          角色协同
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z" strokeLinejoin="round" />
+          </svg>
+          <span>角色协同</span>
           {activeStatus && (
             <span className={`dot-indicator st-${activeStatus.status}`} aria-hidden="true" />
           )}
@@ -1152,7 +1184,10 @@ export default function AgentPanel({
           className={agentTab === 'records' ? 'active' : ''}
           onClick={() => setAgentTab('records')}
         >
-          记录与画像
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <path d="M3 12.5V9m5 3.5V4m5 8.5V6.5" strokeLinecap="round" />
+          </svg>
+          <span>记录与画像</span>
         </button>}
       </div>
 
@@ -1174,9 +1209,9 @@ export default function AgentPanel({
                     disabled={disabled}
                     className={`role-chip${selected ? ' selected' : ''}${isLead ? ' lead' : ''}${globalTag ? ' qa-global' : ''}`}
                     style={
-                      selected
-                        ? { background: theme.color, borderColor: theme.color, color: 'var(--accent-contrast, #ffffff)' }
-                        : { borderColor: theme.border }
+                      (selected
+                        ? { background: theme.color, borderColor: theme.color, color: 'var(--accent-contrast, #ffffff)', '--role-color': theme.color }
+                        : { borderColor: theme.border, '--role-color': theme.color }) as React.CSSProperties & Record<string, string>
                     }
                     onClick={() => handleSwitchRole(rid)}
                     title={r.description}
@@ -1193,7 +1228,12 @@ export default function AgentPanel({
             {activeRole && (
               <div
                 className="role-card"
-                style={{ borderLeft: `3px solid ${getRoleTheme(activeRole.id).color}` }}
+                style={{
+                  borderLeft: `3px solid ${getRoleTheme(activeRole.id).color}`,
+                  '--role-color': getRoleTheme(activeRole.id).color,
+                  '--role-bg': getRoleTheme(activeRole.id).bg,
+                  '--role-border': getRoleTheme(activeRole.id).border,
+                } as React.CSSProperties}
               >
                 <div className="role-card-head">
                   <div>
@@ -1216,6 +1256,7 @@ export default function AgentPanel({
                     <span className="badge ok">{intentLabelForRole(activeRole.id, intent)}</span>
                   </div>
                 </div>
+                <div className="role-card-body">
                 <p className="role-desc">{activeRole.description}</p>
                 <div className="card-intent-section">
                   {activeRole.id === 'tutor' ? (
@@ -1365,7 +1406,7 @@ export default function AgentPanel({
                     )}
                   </div>
                 )}
-                {!experimentTask && activeRole.id === 'environment' && (
+                {!customTaskBrief && activeRole.id === 'environment' && (
                   <div className="env-git-panel">
                     <div className="env-git-head">
                       <span className="env-git-status">
@@ -1443,7 +1484,13 @@ export default function AgentPanel({
                     )}
                   </div>
                 )}
-                <p className="role-forbidden">边界红线：{activeRole.forbidden}</p>
+                <p className="role-forbidden">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                    <path d="M8 1.8 2.8 4v3.8c0 3.3 2.2 5.5 5.2 6.4 3-.9 5.2-3.1 5.2-6.4V4L8 1.8Z" strokeLinejoin="round" />
+                  </svg>
+                  <span>边界红线：{activeRole.forbidden}</span>
+                </p>
+                </div>
               </div>
             )}
 
@@ -1462,6 +1509,9 @@ export default function AgentPanel({
                       onClick={() => applyQuickPrompt(qp)}
                       title={qp.prompt}
                     >
+                      <svg className="prompt-chip-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                        <path d="m8 2 1.4 3.6L13 7l-3.6 1.4L8 12 6.6 8.4 3 7l3.6-1.4Z" strokeLinejoin="round" />
+                      </svg>
                       <span className="prompt-chip-label">{qp.label}</span>
                     </button>
                   ))}
@@ -1491,52 +1541,57 @@ export default function AgentPanel({
                   </button>
                 </div>
               )}
-              <textarea
-                ref={promptInputRef}
-                aria-label="向当前智能体角色提问或下达任务"
-                rows={5}
-                disabled={disabled}
-                placeholder={
-                  activeRole?.id === 'tutor'
-                    ? '直接输入你的前端概念、Git 命令、语法或报错疑问…'
-                    : activeRole?.id === 'asset'
-                    ? '询问素材检查、目录规划或项目配图方案…'
-                    : activeRole?.id === 'review'
-                    ? '输入审查重点（如：检查 HTML 语义、超纲属性或链接完整性）…'
-                    : `以「背景 / 任务 / 约束」向 ${activeRole?.title || '智能体'} 下达请求…`
-                }
-                value={note}
-                onChange={(e) => {
-                  selectedPromptRef.current = null;
-                  setNote(e.target.value);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    if (!disabled && project && !project.blocked && curriculum && activeAssignment) {
-                      void startTask();
-                    }
+              <div className="composer-box">
+                <textarea
+                  ref={promptInputRef}
+                  aria-label="向当前智能体角色提问或下达任务"
+                  rows={3}
+                  disabled={disabled}
+                  placeholder={
+                    activeRole?.id === 'tutor'
+                      ? '直接输入你的前端概念、Git 命令、语法或报错疑问…'
+                      : activeRole?.id === 'asset'
+                      ? '询问素材检查、目录规划或项目配图方案…'
+                      : activeRole?.id === 'review'
+                      ? '输入审查重点（如：检查 HTML 语义、超纲属性或链接完整性）…'
+                      : `以「背景 / 任务 / 约束」向 ${activeRole?.title || '智能体'} 下达请求…`
                   }
-                }}
-              />
-              <div className="composer-actions">
-                <button
-                  type="button"
-                  className="primary wide primary-with-icon"
-                  disabled={disabled || !project || project.blocked || !curriculum || !activeAssignment || !note.trim()}
-                  onClick={() => void startTask()}
-                >
-                  {activeRole && <RoleAvatar roleId={activeRole.id} size="xs" inverted />}
-                  <span>
-                    {taskBusy
-                      ? '角色协作执行中…'
-                      : !project
-                      ? '请先选择课程项目或打开本地项目'
-                      : activeRole?.id === 'tutor'
-                      ? '向答疑导师提问'
-                      : `由「${activeRole?.short_title || '智能体'}」执行${intentLabelForRole(activeRole?.id, intent)}`}
-                  </span>
-                </button>
+                  value={note}
+                  onChange={(e) => {
+                    selectedPromptRef.current = null;
+                    setNote(e.target.value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      if (!disabled && project && !project.blocked && curriculum && activeAssignment) {
+                        void startTask();
+                      }
+                    }
+                  }}
+                />
+                <div className="composer-footer">
+                  <span className="composer-kbd-hint">Enter 发送 · Shift+Enter 换行</span>
+                  <div className="composer-actions">
+                    <button
+                      type="button"
+                      className="primary primary-with-icon"
+                      disabled={disabled || !project || project.blocked || !curriculum || !activeAssignment || !note.trim()}
+                      onClick={() => void startTask()}
+                    >
+                      {activeRole && <RoleAvatar roleId={activeRole.id} size="xs" inverted />}
+                      <span>
+                        {taskBusy
+                          ? '角色协作执行中…'
+                          : !project
+                          ? '请先选择课程项目或打开本地项目'
+                          : activeRole?.id === 'tutor'
+                          ? '向答疑导师提问'
+                          : `由「${activeRole?.short_title || '智能体'}」执行${intentLabelForRole(activeRole?.id, intent)}`}
+                      </span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1826,7 +1881,7 @@ export default function AgentPanel({
                               )} />
                           )}
                         </StreamingAnswer.Provider>
-                        {!experimentTask && !streaming && !boundary && !isExplain && !noChange && activeStatus.role_id === 'environment' && (
+                        {!customTaskBrief && !streaming && !boundary && !isExplain && !noChange && activeStatus.role_id === 'environment' && (
                           <div className="mini-actions">
                             <button type="button" className="mini-btn" disabled={disabled || !project}
                               onClick={() => void onDeployGit()}>一键部署 Git 环境</button>
@@ -1912,9 +1967,9 @@ export default function AgentPanel({
                         disabled={disabled}
                         className={`role-chip${selected ? ' selected' : ''}`}
                         style={
-                          selected
-                            ? { background: theme.color, borderColor: theme.color, color: 'var(--accent-contrast, #ffffff)' }
-                            : { borderColor: theme.border }
+                          (selected
+                            ? { background: theme.color, borderColor: theme.color, color: 'var(--accent-contrast, #ffffff)', '--role-color': theme.color }
+                            : { borderColor: theme.border, '--role-color': theme.color }) as React.CSSProperties & Record<string, string>
                         }
                         onClick={() => handleSwitchRole(rid, { keepView: true })}
                         title={r.description}
@@ -1925,26 +1980,6 @@ export default function AgentPanel({
                     );
                   })}
                 </div>
-                {roleIntents.length > 1 && (
-                  <div className="followup-intent-bar" role="group" aria-label="切换后续功能">
-                    {roleIntents.map((itemIntent) => {
-                      const active = intent === itemIntent;
-                      return (
-                        <button
-                          key={itemIntent}
-                          type="button"
-                          disabled={disabled}
-                          aria-pressed={active}
-                          className={`intent-pill compact${active ? ' active' : ''}`}
-                          onClick={() => handleSelectIntent(itemIntent)}
-                          title={INTENT_META[itemIntent].desc}
-                        >
-                          {intentLabelForRole(activeRole?.id, itemIntent)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
               <div className="followup-input-row">
                 <textarea
@@ -1964,22 +1999,44 @@ export default function AgentPanel({
                     }
                   }}
                 />
-                <div className="composer-actions">
-                  <button
-                    type="button"
-                    className="primary wide primary-with-icon"
-                    disabled={disabled || !project || project.blocked || !curriculum || !activeAssignment || !followUpNote.trim()}
-                    onClick={() => void startTask({ fromFollowUp: true })}
-                  >
-                    {activeRole && <RoleAvatar roleId={activeRole.id} size="xs" inverted />}
-                    <span>
-                      {taskBusy
-                        ? '执行中…'
-                        : activeRole?.id === 'tutor'
-                        ? '继续答疑'
-                        : `继续由「${activeRole?.short_title || '智能体'}」${intentLabelForRole(activeRole?.id, intent)}`}
-                    </span>
-                  </button>
+                <div className="followup-footer">
+                  {roleIntents.length > 1 && (
+                    <div className="followup-intent-bar" role="group" aria-label="切换后续功能">
+                      {roleIntents.map((itemIntent) => {
+                        const active = intent === itemIntent;
+                        return (
+                          <button
+                            key={itemIntent}
+                            type="button"
+                            disabled={disabled}
+                            aria-pressed={active}
+                            className={`intent-pill compact${active ? ' active' : ''}`}
+                            onClick={() => handleSelectIntent(itemIntent)}
+                            title={INTENT_META[itemIntent].desc}
+                          >
+                            {intentLabelForRole(activeRole?.id, itemIntent)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="composer-actions">
+                    <button
+                      type="button"
+                      className="primary primary-with-icon"
+                      disabled={disabled || !project || project.blocked || !curriculum || !activeAssignment || !followUpNote.trim()}
+                      onClick={() => void startTask({ fromFollowUp: true })}
+                    >
+                      {activeRole && <RoleAvatar roleId={activeRole.id} size="xs" inverted />}
+                      <span>
+                        {taskBusy
+                          ? '执行中…'
+                          : activeRole?.id === 'tutor'
+                          ? '继续答疑'
+                          : `继续由「${activeRole?.short_title || '智能体'}」${intentLabelForRole(activeRole?.id, intent)}`}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -2002,6 +2059,7 @@ export default function AgentPanel({
               });
             }}
             onNotice={onNotice}
+            renderProfileExtra={renderProfileExtra}
           />
         )}
       </div>

@@ -153,28 +153,9 @@ def build_messages(
         )
     if intent == "generate":
         task += "若上下文包含学生已确认的修改方案，仅实现该方案中描述的必要修改。"
-    classroom = context.get("classroom_task")
-    if classroom:
-        checks = "\n".join(f"{i}. {check}" for i, check in enumerate(classroom["checks"], 1))
-        task += (
-            "\n【课堂辅助轮：本题验收范围】\n"
-            f"{checks}\n建议验证：{classroom['sample']}\n"
-            "章节策略规定可用技术；上面的清单才是本题目标。"
-            "学生说「给我改好」等泛指修复时，对照全部验收项。若只问其中一项，只处理该项。"
-            "仅做必要的局部修改，保留现有文件结构、变量与写法；"
-            "不要新增持久化（localStorage/sessionStorage）、额外无障碍属性、视觉美化或状态架构，除非验收明确要求。"
-            "严格区分输入框留空与结果显示 0。"
-            "此前对话和已确认方案也不得扩充本题范围；过滤旧方案中的额外功能。"
-            "不声称通过未实际运行的测试。"
-        )
-        if classroom["preview_injects_assets"]:
-            task += "课堂网页预览会自动加载根目录的 style.css 和 app.js，缺少显式引用无需修复。"
-        if intent in {"diagnose", "explain"}:
-            task += "先给一个可操作的线索和验证方法；不要直接贴完整答案。"
-        elif intent == "design":
-            task += "给出简短的修改计划和验证步骤，然后引导学生选择生成并审阅 Diff；不要另外设计页面。"
-        elif intent == "generate":
-            task += "输出能满足该次请求的最小补丁，把已有正确行为保留下来。"
+    task_appendix = context.get("task_appendix") if isinstance(context, dict) else None
+    if isinstance(task_appendix, str) and task_appendix.strip():
+        task += "\n" + task_appendix.strip()
     system = f"{role_prompt}\n\n{COMMON_RULES}\n{task}"
     decisions = context.get("decisions") if isinstance(context, dict) else None
     student_req = decisions.get("student_request") if isinstance(decisions, dict) else None
@@ -195,7 +176,7 @@ def build_messages(
         key: value
         for key, value in context.items()
         if key not in {"file_excerpts", "truncated_files", "handoff_notes", "memory_hints", "portrait", "teaching_action",
-                       "classroom_task"}
+                       "task_appendix"}
     }
     if source_lines:
         user_parts.extend(["项目源码摘录（行号前缀不属于源码）：", _clip(source_lines, 32000)])

@@ -2,7 +2,11 @@ import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { listen as tauriListen, type EventCallback } from '@tauri-apps/api/event';
 
 export const isWeb = import.meta.env.MODE === 'web';
-export const isClassroomRoute = isWeb && /(?:\/classroom|^\/test)\/?$/.test(window.location.pathname);
+
+let extraRpcHeaders: Record<string, string> = {};
+export function setWebRpcHeaders(headers: Record<string, string>): void {
+  extraRpcHeaders = { ...headers };
+}
 
 // randomUUID is limited to secure contexts. The browser edition also supports local HTTP development.
 export function requestId(): string {
@@ -38,8 +42,7 @@ export async function webRequest<T>(path: string, body?: unknown, timeoutMs?: nu
           ...(body instanceof FormData ? { body } : {
              headers: {
                'Content-Type': 'application/json',
-                ...(path === 'api/rpc' && isClassroomRoute
-                 ? { 'X-Classroom-Process': '2' } : {}),
+               ...(path === 'api/rpc' ? extraRpcHeaders : {}),
              },
              body: JSON.stringify(body),
           }),

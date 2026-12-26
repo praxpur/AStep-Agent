@@ -152,6 +152,7 @@ type Props = {
   disabled: boolean;
   onSelectRun: (runId: string) => void;
   onNotice: (text: string, error?: boolean) => void;
+  renderProfileExtra?: (portrait: Record<string, unknown>) => React.ReactNode;
 };
 
 function Pager({
@@ -193,6 +194,7 @@ export default function RecordsMemoryRelease({
   disabled,
   onSelectRun,
   onNotice,
+  renderProfileExtra,
 }: Props) {
   const [subTab, setSubTab] = useState<'runs' | 'memory' | 'release'>('runs');
   const [memSection, setMemSection] = useState<'profile' | 'candidates' | 'state' | 'evidence'>('profile');
@@ -395,6 +397,7 @@ export default function RecordsMemoryRelease({
 
       {subTab === 'memory' && (
         <div className="sub-body">
+          <div className="mem-header-card">
           <div className="mem-toolbar">
             <label className="check-inline">
               <input
@@ -439,6 +442,7 @@ export default function RecordsMemoryRelease({
             <button type="button" className="mini-btn" disabled={allBusy || refreshing}
               onClick={() => void refresh()}>{refreshing ? '刷新中…' : '刷新画像'}</button>
           </div>
+          </div>
           <div className="sub-head">
             <div className="tiny-tabs">
               <button type="button" className={memSection === 'profile' ? 'active' : ''}
@@ -465,7 +469,7 @@ export default function RecordsMemoryRelease({
           </div>
 
           {memSection === 'profile' && portrait && (
-            <LearningProfile data={portrait} />
+            <LearningProfile data={portrait} extraSection={renderProfileExtra?.(portrait as unknown as Record<string, unknown>) ?? null} />
           )}
           {memSection === 'profile' && !portrait && (
             <div className="compact-empty">{refreshing ? '正在读取画像…' : '请选择内置课程项目查看评价。'}</div>

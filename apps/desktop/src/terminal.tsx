@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke, listen, requestId, isWeb } from './transport';
 import { formatRpcError } from './errors';
 import { rpc, type GitInfo, type Project, type TerminalExecResult } from './types';
+import './terminal.css';
 
 export type ShellKind = 'powershell' | 'cmd';
 
@@ -609,136 +610,172 @@ export default function TerminalDrawer({
       style={{ height: `${height}px`, flex: `0 0 ${height}px` }}
     >
       <div className="terminal-bar">
-        <div className="terminal-tabs-group">
-          <div className="terminal-tabs" role="tablist" aria-label="终端会话列表">
-            {tabs.map((tab) => {
-              const isActive = tab.id === activeTab?.id;
-              return (
-                <div
-                  key={tab.id}
-                  className={`terminal-tab${isActive ? ' active' : ''}`}
-                  role="tab"
-                  aria-selected={isActive}
-                >
-                  <button
-                    type="button"
-                    className="terminal-tab-btn"
-                    onClick={() => {
-                      setActiveTabId(tab.id);
-                      setTimeout(() => {
-                        if (tauriMode) viewportRef.current?.focus();
-                        else fallbackInputRef.current?.focus();
-                      }, 0);
-                    }}
+        <div className="terminal-bar-row terminal-bar-row-1">
+          <div className="terminal-tabs-group">
+            <div className="terminal-tabs" role="tablist" aria-label="终端会话列表">
+              {tabs.map((tab) => {
+                const isActive = tab.id === activeTab?.id;
+                return (
+                  <div
+                    key={tab.id}
+                    className={`terminal-tab${isActive ? ' active' : ''}`}
+                    role="tab"
+                    aria-selected={isActive}
                   >
-                    <span className={`shell-tag ${tab.shell}`}>
-                      {isWeb ? 'WEB' : tab.shell === 'cmd' ? 'CMD' : 'PS'}
-                    </span>
-                    <span>{tab.title}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="terminal-tab-close"
-                    aria-label={`关闭 ${tab.title}`}
-                    title={`关闭 ${tab.title}`}
-                    onClick={() => void closeTab(tab.id)}
-                  >
-                    ×
-                  </button>
-                </div>
-              );
-            })}
+                    <button
+                      type="button"
+                      className="terminal-tab-btn"
+                      onClick={() => {
+                        setActiveTabId(tab.id);
+                        setTimeout(() => {
+                          if (tauriMode) viewportRef.current?.focus();
+                          else fallbackInputRef.current?.focus();
+                        }, 0);
+                      }}
+                    >
+                      <span className={`shell-tag ${tab.shell}`}>
+                        {isWeb ? 'WEB' : tab.shell === 'cmd' ? 'CMD' : 'PS'}
+                      </span>
+                      <span>{tab.title}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="terminal-tab-close"
+                      aria-label={`关闭 ${tab.title}`}
+                      title={`关闭 ${tab.title}`}
+                      onClick={() => void closeTab(tab.id)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="terminal-new-group">
+              {!isWeb && <select
+                aria-label="选择终端类型"
+                className="terminal-shell-select"
+                value={newShell}
+                onChange={(e) => setNewShell(e.target.value as ShellKind)}
+              >
+                <option value="powershell">PowerShell</option>
+                <option value="cmd">CMD</option>
+              </select>}
+              <button
+                type="button"
+                className="terminal-ghost-btn tonal"
+                title={isWeb ? '新建项目终端' : `新建 ${newShell === 'cmd' ? 'CMD' : 'PowerShell'} 终端`}
+                onClick={() => void spawnTerminal(newShell)}
+              >
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
+                <span>＋新建终端</span>
+              </button>
+            </div>
+            <span className="terminal-cwd" title={activeTab?.cwd || project?.root || '默认目录'}>
+              <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M2 4.5h4.2l1.3 1.5H14v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-8z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+              </svg>
+              <span className="terminal-cwd-text">{activeTab?.cwd || project?.root || '默认目录'}</span>
+            </span>
           </div>
-          <div className="terminal-new-group">
-            {!isWeb && <select
-              aria-label="选择终端类型"
-              className="terminal-shell-select"
-              value={newShell}
-              onChange={(e) => setNewShell(e.target.value as ShellKind)}
-            >
-              <option value="powershell">PowerShell</option>
-              <option value="cmd">CMD</option>
-            </select>}
+
+          <div className="terminal-window-actions">
             <button
               type="button"
-              className="mini-btn"
-              title={isWeb ? '新建项目终端' : `新建 ${newShell === 'cmd' ? 'CMD' : 'PowerShell'} 终端`}
-              onClick={() => void spawnTerminal(newShell)}
+              className="terminal-ghost-btn"
+              title="在最大高度与默认高度之间切换"
+              onClick={onToggleExpand}
             >
-              ＋新建终端
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                {height >= maxHeight - 16 ? (
+                  <path d="M4.5 10l3.5-3.5L11.5 10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                ) : (
+                  <path d="M4.5 6L8 9.5 11.5 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                )}
+              </svg>
+              <span>{height >= maxHeight - 16 ? '还原' : '展开'}</span>
+            </button>
+            <button type="button" className="terminal-ghost-btn" onClick={handleClear}>
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M3 4.5h10M6 4.5V3h4v1.5M5 4.5l.6 8.5h4.8l.6-8.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span>清空</span>
+            </button>
+            <button type="button" className="terminal-ghost-btn" onClick={onClosePanel}>
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
+              <span>收起</span>
             </button>
           </div>
-          <span className="terminal-cwd" title={activeTab?.cwd || project?.root || '默认目录'}>
-            {activeTab?.cwd || project?.root || '默认目录'}
-          </span>
-          <span className="terminal-hint" title={isWeb ? '支持项目目录浏览和常用本地 Git 命令。' : '这是你本机的系统终端，由你自己操作；智能体不会在此执行命令，其文件修改必须经 Diff 确认。'}>
-            {isWeb ? '项目终端 · 支持常用 Git 指令' : '系统终端 · AI 不会在此执行命令'}
-          </span>
         </div>
 
-        <div className="terminal-quick-cmds">
-          <button
-            type="button"
-            className="mini-btn primary"
-            disabled={!project || !ready}
-            onClick={() => void onDeployGit()}
+        <div className="terminal-bar-row terminal-bar-row-2">
+          <div className="terminal-quick-cmds">
+            <button
+              type="button"
+              className="terminal-ghost-btn tonal"
+              disabled={!project || !ready}
+              onClick={() => void onDeployGit()}
+            >
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M8 11V3.5M5 6.5L8 3.5l3 3M3 12.5h10" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span>一键部署Git</span>
+            </button>
+            <button
+              type="button"
+              className="terminal-cmd-pill"
+              disabled={!ready}
+              onClick={() => void runQuickCommand('git status')}
+            >
+              git status
+            </button>
+            <button
+              type="button"
+              className="terminal-cmd-pill"
+              disabled={!ready}
+              onClick={() => void runQuickCommand('git add .')}
+            >
+              git add .
+            </button>
+            <button
+              type="button"
+              className="terminal-cmd-pill"
+              disabled={!ready}
+              onClick={() => void runQuickCommand('git commit -m "chore: update"', false)}
+            >
+              git commit
+            </button>
+            <button
+              type="button"
+              className="terminal-cmd-pill"
+              disabled={!ready}
+              onClick={() => void runQuickCommand('git log --oneline -n 5')}
+            >
+              git log
+            </button>
+            <button
+              type="button"
+              className="terminal-cmd-pill"
+              disabled={!ready}
+              onClick={() => void runQuickCommand('git diff')}
+            >
+              git diff
+            </button>
+          </div>
+          <span
+            className="terminal-hint"
+            title={isWeb ? '支持项目目录浏览和常用本地 Git 命令。' : '这是你本机的系统终端，由你自己操作；智能体不会在此执行命令，其文件修改必须经 Diff 确认。'}
           >
-            一键部署Git
-          </button>
-          <button
-            type="button"
-            className="mini-btn"
-            disabled={!ready}
-            onClick={() => void runQuickCommand('git status')}
-          >
-            git status
-          </button>
-          <button
-            type="button"
-            className="mini-btn"
-            disabled={!ready}
-            onClick={() => void runQuickCommand('git add .')}
-          >
-            git add .
-          </button>
-          <button
-            type="button"
-            className="mini-btn"
-            disabled={!ready}
-            onClick={() => void runQuickCommand('git commit -m "chore: update"', false)}
-          >
-            git commit
-          </button>
-          <button
-            type="button"
-            className="mini-btn"
-            disabled={!ready}
-            onClick={() => void runQuickCommand('git log --oneline -n 5')}
-          >
-            git log
-          </button>
-          <button
-            type="button"
-            className="mini-btn"
-            disabled={!ready}
-            onClick={() => void runQuickCommand('git diff')}
-          >
-            git diff
-          </button>
-          <button
-            type="button"
-            className="mini-btn"
-            title="在最大高度与默认高度之间切换"
-            onClick={onToggleExpand}
-          >
-            {height >= maxHeight - 16 ? '还原' : '展开'}
-          </button>
-          <button type="button" className="mini-btn" onClick={handleClear}>
-            清空
-          </button>
-          <button type="button" className="mini-btn" onClick={onClosePanel}>
-            收起
-          </button>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 2L3 4.2v3.6c0 3.2 2.1 5.6 5 6.4 2.9-.8 5-3.2 5-6.4V4.2L8 2z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+              <path d="M5.8 8.1l1.5 1.5 3-3.1" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>{isWeb ? '项目终端 · 支持常用 Git 指令' : '系统终端 · AI 不会在此执行命令'}</span>
+          </span>
         </div>
       </div>
 

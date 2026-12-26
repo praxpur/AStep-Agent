@@ -25,8 +25,8 @@
 
 | 脚本 | 说明 |
 |---|---|
-| [verify-workbench-ui.py](verify-workbench-ui.py) | Playwright 使用桌面生产构建、真实 Python 后端和受控 SSE 分片，验证三栏工作台、流式阅读与取消、Markdown 和代码高亮、诊断跳转与草稿重定位、逐项 Diff 审阅及窄栏布局。输出 `artifacts/reports/workbench-ui-report.json` 和 `artifacts/screenshots/` 中的工作台及回答截图。 |
-| [verify-packaged-sidecar.py](verify-packaged-sidecar.py) | 对已打包 `fla-agent.exe` 执行真实 stdio JSONL v1 会话、浏览器预览/逻辑沙箱及缺失浏览器降级（`BROWSER_UNAVAILABLE`）验证，结果写入 `artifacts/reports/p7-packaged-smoke.json` |
+| [verify-workbench-ui.py](verify-workbench-ui.py) | Playwright 使用桌面生产构建、真实 Python 后端和受控 SSE 分片，验证三栏工作台、流式阅读与取消、Markdown 和代码高亮、诊断跳转与草稿重定位、逐项 Diff 审阅及窄栏布局。输出 `../monitor/reports/desktop-runs/workbench-ui-report.json` 和 `artifacts/screenshots/` 中的工作台及回答截图。 |
+| [verify-packaged-sidecar.py](verify-packaged-sidecar.py) | 对已打包 `fla-agent.exe` 执行真实 stdio JSONL v1 会话、浏览器预览/逻辑沙箱及缺失浏览器降级（`BROWSER_UNAVAILABLE`）验证，结果写入 `../monitor/reports/desktop-runs/p7-packaged-smoke.json` |
 | [probe-provider.py](probe-provider.py) | 通过环境变量（`FLA_API_BASE`、`FLA_MODEL`、`FLA_API_KEY`、`FLA_NATIVE_SCHEMA`）运行可选的真实模型 API 探测 |
 | [verify-process-tree.py](verify-process-tree.py) | 记录并核验 Windows 进程树在应用退出后是否全部退出 |
 | [verify-starter-policies.py](verify-starter-policies.py) | 只读巡检 P01–P13 起始项目：在临时 Workspace 中装配内置课程，从 `course_assignments` 取章节与受保护文件声明，编译章节策略后逐文件 `judge_change_set`，并核对媒体素材 / `.min.` 压缩库 / P08、P10、P12 只读模板的保护契约；数据只落 `%TEMP%`，有问题时逐条打印并以退出码 1 结束 |

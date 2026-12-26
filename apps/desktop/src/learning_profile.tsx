@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, type ReactNode } from 'react';
 import './learning_profile.css';
-import { AbilityProfile, type Ability } from './ability_profile';
 
 export type ActivityMetadata = Record<string, number | boolean | string>;
 
@@ -59,7 +58,6 @@ export type Portrait = {
   course: Dimension[];
   metrics: Metrics;
   course_metrics: Metrics;
-  ability?: Ability | null;
   strategy: { action: string; phase: string; focus: string; reason: string; item_id: string | null };
 };
 
@@ -113,7 +111,7 @@ function ProcessMetrics({ data, scope }: { data: Metrics; scope: string }) {
   </div>;
 }
 
-export function LearningProfile({ data }: {data: Portrait}) {
+export function LearningProfile({ data, extraSection }: { data: Portrait; extraSection?: ReactNode }) {
   const [selected, setSelected] = useState('');
   const selectedDimension = data.dimensions.find(d => d.id === selected);
   return (
@@ -122,7 +120,7 @@ export function LearningProfile({ data }: {data: Portrait}) {
         <strong>{data.assignment} · {data.title}</strong>
         <span>学习行为画像</span>
       </div>
-      {data.ability && <AbilityProfile data={data.ability}/>}
+      {extraSection}
       <p className="lp-behavior-note">根据提问、设计、编辑保存、诊断、主动预览和 AI 提案审阅记录学习过程。各维度显示活动次数。</p>
       <div className="lp-rows" aria-label="学习行为画像">
         {data.dimensions.map(d => (

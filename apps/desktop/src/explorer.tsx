@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { isWeb } from './transport';
 import type { FileItem, GitInfo, Project } from './types';
+import './explorer.css';
 
 type TreeNode = {
   kind: 'dir' | 'file';
@@ -241,26 +242,41 @@ export default function ProjectExplorer({
           <div className="explorer-proj-top">
             <span className="section-label">当前项目</span>
             {!fixedProject && <div className="mini-actions">
-              <button type="button" className="mini-btn" title="新建本地项目" disabled={busy || !ready} onClick={onCreateProject}>
-                ＋新建
+              <button type="button" className="explorer-ghost-btn tonal" title="新建本地项目" disabled={busy || !ready} onClick={onCreateProject}>
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                </svg>
+                <span>＋新建</span>
               </button>
-              <button type="button" className="mini-btn" title={isWeb ? '选择并上传项目目录' : '打开本地项目目录'} disabled={busy || !ready} onClick={onOpenProject}>
-                {isWeb ? '上传' : '打开'}
+              <button type="button" className="explorer-ghost-btn" title={isWeb ? '选择并上传项目目录' : '打开本地项目目录'} disabled={busy || !ready} onClick={onOpenProject}>
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M2.5 4.5h4l1.5 1.5h5.5v6.5a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-8z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+                </svg>
+                <span>{isWeb ? '上传' : '打开'}</span>
               </button>
               {project && (
-                <button type="button" className="mini-btn" title="从当前项目派生独立副本（P11/P12）" disabled={busy || !ready} onClick={onDeriveProject}>
-                  派生
+                <button type="button" className="explorer-ghost-btn" title="从当前项目派生独立副本（P11/P12）" disabled={busy || !ready} onClick={onDeriveProject}>
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M5 3.5v9M11 5.5v2a2 2 0 0 1-2 2H5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                    <circle cx="5" cy="3.5" r="1.5" stroke="currentColor" strokeWidth="1.3" />
+                    <circle cx="11" cy="4" r="1.5" stroke="currentColor" strokeWidth="1.3" />
+                  </svg>
+                  <span>派生</span>
                 </button>
               )}
               {project && (
-                <button type="button" className="mini-btn" title="关闭当前项目" disabled={busy || !ready} onClick={onCloseProject}>
-                  关闭
+                <button type="button" className="explorer-ghost-btn" title="关闭当前项目" disabled={busy || !ready} onClick={onCloseProject}>
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                  <span>关闭</span>
                 </button>
               )}
             </div>}
           </div>
           {!fixedProject && <select
             aria-label="切换最近项目"
+            className="explorer-project-select"
             disabled={busy}
             value={project?.project_id || ''}
             onChange={(e) => {
@@ -279,7 +295,10 @@ export default function ProjectExplorer({
           {project && (
             <div className="explorer-meta-row">
               <span className="root-chip" title={project.root}>
-                {project.root}
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M2 4.5h4.2l1.3 1.5H14v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-8z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+                </svg>
+                <span className="root-chip-path">{project.root}</span>
               </span>
             </div>
           )}
@@ -287,12 +306,26 @@ export default function ProjectExplorer({
 
         {sidebarView === 'explorer' ? (
           <>
+            <div className="explorer-tree-head">
+              <span>资源管理器</span>
+              {project && <small className="tree-count-pill">{`${project.files.length} 项`}</small>}
+            </div>
+
             <div className="explorer-toolbar" role="toolbar" aria-label="文件资源管理器操作">
               <button type="button" className="tool-chip" disabled={busy || !project} title="新建项目文件" onClick={onNewFile}>
-                ＋文件
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M4 2.5h5.5L12.5 5.5v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+                  <path d="M8 7v4M6 9h4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+                </svg>
+                <span>＋文件</span>
               </button>
               <button type="button" className="tool-chip" disabled={busy || !project} title="导入本地图片、音视频或字体素材" onClick={onImportAsset}>
-                ＋素材
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <rect x="2.5" y="3" width="11" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.3" />
+                  <circle cx="6" cy="6.5" r="1" fill="currentColor" />
+                  <path d="M3.5 11.5l3-3 2 2 2-1.5 2.5 2.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>＋素材</span>
               </button>
               {activeAssignmentId && currentSandboxId === activeAssignmentId && (
                 <button
@@ -302,7 +335,10 @@ export default function ProjectExplorer({
                   title={`重置 ${activeAssignmentId} 独立沙盒为初始模板（修改前自动保留快照）`}
                   onClick={onResetSandbox}
                 >
-                  {`重置${activeAssignmentId}`}
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3 8a5 5 0 1 1 1.4 3.5M3 11.5V8.5h3" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <span>{`重置${activeAssignmentId}`}</span>
                 </button>
               )}
               {!isWeb && <button
@@ -312,26 +348,40 @@ export default function ProjectExplorer({
                 title="在系统文件资源管理器中打开项目目录"
                 onClick={() => onOpenExternal('explorer', activePath || undefined)}
               >
-                目录
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M6.5 3.5h6v6M12.5 3.5L7 9M13 10.5v2a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>目录</span>
               </button>}
-            </div>
-
-            <div className="explorer-tree-head">
-              <span>资源管理器</span>
-              <small>{project ? `${project.files.length} 项` : ''}</small>
             </div>
 
             <div ref={viewportRef} className="tree-viewport" role="tree" aria-label="项目目录树">
               {!project ? (
                 <div className="tree-empty">
+                  <div className="tree-empty-illustration" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                      <path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+                    </svg>
+                  </div>
                   <p>暂无活动项目</p>
+                  <span className="tree-empty-hint">从上方打开本地项目，或在右侧选择 P01–P13 课程沙盒</span>
                 </div>
               ) : !rows.length ? (
                 <div className="tree-empty">
                   <p>项目目录为空</p>
+                  <span className="tree-empty-hint">点击上方「＋文件」或「＋素材」开始创建</span>
                 </div>
               ) : (
                 rows.map((row) => {
+                  const guides = row.depth > 0 ? Array.from({ length: row.depth }, (_, idx) => (
+                    <span
+                      key={idx}
+                      className="tree-indent-guide"
+                      style={{ left: `${13 + idx * 14}px` }}
+                      aria-hidden="true"
+                    />
+                  )) : null;
+
                   if (row.kind === 'dir') {
                     const isCollapsed = !!collapsed[row.path];
                     return (
@@ -344,9 +394,26 @@ export default function ProjectExplorer({
                         style={{ paddingLeft: `${8 + row.depth * 14}px` }}
                         onClick={() => setCollapsed((old) => ({ ...old, [row.path]: !isCollapsed }))}
                       >
-                        <span className="tree-caret">{isCollapsed ? '▸' : '▾'}</span>
-                        <span className="tree-folder-icon" aria-hidden="true">📁</span>
-                        <span className="tree-name">{row.name}</span>
+                        {guides}
+                        <span className={`tree-caret${!isCollapsed ? ' expanded' : ''}`} aria-hidden="true">
+                          <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                            <path d="M4.5 2.5L8 6l-3.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        </span>
+                        <span className="tree-folder-icon" aria-hidden="true">
+                          {isCollapsed ? (
+                            <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                              <path d="M2 4.5h4.2l1.3 1.5H14v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-8z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+                            </svg>
+                          ) : (
+                            <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                              <path d="M2 4.5h4.2l1.3 1.5H13v2M2 7.5h12.2l-1.3 5a1 1 0 0 1-1 .8H3a1 1 0 0 1-1-1v-4.8z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+                            </svg>
+                          )}
+                        </span>
+                        <span className="tree-name">
+                          <span className="tree-name-text">{row.name}</span>
+                        </span>
                         <span className="tree-count">{row.count}</span>
                       </button>
                     );
@@ -369,10 +436,11 @@ export default function ProjectExplorer({
                       style={{ paddingLeft: `${10 + row.depth * 14}px` }}
                       onClick={() => onSelectFile(file)}
                     >
+                      {guides}
                       <span className={`file-badge ${badge.cls}`}>{badge.label}</span>
                       <span className="tree-name">
-                        {row.name}
-                        {selected && dirty ? ' ●' : ''}
+                        <span className="tree-name-text">{row.name}</span>
+                        {selected && dirty && <span className="tree-dirty-dot" title="未保存修改" aria-hidden="true" />}
                       </span>
                       {isLoading && <span className="loading-pill">加载中…</span>}
                       {isProtected && <span className="lock-pill">只读</span>}
@@ -390,7 +458,7 @@ export default function ProjectExplorer({
               <div className="mini-actions">
                 <button
                   type="button"
-                  className="mini-btn"
+                  className="explorer-ghost-btn"
                   disabled={busy || !project}
                   title="刷新 Git 状态"
                   onClick={() => void onRefreshGit()}
@@ -400,7 +468,7 @@ export default function ProjectExplorer({
                 {project && gitInfo?.is_repo && (
                   <button
                     type="button"
-                    className="mini-btn"
+                    className="explorer-ghost-btn tonal"
                     disabled={busy}
                     title="暂存全部更改 (git add .)"
                     onClick={() => void onStageAllGit()}
@@ -414,6 +482,7 @@ export default function ProjectExplorer({
             {!project ? (
               <div className="tree-empty">
                 <p>暂无活动项目</p>
+                <span className="tree-empty-hint">打开项目后可查看 Git 分支与变更记录</span>
               </div>
             ) : (
               <div className="scm-body">
@@ -437,7 +506,15 @@ export default function ProjectExplorer({
                   <>
                     <div className="scm-commit-box">
                       <div className="scm-branch-row">
-                        <span className="git-pill">分支 · {gitInfo.branch || 'main'}</span>
+                        <span className="git-pill">
+                          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <circle cx="5" cy="4" r="1.5" stroke="currentColor" strokeWidth="1.4" />
+                            <circle cx="11" cy="6" r="1.5" stroke="currentColor" strokeWidth="1.4" />
+                            <circle cx="5" cy="12" r="1.5" stroke="currentColor" strokeWidth="1.4" />
+                            <path d="M5 5.5v5M11 7.5c0 2.5-6 1.5-6 3" stroke="currentColor" strokeWidth="1.4" />
+                          </svg>
+                          <span>{gitInfo.branch || 'main'}</span>
+                        </span>
                         {gitInfo.recent_commit && (
                           <span className="scm-last-commit" title={gitInfo.recent_commit.subject}>
                             {gitInfo.recent_commit.short_hash}
@@ -471,11 +548,17 @@ export default function ProjectExplorer({
 
                     <div className="scm-section-head">
                       <span>更改</span>
-                      <small>{gitInfo.entries?.length || 0}</small>
+                      <small className="tree-count-pill">{gitInfo.entries?.length || 0}</small>
                     </div>
                     <div className="scm-changes-list">
                       {!gitInfo.entries || gitInfo.entries.length === 0 ? (
-                        <div className="scm-empty-line">工作区干净，无未提交更改</div>
+                        <div className="scm-empty-card">
+                          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.4" />
+                            <path d="M5.5 8.2l1.8 1.8 3.4-3.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                          <span>工作区干净，无未提交更改</span>
+                        </div>
                       ) : (
                         gitInfo.entries.map((item) => {
                           const st = scmStatusBadge(item.kind);
@@ -491,7 +574,9 @@ export default function ProjectExplorer({
                                 if (matchedFile) onSelectFile(matchedFile);
                               }}
                             >
-                              <span className="tree-name">{item.path}</span>
+                              <span className="tree-name">
+                                <span className="tree-name-text">{item.path}</span>
+                              </span>
                               <span className={`scm-badge ${st.cls}`}>{st.letter}</span>
                             </button>
                           );

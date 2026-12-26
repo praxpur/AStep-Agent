@@ -1,7 +1,7 @@
 .tools/
 .venv/
 node_modules/
-/classroom/
+/.local-backup/
 **/dist/
 **/target/
 build/

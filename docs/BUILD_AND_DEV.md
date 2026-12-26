@@ -79,7 +79,6 @@ FrontendLearningAgent/
 ├── docs/                            # 活跃技术文档、design planning/、第三方许可及阶段归档 archive/
 └── artifacts/                       # 交付安装包（根）、SHA256SUMS.txt、cargo-metadata.json 与分类报告目录
     ├── README.md                    # 工件目录索引
-    ├── reports/                     # JUnit XML、UI 验证 JSON 等测试报告
     ├── screenshots/                 # 无窗口 UI 验收截图
     └── releases/archive/            # 历史阶段安装包、manifest 与历史校验和
 ```
@@ -165,7 +164,9 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\.tools\browsers"
 
 脚本在临时目录中运行桌面端生产构建与真实 Python 后端分发器，通过测试桥模拟 Tauri 调用，使用固定的 `FakeModel` 回复和测试剪贴板。验证覆盖课程装配、主题切换、编辑与预览、终端、角色图谱、快照对比、全站检查、模型设置、智能体回答和 Diff 逐项审阅，以及 `1200×700`、`900×600` 两档窗口的布局。测试不会调用外部模型，也不覆盖原生 WebView2 或系统剪贴板权限。
 
-回答区测试在默认 `416px` 和最窄 `280px` 侧栏验证 Markdown、代码高亮、折叠、行号、复制及失败回退，并检查诊断行号是否经后端核对。报告保存在 `artifacts/reports/workbench-ui-report.json`，截图保存在 `artifacts/screenshots/`，包括 `answer-light.png`、`answer-dark.png`、`answer-markdown.png`、`answer-diagnosis.png` 和 `answer-workbench.png`。可用 `FLA_UI_ARTIFACTS` 指定其他输出目录。
+五端并列时，桌面测试产生的新报告默认放在同级监控仓库的 ../monitor/reports/desktop-runs/，保留历史报告。单独克隆桌面仓库时回退到本地 artifacts/reports/。
+
+回答区测试在默认 `416px` 和最窄 `280px` 侧栏验证 Markdown、代码高亮、折叠、行号、复制及失败回退，并检查诊断行号是否经后端核对。报告保存在 `../monitor/reports/desktop-runs/workbench-ui-report.json`，截图保存在 `artifacts/screenshots/`，包括 `answer-light.png`、`answer-dark.png`、`answer-markdown.png`、`answer-diagnosis.png` 和 `answer-workbench.png`。可用 `FLA_UI_ARTIFACTS` 指定其他输出目录。
 
 流式测试使用 `httpx.MockTransport` 向生产模型客户端逐段发送 SSE 数据，启用后台任务并由界面断言控制下一段释放。检查 `stream-0.png` 到 `stream-5.png` 可对照从部分结论到完整答复的过程。另有长消息测试覆盖滚动暂停、恢复和取消，诊断测试检查完成校验前没有定位按钮。
 

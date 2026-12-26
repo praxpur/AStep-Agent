@@ -14,6 +14,9 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
+REPORTS = ROOT.parent / "monitor" / "reports" / "desktop-runs"
+if not (ROOT.parent / "monitor" / "server.py").is_file():
+    REPORTS = ROOT / "artifacts" / "reports"
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(ROOT / ".tools" / "browsers"))
 sys.path.insert(0, str(ROOT / "services" / "agent"))
 
@@ -1059,7 +1062,8 @@ def main() -> None:
                     "native_gui_tested": False,
                     "page_errors": page_errors,
                 }
-                report_path = artifacts_dir / "reports" / "workbench-ui-report.json"
+                report_dir = artifacts_dir / "reports" if os.environ.get("FLA_UI_ARTIFACTS") else REPORTS
+                report_path = report_dir / "workbench-ui-report.json"
                 report_path.parent.mkdir(parents=True, exist_ok=True)
                 report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
                 print(json.dumps(report, ensure_ascii=False))

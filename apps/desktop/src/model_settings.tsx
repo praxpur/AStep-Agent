@@ -50,48 +50,54 @@ export default function ModelSettings({ collection, onCollection, busy, operatio
 
   return (
     <div className="settings-stack">
-      {!!collection.profiles.length && <>
-        <label>当前模型
-          <select aria-label="当前模型" value={collection.active.id} disabled={busy}
-            onChange={e => {
-              const id = e.currentTarget.value;
-              void operation(async () => {
-                const next = await rpc<ProviderCollection>('provider.select', { id });
-                onCollection(next);
-                edit(next.active);
-                report(`已切换到 ${next.active.model}；项目文件不变。`);
-              });
-            }}>
-            {collection.profiles.map(p => <option key={p.id} value={p.id}>{p.model} · {p.base_url}</option>)}
-          </select>
-        </label>
-        <div className="actions">
-          <button type="button" disabled={busy} onClick={() => edit(adding ? collection.active : blank(requestId()))}>
-            {adding ? '取消添加' : '添加模型'}
-          </button>
+      {!!collection.profiles.length && (
+        <div className="settings-section">
+          <div className="settings-section-title">模型配置方案</div>
+          <label>当前模型
+            <select aria-label="当前模型" value={collection.active.id} disabled={busy}
+              onChange={e => {
+                const id = e.currentTarget.value;
+                void operation(async () => {
+                  const next = await rpc<ProviderCollection>('provider.select', { id });
+                  onCollection(next);
+                  edit(next.active);
+                  report(`已切换到 ${next.active.model}；项目文件不变。`);
+                });
+              }}>
+              {collection.profiles.map(p => <option key={p.id} value={p.id}>{p.model} · {p.base_url}</option>)}
+            </select>
+          </label>
+          <div className="actions">
+            <button type="button" className="btn-tonal" disabled={busy} onClick={() => edit(adding ? collection.active : blank(requestId()))}>
+              {adding ? '取消添加' : '添加模型'}
+            </button>
+          </div>
         </div>
-      </>}
-      <p className="muted">{adding ? '正在添加新模型，保存后启用。' : isWeb ? '每个模型单独保存地址、模型 ID 和 API 密钥，仅保存在你当前的独立工作区中。' : '每个模型单独保存地址、模型 ID 和 Windows 凭据。'} 切换模型不会清空项目或沙盒。</p>
-      <label>API 地址
-        <input aria-label="API地址" placeholder="https://example.com/v1 或 http://127.0.0.1:8045/v1"
-          value={draft.base_url} disabled={busy} onChange={e => setDraft({ ...draft, base_url: e.target.value })} />
-      </label>
-      <label>模型 ID
-        <input aria-label="模型ID" value={draft.model} disabled={busy} onChange={e => setDraft({ ...draft, model: e.target.value })} />
-      </label>
-      <label>API 密钥
-        <input aria-label="API密钥" type="password" autoComplete="new-password" disabled={busy || clear}
-          placeholder={draft.secret_configured ? '留空保留当前模型密钥' : '尚未配置'}
-          value={secret} onChange={e => setSecret(e.target.value)} />
-      </label>
-      {draft.secret_configured && <label className="check">
-        <input type="checkbox" checked={clear} disabled={busy} onChange={e => { setClear(e.target.checked); setSecret(''); }} />
-        删除此模型已保存的密钥
-      </label>}
-      <label className="check">
-        <input type="checkbox" checked={draft.native_schema} disabled={busy} onChange={e => setDraft({ ...draft, native_schema: e.target.checked })} />
-        请求原生 JSON Schema
-      </label>
+      )}
+      <div className="settings-section">
+        <div className="settings-section-title">接口与凭据</div>
+        <p className="muted">{adding ? '正在添加新模型，保存后启用。' : isWeb ? '每个模型单独保存地址、模型 ID 和 API 密钥，仅保存在你当前的独立工作区中。' : '每个模型单独保存地址、模型 ID 和 Windows 凭据。'} 切换模型不会清空项目或沙盒。</p>
+        <label>API 地址
+          <input aria-label="API地址" placeholder="https://example.com/v1 或 http://127.0.0.1:8045/v1"
+            value={draft.base_url} disabled={busy} onChange={e => setDraft({ ...draft, base_url: e.target.value })} />
+        </label>
+        <label>模型 ID
+          <input aria-label="模型ID" value={draft.model} disabled={busy} onChange={e => setDraft({ ...draft, model: e.target.value })} />
+        </label>
+        <label>API 密钥
+          <input aria-label="API密钥" type="password" autoComplete="new-password" disabled={busy || clear}
+            placeholder={draft.secret_configured ? '留空保留当前模型密钥' : '尚未配置'}
+            value={secret} onChange={e => setSecret(e.target.value)} />
+        </label>
+        {draft.secret_configured && <label className="check">
+          <input type="checkbox" checked={clear} disabled={busy} onChange={e => { setClear(e.target.checked); setSecret(''); }} />
+          删除此模型已保存的密钥
+        </label>}
+        <label className="check">
+          <input type="checkbox" checked={draft.native_schema} disabled={busy} onChange={e => setDraft({ ...draft, native_schema: e.target.checked })} />
+          请求原生 JSON Schema
+        </label>
+      </div>
       <div className="actions">
         <button type="button" className="primary" disabled={busy || !valid}
           onClick={() => void operation(async () => {
